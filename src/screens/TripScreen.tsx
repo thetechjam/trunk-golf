@@ -44,10 +44,10 @@ export function tripDates(first: string, last: string, now: Date = new Date()): 
   return `${md(a)} – ${md(b)}${year}`;
 }
 
-async function shareText(title: string, text: string): Promise<boolean> {
+async function shareText(text: string): Promise<boolean> {
   try {
     if (navigator.share) {
-      await navigator.share({ title, text });
+      await navigator.share({ text });
       return false;
     }
   } catch (err) {
@@ -287,7 +287,7 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
             />
             <button
               className="btn-ghost trip-share"
-              onClick={async () => setCopied(await shareText(trip.name, tripSettleText(trip, ledger)))}
+              onClick={async () => setCopied(await shareText(tripSettleText(trip, ledger)))}
             >
               <ShareIcon size={16} /> {copied ? 'Copied — paste it in the chat' : 'Send to the group'}
             </button>

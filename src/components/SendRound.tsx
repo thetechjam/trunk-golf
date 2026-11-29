@@ -26,14 +26,9 @@ export function SendRound({ round, course, onClose }: Props) {
   const state = useShareLink(round, course);
   const [copied, setCopied] = useState(false);
   const live = !!round && round.status !== 'finished';
-  const name = course?.name ?? round?.course ?? 'Golf round';
 
   const send = async (url: string) => {
-    const wasCopied = await sendLink(
-      url,
-      course ? 'Golf course' : 'Golf round',
-      `${name} — open in Trunk`
-    );
+    const wasCopied = await sendLink(url);
     setCopied(wasCopied);
     if (wasCopied) setTimeout(() => setCopied(false), 2000);
   };

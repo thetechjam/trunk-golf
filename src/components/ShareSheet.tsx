@@ -36,7 +36,9 @@ export function ShareSheet({ round, summary, onClose }: Props) {
   /** Falls back to the text summary, which is why `summary` is passed in. */
   const shareText = async () => {
     try {
-      if (navigator.share) return void (await navigator.share({ title: 'Golf round results', text: summary }));
+      // Omit `title`: iOS Messages and other share targets append `title` as
+      // extra text alongside the payload ("Golf round results").
+      if (navigator.share) return void (await navigator.share({ text: summary }));
     } catch {
       /* fall through to the clipboard */
     }
@@ -73,7 +75,9 @@ export function ShareSheet({ round, summary, onClose }: Props) {
     setBusy(null);
     try {
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'Golf round results' });
+        // Send only the image file — passing `title` causes iOS to paste it as
+        // an extra text message next to the picture.
+        await navigator.share({ files: [file] });
       } else {
         const a = document.createElement('a');
         a.href = blobUrl;
@@ -89,11 +93,7 @@ export function ShareSheet({ round, summary, onClose }: Props) {
   };
 
   const send = async (url: string) => {
-    const wasCopied = await sendLink(
-      url,
-      'Golf round',
-      `${round.course || 'Golf round'} — open in Trunk`
-    );
+    const wasCopied = await sendLink(url);
     setCopied(wasCopied);
     if (wasCopied) setTimeout(() => setCopied(false), 2000);
   };

@@ -63,13 +63,16 @@ export function useShareLink(round?: Round, course?: SavedCourse): ShareState {
 /**
  * Hands a URL to the system share sheet, falling back to the clipboard.
  *
+ * Passes only `{ url }` — omitting `title` and `text` stops iOS Messages and
+ * other chat apps from prepending extra boilerplate text beside the link.
+ *
  * Returns true when it went to the clipboard, so the caller can say so — a
  * share sheet announces itself, and a silent copy does not.
  */
-export async function sendLink(url: string, title: string, text: string): Promise<boolean> {
+export async function sendLink(url: string): Promise<boolean> {
   try {
     if (navigator.share) {
-      await navigator.share({ title, text, url });
+      await navigator.share({ url });
       return false;
     }
   } catch (err) {

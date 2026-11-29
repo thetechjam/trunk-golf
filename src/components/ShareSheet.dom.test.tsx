@@ -1,0 +1,74 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ShareSheet } from './ShareSheet';
+import { sendLink } from '../shareTarget';
+import { makeRound } from '../games/testFixtures';
+
+vi.mock('../shareCard', () => ({
+  renderShareCard: vi.fn(),
+}));
+vi.mock('../scorecardCard', () => ({
+  renderScorecardCard: vi.fn(),
+}));
+
+import { renderShareCard } from '../shareCard';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('ShareSheet navigator.share payloads', () => {
+  it('shares the results image with no title so iOS does not attach extra text', async () => {
+    const user = userEvent.setup();
+    vi.mocked(renderShareCard).mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }));
+    const share = vi.fn().mockResolvedValue(undefined);
+    const canShare = vi.fn().mockReturnValue(true);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: canShare });
+
+    render(
+      <ShareSheet
+        round={{ ...makeRound(), course: 'Pebble Beach', status: 'finished' }}
+        summary="Al won"
+        onClose={() => {}}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Share results' }));
+    expect(share).toHaveBeenCalledTimes(1);
+    const payload = share.mock.calls[0][0] as ShareData;
+    expect(payload.files).toHaveLength(1);
+    expect(payload.title).toBeUndefined();
+    expect(payload.text).toBeUndefined();
+  });
+
+  it('falls back to sharing only the summary text with no boilerplate title', async () => {
+    const user = userEvent.setup();
+    vi.mocked(renderShareCard).mockRejectedValueOnce(new Error('canvas failed'));
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+
+    render(
+      <ShareSheet
+        round={{ ...makeRound(), course: 'Pebble Beach', status: 'finished' }}
+        summary="Al won"
+        onClose={() => {}}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Share results' }));
+    expect(share).toHaveBeenCalledWith({ text: 'Al won' });
+  });
+
+  it('sendLink shares only the URL without prepending title or text', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+
+    const copied = await sendLink('https://trunk.golf/#r=ABC');
+    expect(copied).toBe(false);
+    expect(share).toHaveBeenCalledWith({ url: 'https://trunk.golf/#r=ABC' });
+  });
+});
