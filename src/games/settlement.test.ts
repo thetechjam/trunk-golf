@@ -1,9 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import {
+  allPaid,
   computeSettlement,
   formatMoney,
+  isPaid,
+  paymentCopyText,
+  paymentKey,
+  paymentNote,
   settleBalances,
+  togglePaid,
   unitFor,
+  venmoUrl,
   type Transaction,
 } from './settlement';
 import { makeRound, player, holes, holes18, scoresFrom, scrambleRound } from './testFixtures';
@@ -910,5 +917,50 @@ describe('computeSettlement — scramble', () => {
     const [g] = computeSettlement(round).perGame;
     expect(g.label).toBe('Stroke Play');
     expect(g.unit).toBe('low round');
+  });
+});
+
+describe('payment tracking, Venmo links, and copy text', () => {
+  const tx: Transaction = { from: 'Bo', to: 'Al', amount: 25 };
+  const txCents: Transaction = { from: 'Cy', to: 'Al', amount: 12.5 };
+
+  it('keys transfers by normalized names and exact cents so changed amounts stop matching', () => {
+    expect(paymentKey(tx)).toBe('bo>al:2500');
+    expect(paymentKey({ from: '  BO ', to: 'al', amount: 25 })).toBe('bo>al:2500');
+    expect(paymentKey({ ...tx, amount: 30 })).toBe('bo>al:3000');
+
+    const paid = togglePaid(undefined, tx);
+    expect(isPaid(paid, tx)).toBe(true);
+    expect(isPaid(paid, { ...tx, amount: 30 })).toBe(false);
+  });
+
+  it('toggles paid marks on and off and prunes to undefined when empty', () => {
+    const one = togglePaid(undefined, tx);
+    expect(one).toEqual(['bo>al:2500']);
+    const two = togglePaid(one, txCents);
+    expect(two).toEqual(['bo>al:2500', 'cy>al:1250']);
+    expect(allPaid(one, [tx, txCents])).toBe(false);
+    expect(allPaid(two, [tx, txCents])).toBe(true);
+    expect(allPaid(two, [])).toBe(false);
+
+    const backToOne = togglePaid(two, tx);
+    expect(backToOne).toEqual(['cy>al:1250']);
+    expect(togglePaid(backToOne, txCents)).toBeUndefined();
+  });
+
+  it('builds pre-filled Venmo universal links and copy text', () => {
+    const url = new URL(venmoUrl(tx, 'Pebble Beach'));
+    expect(url.origin).toBe('https://venmo.com');
+    expect(url.searchParams.get('txn')).toBe('pay');
+    expect(url.searchParams.get('amount')).toBe('25');
+    expect(url.searchParams.get('note')).toBe('Trunk · Pebble Beach');
+
+    const centsUrl = new URL(venmoUrl(txCents));
+    expect(centsUrl.searchParams.get('amount')).toBe('12.50');
+    expect(centsUrl.searchParams.get('note')).toBe('Trunk golf');
+
+    expect(paymentNote('  Bandon Trip  ')).toBe('Trunk · Bandon Trip');
+    expect(paymentCopyText(tx, 'Pebble Beach')).toBe('Bo pays Al $25 (Pebble Beach)');
+    expect(paymentCopyText(txCents)).toBe('Cy pays Al $12.50');
   });
 });

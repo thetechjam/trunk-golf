@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Settlement } from './Settlement';
+import { TripScreen } from '../screens/TripScreen';
+import { makeRound, player, holes, scoresFrom } from '../games/testFixtures';
+import { listRounds } from '../storage';
+import type { Round } from '../types';
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+function moneyRound(id = 'r1', over: Partial<Round> = {}): Round {
+  const hs = holes(2);
+  return {
+    ...makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo'), player('p3', 'Cy')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: 5 } },
+      scores: scoresFrom(hs, { p1: [3, 3], p2: [4, 4], p3: [4, 4] }),
+    }),
+    id,
+    course: 'Torrey Pines',
+    status: 'finished',
+    ...over,
+  };
+}
+
+describe('Settlement payment actions', () => {
+  it('toggles Paid on a round, collapses Venmo/Copy once settled, and shows All settled', async () => {
+    const user = userEvent.setup();
+    let current = moneyRound();
+    const onChange = vi.fn((next: Round) => {
+      current = next;
+    });
+
+    const { rerender } = render(<Settlement round={current} onChange={onChange} />);
+
+    // Two transfers: Bo -> Al $10, Cy -> Al $10.
+    const venmoLinks = screen.getAllByRole('link', { name: /Open Venmo/i });
+    expect(venmoLinks).toHaveLength(2);
+    expect(venmoLinks[0].getAttribute('href')).toContain('https://venmo.com/?txn=pay&amount=10');
+    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk+%C2%B7+Torrey+Pines');
+    expect(screen.queryByText('All settled')).toBeNull();
+
+    // Mark first payment paid.
+    const markBtns = screen.getAllByRole('button', { name: /Mark .* as paid/i });
+    await user.click(markBtns[0]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(current.paid).toHaveLength(1);
+
+    rerender(<Settlement round={current} onChange={onChange} />);
+    expect(screen.getAllByRole('link', { name: /Open Venmo/i })).toHaveLength(1);
+    expect(screen.queryByText('All settled')).toBeNull();
+
+    // Mark second payment paid -> All settled appears, no Venmo links remain.
+    await user.click(screen.getByRole('button', { name: /Mark .* as paid/i }));
+    rerender(<Settlement round={current} onChange={onChange} />);
+    expect(screen.getByRole('status').textContent).toBe('All settled');
+    expect(screen.queryAllByRole('link', { name: /Open Venmo/i })).toHaveLength(0);
+
+    // Unmark both -> round.paid is pruned back to undefined.
+    const paidBtns = screen.getAllByRole('button', { name: /— paid$/i });
+    await user.click(paidBtns[0]);
+    rerender(<Settlement round={current} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: /— paid$/i }));
+    expect(current.paid).toBeUndefined();
+  });
+
+  it('copies one formatted payment line to the clipboard', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const round = moneyRound();
+    render(<Settlement round={round} onChange={() => {}} />);
+
+    const copyBtn = screen.getByRole('button', { name: /Copy Bo pays Al \$10/i });
+    await user.click(copyBtn);
+    expect(writeText).toHaveBeenCalledWith('Bo pays Al $10 (Torrey Pines)');
+    expect(copyBtn.textContent).toBe('Copied');
+  });
+});
+
+describe('TripScreen payment actions', () => {
+  it('persists Paid marks across reloads and preserves them when renaming the trip', async () => {
+    const user = userEvent.setup();
+    const trip = { id: 't1', name: 'Bandon' };
+    const r1 = moneyRound('a', { trip, date: '2026-10-01', updatedAt: 1000 });
+    localStorage.setItem('press.rounds.v1', JSON.stringify([r1]));
+
+    const { unmount } = render(<TripScreen tripId="t1" onBack={() => {}} onOpenRound={() => {}} />);
+
+    const venmo = screen.getAllByRole('link', { name: /Open Venmo/i })[0];
+    expect(venmo.getAttribute('href')).toContain('Bandon');
+
+    await user.click(screen.getByRole('button', { name: /Mark Bo pays Al \$10 as paid/i }));
+    expect(listRounds()[0].trip?.paid).toEqual(['bo>al:1000']);
+
+    // Rename the trip and verify the paid mark survives.
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const input = screen.getByLabelText('Trip name');
+    await user.clear(input);
+    await user.type(input, 'Bandon Dunes');
+    await user.click(screen.getByRole('button', { name: 'Save name' }));
+    expect(listRounds()[0].trip).toEqual({
+      id: 't1',
+      name: 'Bandon Dunes',
+      paid: ['bo>al:1000'],
+    });
+
+    // Re-mount from localStorage: paid state is restored.
+    unmount();
+    render(<TripScreen tripId="t1" onBack={() => {}} onOpenRound={() => {}} />);
+    expect(screen.getByRole('button', { name: /Bo pays Al \$10 — paid/i })).toBeTruthy();
+  });
+});

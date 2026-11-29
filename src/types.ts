@@ -248,6 +248,8 @@ export interface GameOptions {
 export interface RoundTrip {
   id: string;
   name: string;
+  /** Settled transfer keys (`paymentKey`) on the trip's combined settle-up. */
+  paid?: string[];
 }
 
 export interface Round {
@@ -304,6 +306,8 @@ export interface Round {
    */
   ratingHoles?: number;
   trip?: RoundTrip;
+  /** Settled transfer keys (`paymentKey`) on this round's settlement. */
+  paid?: string[];
   status: 'in_progress' | 'finished';
 }
 

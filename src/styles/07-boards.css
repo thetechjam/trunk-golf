@@ -455,6 +455,51 @@
 .payment + .payment {
   margin-top: 6px;
 }
+.payment-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.payment-item + .payment-item {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.payment-item.paid .payment {
+  color: var(--muted);
+}
+.payment-item.paid .payment strong,
+.payment-item.paid .pay-amount {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pay-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.1;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pay-toggle.active {
+  border-color: var(--under);
+  background: color-mix(in srgb, var(--under) 14%, var(--card));
+  color: var(--under-ink);
+}
 .pay-amount {
   margin-left: auto;
   font-weight: 700;

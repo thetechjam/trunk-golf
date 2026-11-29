@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import type { Round } from '../types';
-import { computeSettlement, formatMoney } from '../games/settlement';
+import { computeSettlement, formatMoney, togglePaid, type Transaction } from '../games/settlement';
 import { colorMap } from '../player';
 import { CoinIcon } from '../icons';
 import { PlayerAvatar } from './PlayerAvatar';
 import { StakesEditor } from './StakesEditor';
+import { PaymentList } from './PaymentList';
 
 interface Props {
   round: Round;
@@ -26,6 +27,14 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
   const netSorted = round.players
     .map((p) => ({ name: p.name, id: p.id, net: settlement.totals[p.id] ?? 0 }))
     .sort((a, b) => b.net - a.net);
+
+  const handleTogglePaid = onChange
+    ? (tx: Transaction) => {
+        const nextPaid = togglePaid(round.paid, tx);
+        const { paid: _old, ...rest } = round;
+        onChange(nextPaid ? { ...rest, paid: nextPaid } : rest);
+      }
+    : undefined;
 
   return (
     <section className="board settlement">
@@ -74,18 +83,12 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
             ))}
           </ol>
 
-          <div className="payments">
-            {settlement.transactions.length === 0 ? (
-              <div className="all-even">Everyone's even</div>
-            ) : (
-              settlement.transactions.map((t, i) => (
-                <div key={i} className="payment">
-                  <strong>{t.from}</strong> pays <strong>{t.to}</strong>
-                  <span className="pay-amount">{formatMoney(t.amount)}</span>
-                </div>
-              ))
-            )}
-          </div>
+          <PaymentList
+            transactions={settlement.transactions}
+            paid={round.paid}
+            onTogglePaid={handleTogglePaid}
+            label={round.course}
+          />
         </>
       )}
     </section>

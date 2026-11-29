@@ -49,6 +49,7 @@ export function listTrips(rounds: Round[]): Trip[] {
       return {
         id,
         name: named.trip!.name,
+        ...(named.trip?.paid?.length ? { paid: named.trip.paid } : {}),
         rounds: sorted,
         first: sorted[sorted.length - 1].date,
         last: sorted[0].date,
@@ -150,7 +151,10 @@ export function tripLedger(rounds: Round[]): TripLedger {
 /** A round with its trip set, or cleared. */
 export const withTrip = (round: Round, trip: RoundTrip | null): Round => {
   const { trip: _old, ...rest } = round;
-  return trip ? { ...rest, trip: { id: trip.id, name: trip.name.trim() } } : rest;
+  if (!trip) return rest;
+  const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
+  if (trip.paid?.length) next.paid = trip.paid;
+  return { ...rest, trip: next };
 };
 
 /** How far either side of a trip's dates a round can be offered for it. */

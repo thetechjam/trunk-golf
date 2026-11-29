@@ -14,10 +14,11 @@ import { notSavedReason } from '../notSaved';
 import { SamePersonNudge } from '../components/SamePerson';
 import { likelySame } from '../people';
 import { findTrip, tripCandidates, tripLedger, tripSettleText, withTrip } from '../trips';
-import { formatMoney } from '../games/settlement';
+import { formatMoney, togglePaid, type Transaction } from '../games/settlement';
 import { seatColor } from '../player';
 import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { PaymentList } from '../components/PaymentList';
 import { RoundCard } from '../components/RoundCard';
 import { CoinIcon, ShareIcon } from '../icons';
 
@@ -127,7 +128,7 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
     const name = draft.trim();
     if (name && name !== trip.name) {
       // A refused rename keeps the form up with the typed name in it.
-      if (!save(trip.rounds.map((r) => withTrip(r, { id: trip.id, name })))) return;
+      if (!save(trip.rounds.map((r) => withTrip(r, { id: trip.id, name, paid: trip.paid })))) return;
     }
     setRenaming(false);
   };
@@ -136,7 +137,17 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
     // Taking the last round off would leave a trip with nothing in it and
     // nowhere to come back to; the screen says so rather than allowing it.
     if (r.trip?.id === trip.id && trip.rounds.length === 1) return;
-    save([withTrip(r, r.trip?.id === trip.id ? null : { id: trip.id, name: trip.name })]);
+    save([
+      withTrip(
+        r,
+        r.trip?.id === trip.id ? null : { id: trip.id, name: trip.name, paid: trip.paid }
+      ),
+    ]);
+  };
+
+  const handleTogglePaid = (tx: Transaction) => {
+    const nextPaid = togglePaid(trip.paid, tx);
+    save(trip.rounds.map((r) => withTrip(r, { id: trip.id, name: trip.name, paid: nextPaid })));
   };
 
   const candidates = choosing ? tripCandidates(rounds, trip) : [];
@@ -268,18 +279,12 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
                 );
               })}
             </ol>
-            <div className="payments">
-              {ledger.transactions.length === 0 ? (
-                <div className="all-even">Everyone's even</div>
-              ) : (
-                ledger.transactions.map((t, i) => (
-                  <div key={i} className="payment">
-                    <strong>{t.from}</strong> pays <strong>{t.to}</strong>
-                    <span className="pay-amount">{formatMoney(t.amount)}</span>
-                  </div>
-                ))
-              )}
-            </div>
+            <PaymentList
+              transactions={ledger.transactions}
+              paid={trip.paid}
+              onTogglePaid={handleTogglePaid}
+              label={trip.name}
+            />
             <button
               className="btn-ghost trip-share"
               onClick={async () => setCopied(await shareText(trip.name, tripSettleText(trip, ledger)))}

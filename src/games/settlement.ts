@@ -1,4 +1,5 @@
 import type { Round, GameType } from '../types';
+import { nameKey } from '../people';
 import { GAMES, gameLabel, gameMeta } from './index';
 import { isScramble } from './scramble';
 import { nassauSegments } from './nassau';
@@ -332,4 +333,66 @@ export function computeSettlement(round: Round): Settlement {
     perGame,
     transactions: settleTransactions(totals, nameById),
   };
+}
+
+/**
+ * Stable key for one settlement transfer: normalized names plus exact cents.
+ *
+ * Including the cents means editing a score or stake later — turning a $25
+ * payment into $30 — automatically stops matching the old paid mark instead of
+ * leaving a changed amount looking settled.
+ */
+export function paymentKey(tx: Transaction): string {
+  return `${nameKey(tx.from)}>${nameKey(tx.to)}:${Math.round(tx.amount * 100)}`;
+}
+
+/** True when this transfer has been marked paid. */
+export function isPaid(paid: readonly string[] | undefined, tx: Transaction): boolean {
+  return Boolean(paid?.includes(paymentKey(tx)));
+}
+
+/** True when there is at least one transfer and every transfer is marked paid. */
+export function allPaid(
+  paid: readonly string[] | undefined,
+  transactions: readonly Transaction[]
+): boolean {
+  return transactions.length > 0 && transactions.every((tx) => isPaid(paid, tx));
+}
+
+/** Toggles one transfer's paid mark, pruning to undefined when nothing is left. */
+export function togglePaid(
+  paid: readonly string[] | undefined,
+  tx: Transaction
+): string[] | undefined {
+  const key = paymentKey(tx);
+  const cur = paid ?? [];
+  const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+  return next.length ? next : undefined;
+}
+
+/** Short Venmo note naming the course or trip. */
+export function paymentNote(label?: string): string {
+  const clean = label?.trim();
+  return clean ? `Trunk · ${clean}` : 'Trunk golf';
+}
+
+/**
+ * Venmo universal link pre-filled with the transfer amount and note. Leaves
+ * the recipient blank so setup never has to collect handles — tapping opens
+ * Venmo ready to pick the buddy and pay.
+ */
+export function venmoUrl(tx: Transaction, label?: string): string {
+  const amount = Number.isInteger(tx.amount) ? String(tx.amount) : tx.amount.toFixed(2);
+  const params = new URLSearchParams({
+    txn: 'pay',
+    amount,
+    note: paymentNote(label),
+  });
+  return `https://venmo.com/?${params.toString()}`;
+}
+
+/** Single-line copy text for pasting a payment into group chat, Zelle, or Cash App. */
+export function paymentCopyText(tx: Transaction, label?: string): string {
+  const clean = label?.trim();
+  return `${tx.from} pays ${tx.to} ${formatMoney(tx.amount)}${clean ? ` (${clean})` : ''}`;
 }
