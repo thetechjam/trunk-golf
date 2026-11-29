@@ -103,9 +103,11 @@ export function PlayersSection({
                     onClick={() => onUpdate(p.id, { handicap: undefined })}
                     aria-label={`${p.name || `Player ${i + 1}`} plays off ${formatHandicap(p.handicap)} from a remembered stroke count. Clear it`}
                   >
-                    <span aria-hidden="true" className="player-derived-arrow">→</span>
-                    {formatHandicap(p.handicap)}
-                    <span className="player-recalled-x" aria-hidden="true">×</span>
+                    <span className="player-recalled-pill">
+                      <span aria-hidden="true" className="player-derived-arrow">→</span>
+                      {formatHandicap(p.handicap)}
+                      <span className="player-recalled-x" aria-hidden="true">×</span>
+                    </span>
                   </button>
                 )}
                 {derivedHandicap(p.index) != null && (

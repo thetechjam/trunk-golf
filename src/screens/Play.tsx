@@ -461,7 +461,16 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
       </div>
 
       {mode === 'hole' && !round.options.league && (
-        <HoleTicker round={round} hole={hole} swing={swing} />
+        <HoleTicker
+          round={round}
+          hole={hole}
+          swing={swing}
+          onOpenMoney={() => {
+            setMode('board');
+            setCardEdit(null);
+            if (window.scrollY > 0) window.scrollTo({ top: 0 });
+          }}
+        />
       )}
 
       {mode === 'hole' && (
@@ -589,15 +598,42 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           <button className="btn-primary big" onClick={() => justEdited() || onFinish()}>
             Back to results →
           </button>
-        ) : last ? (
-          <button className="btn-primary big" onClick={() => justEdited() || tryFinish()}>
-            Finish Round →
-          </button>
-        ) : (
-          <button className="btn-primary big" onClick={() => justEdited() || tryNext()}>
-            Next Hole →
-          </button>
-        )}
+        ) : (() => {
+          const totalPlayers = round.players.length;
+          const scoredHere = totalPlayers - missing.length;
+          const holeReady =
+            mode === 'hole' &&
+            missing.length === 0 &&
+            !noCallHere &&
+            noTeeHere.length === 0;
+          const partialCount =
+            mode === 'hole' && scoredHere > 0 && scoredHere < totalPlayers;
+          return last ? (
+            <button
+              className={`btn-primary big${holeReady ? ' cta-ready' : ''}`}
+              onClick={() => justEdited() || tryFinish()}
+            >
+              Finish Round →
+              {partialCount && (
+                <span className="cta-progress" aria-hidden="true">
+                  {scoredHere}/{totalPlayers}
+                </span>
+              )}
+            </button>
+          ) : (
+            <button
+              className={`btn-primary big${holeReady ? ' cta-ready' : ''}`}
+              onClick={() => justEdited() || tryNext()}
+            >
+              Next Hole →
+              {partialCount && (
+                <span className="cta-progress" aria-hidden="true">
+                  {scoredHere}/{totalPlayers}
+                </span>
+              )}
+            </button>
+          );
+        })()}
       </div>
 
       {showSettings && (

@@ -500,6 +500,66 @@
   background: color-mix(in srgb, var(--under) 14%, var(--card));
   color: var(--under-ink);
 }
+.venmo-handles-wrap {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.venmo-handles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.venmo-handle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.venmo-handle-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.venmo-handle-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  min-height: 36px;
+  flex: 0 1 180px;
+}
+.venmo-at {
+  color: var(--muted);
+  font-weight: 600;
+}
+.venmo-handle-field input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+.venmo-handle-field input:focus {
+  outline: none;
+}
+.venmo-handle-field:focus-within {
+  border-color: var(--green-600);
+}
+.venmo-handle-note {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
 .pay-amount {
   margin-left: auto;
   font-weight: 700;

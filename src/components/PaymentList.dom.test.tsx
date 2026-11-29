@@ -119,4 +119,20 @@ describe('TripScreen payment actions', () => {
     render(<TripScreen tripId="t1" onBack={() => {}} onOpenRound={() => {}} />);
     expect(screen.getByRole('button', { name: /Bo pays Al \$10 — paid/i })).toBeTruthy();
   });
+
+  it('saves a recipient Venmo handle locally and pre-fills recipients= in the Venmo link', async () => {
+    const user = userEvent.setup();
+    const round = moneyRound();
+    render(<Settlement round={round} onChange={() => {}} />);
+
+    await user.click(screen.getByRole('button', { name: /Venmo handles/i }));
+    const input = screen.getByLabelText('Venmo handle for Al');
+    await user.type(input, '@al-golf');
+    await user.tab();
+
+    const links = screen.getAllByRole('link', { name: /Open Venmo/i });
+    expect(links).toHaveLength(2);
+    expect(links[0].textContent).toBe('Venmo @al-golf');
+    expect(links[0].getAttribute('href')).toContain('recipients=al-golf');
+  });
 });

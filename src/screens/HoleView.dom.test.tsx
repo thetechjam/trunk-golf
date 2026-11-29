@@ -51,3 +51,37 @@ describe('the hole’s par', () => {
     expect(document.querySelector('.hole-par')?.textContent).toContain('Par 4');
   });
 });
+
+describe('live Hole tab strips', () => {
+  it('shows Match Play status and Skins carryover above the score rows', () => {
+    const hs = holes18();
+    const r = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['matchPlay', 'skins'],
+      scores: {
+        1: { p1: 4, p2: 4 }, // tied -> 1 carried into hole 2
+        2: { p1: 4, p2: 4 }, // tied -> 2 carried into hole 3 (3 skins on the line)
+      },
+    });
+    render(
+      <HoleView
+        round={r}
+        hole={r.holes[2]}
+        idx={2}
+        dir="next"
+        highlightId={null}
+        holeComplete={r.holes.map((_, i) => i < 2)}
+        onGo={() => {}}
+        onScore={() => {}}
+        onPickup={() => {}}
+        onWolf={() => {}}
+        onPresses={() => {}}
+        onJunk={() => {}}
+      />
+    );
+    expect(document.querySelector('.match-strip')?.textContent).toContain('Match Play');
+    expect(document.querySelector('.skins-strip')?.textContent).toContain('3 skins on the line');
+    expect(document.querySelector('.skins-strip')?.textContent).toContain('2 carried');
+  });
+});

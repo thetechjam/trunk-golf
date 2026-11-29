@@ -71,4 +71,25 @@ describe('ShareSheet navigator.share payloads', () => {
     expect(copied).toBe(false);
     expect(share).toHaveBeenCalledWith({ url: 'https://trunk.golf/#r=ABC' });
   });
+
+  it('copies the plain-text summary directly from the sheet', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(
+      <ShareSheet
+        round={{ ...makeRound(), course: 'Pebble Beach', status: 'finished' }}
+        summary="Pebble Beach — Al won"
+        onClose={() => {}}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Copy text summary' }));
+    expect(writeText).toHaveBeenCalledWith('Pebble Beach — Al won');
+    expect(screen.getByRole('button', { name: 'Copied text summary' })).toBeTruthy();
+  });
 });

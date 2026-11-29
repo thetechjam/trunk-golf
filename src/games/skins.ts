@@ -141,5 +141,40 @@ export function skinsOnHole(round: Round, holeNumber: number): number {
   return carry + 1;
 }
 
+/**
+ * Which player won each hole's skin(s) and how many skins that hole paid out
+ * (including any carried skins). Skips holes without a full set of scores.
+ */
+export function skinWinnersByHole(
+  round: Round
+): Record<number, { playerId: string; skins: number }> {
+  const useNet = netFor(round, 'skins');
+  const carryOn = round.options.skinsCarry !== false;
+  const parOrBetter = round.options.skinsParOrBetter === true;
+  const out: Record<number, { playerId: string; skins: number }> = {};
+  let carry = 0;
+
+  for (const h of round.holes) {
+    const scores = round.players.map((p) => ({
+      id: p.id,
+      score: holeScore(round, p.id, h, useNet, 'skins'),
+    }));
+    if (scores.some((s) => s.score == null)) continue;
+
+    const best = Math.min(...scores.map((s) => s.score as number));
+    const winners = scores.filter((s) => s.score === best);
+    const onLine = carryOn ? carry + 1 : 1;
+    const valid = !parOrBetter || best <= h.par;
+
+    if (winners.length === 1 && valid) {
+      out[h.number] = { playerId: winners[0].id, skins: onLine };
+      carry = 0;
+    } else {
+      carry = carryOn ? onLine : 0;
+    }
+  }
+  return out;
+}
+
 /** Each one won is worth the stake against every rival — see moneyModels.ts. */
 export const skinsMoney: MoneyFn = countedMoney(computeSkins);

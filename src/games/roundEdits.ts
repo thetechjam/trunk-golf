@@ -92,6 +92,16 @@ export interface GameTeamEdits {
   vegas?: TeamSetup;
 }
 
+/** Optional game-rule adjustments edited alongside game selection. */
+export interface GameOptionEdits {
+  netByGame?: Partial<Record<GameType, boolean>>;
+  skinsCarry?: boolean;
+  skinsParOrBetter?: boolean;
+  autoPress?: boolean;
+  stablefordMode?: 'standard' | 'modified';
+  vegasFlip?: boolean;
+}
+
 /**
  * Only regular rounds can switch games mid-round: league rounds carry
  * `games: []` and score through `computeLeague`, and scrambles are fixed
@@ -229,7 +239,8 @@ export function validateGames(
 export function applyGames(
   round: Round,
   next: readonly GameType[],
-  teams: GameTeamEdits = {}
+  teams: GameTeamEdits = {},
+  optionEdits: GameOptionEdits = {}
 ): Round {
   const games = [...new Set(next)];
   const options = {
@@ -237,6 +248,16 @@ export function applyGames(
     ...(teams.nassau ? { nassau: teams.nassau } : {}),
     ...(teams.matchPlay ? { matchPlay: teams.matchPlay } : {}),
     ...(teams.vegas ? { vegas: teams.vegas } : {}),
+    ...(optionEdits.netByGame !== undefined ? { netByGame: optionEdits.netByGame } : {}),
+    ...(optionEdits.skinsCarry !== undefined ? { skinsCarry: optionEdits.skinsCarry } : {}),
+    ...(optionEdits.skinsParOrBetter !== undefined
+      ? { skinsParOrBetter: optionEdits.skinsParOrBetter }
+      : {}),
+    ...(optionEdits.autoPress !== undefined ? { autoPress: optionEdits.autoPress } : {}),
+    ...(optionEdits.stablefordMode !== undefined
+      ? { stablefordMode: optionEdits.stablefordMode }
+      : {}),
+    ...(optionEdits.vegasFlip !== undefined ? { vegasFlip: optionEdits.vegasFlip } : {}),
   };
 
   let wolf = round.wolf;

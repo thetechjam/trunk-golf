@@ -46,6 +46,26 @@
   color: var(--over-strong);
 }
 
+.settlement-breakdown {
+  margin-top: 4px;
+}
+.breakdown-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--green-ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.settlement-breakdown .pergame-list {
+  margin-top: 6px;
+}
+
 /* ---- Money ticker (Play → Hole tab) ---- */
 /* Both faces of the ticker occupy ONE grid cell, so the running total and a
    hole's swing can cross-fade instead of hard-cutting between two unrelated
@@ -54,6 +74,22 @@
    the swap cannot move the steppers below it even by a pixel. */
 .ticker-stack {
   display: grid;
+}
+.ticker-btn {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r-md);
+}
+.ticker-btn:active {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .ticker-face {
   grid-area: 1 / 1;

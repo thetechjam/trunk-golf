@@ -168,10 +168,13 @@ export function HoleTicker({
   round,
   hole,
   swing,
+  onOpenMoney,
 }: {
   round: Round;
   hole: Hole;
   swing: Record<string, number> | null;
+  /** Opens the Money breakdown on the Board tab when tapped. */
+  onOpenMoney?: () => void;
 }) {
   const last = useRef<{ hole: Hole; swing: Record<string, number> } | null>(null);
   if (swing) last.current = { hole, swing };
@@ -184,8 +187,8 @@ export function HoleTicker({
   // suppress a face that had something to show.
   if (!computeSettlement(round).active) return null;
 
-  return (
-    <div className="ticker-stack">
+  const faces = (
+    <>
       <div className={`ticker-face${swing ? ' out' : ''}`} aria-hidden={!!swing}>
         <MoneyTicker round={round} hole={hole} visible={!swing} />
       </div>
@@ -194,6 +197,21 @@ export function HoleTicker({
           <SwingTicker round={round} hole={shown.hole} swing={shown.swing} />
         </div>
       )}
-    </div>
+    </>
   );
+
+  if (onOpenMoney) {
+    return (
+      <button
+        type="button"
+        className="ticker-stack ticker-btn"
+        onClick={onOpenMoney}
+        aria-label="Open money breakdown on Board"
+      >
+        {faces}
+      </button>
+    );
+  }
+
+  return <div className="ticker-stack">{faces}</div>;
 }

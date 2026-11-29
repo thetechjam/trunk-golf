@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import type { GameType, Player, Round, TeamSetup } from '../types';
-import { GAMES } from '../games';
+import { GAMES, gameMeta } from '../games';
 import { GAME_RULES } from '../games/rules';
+import { canScoreNet, netFor } from '../games/scoring';
+import { usesHandicaps } from '../games/handicap';
 import {
   applyGames,
   gameLockReason,
   validateGames,
   validateTeamSetup,
+  type GameOptionEdits,
   type GameTeamEdits,
 } from '../games/roundEdits';
 import { Sheet } from './Sheet';
@@ -89,6 +92,22 @@ export function EditGames({ round, onChange, onClose }: Props) {
   const [vegasAssign, setVegasAssign] = useState<Assign>(
     () => initialPick(round.players, round.options.vegas, '2v2', true).assign
   );
+  const [editMatchTeams, setEditMatchTeams] = useState(false);
+  const [editNassauTeams, setEditNassauTeams] = useState(false);
+  const [editVegasTeams, setEditVegasTeams] = useState(false);
+
+  const [netByGame, setNetByGame] = useState<Partial<Record<GameType, boolean>>>(() => ({
+    ...(round.options.netByGame ?? {}),
+  }));
+  const [skinsCarry, setSkinsCarry] = useState(() => round.options.skinsCarry !== false);
+  const [skinsParOrBetter, setSkinsParOrBetter] = useState(
+    () => round.options.skinsParOrBetter === true
+  );
+  const [autoPress, setAutoPress] = useState(() => round.options.autoPress === true);
+  const [stablefordMode, setStablefordMode] = useState<'standard' | 'modified'>(
+    () => round.options.stablefordMode ?? 'standard'
+  );
+  const [vegasFlip, setVegasFlip] = useState(() => round.options.vegasFlip === true);
 
   const toggle = (g: GameType) => {
     if (gameLockReason(round, g, selected)) return;
@@ -96,20 +115,39 @@ export function EditGames({ round, onChange, onClose }: Props) {
     setSelected((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
   };
 
-  // Show TeamPicker when a team game is newly switched on, or was somehow saved
-  // without valid teams. Already-active valid team games stay out of the way.
-  const needsMatchTeams =
+  // Show TeamPicker when a team game is newly switched on, was saved without
+  // valid teams, or the user explicitly tapped to change its pairing.
+  const matchExistingValid =
     selected.includes('matchPlay') &&
-    (!round.games.includes('matchPlay') ||
-      validateTeamSetup(round.players, round.options.matchPlay) != null);
-  const needsNassauTeams =
+    round.games.includes('matchPlay') &&
+    validateTeamSetup(round.players, round.options.matchPlay) == null;
+  const nassauExistingValid =
     selected.includes('nassau') &&
-    (!round.games.includes('nassau') ||
-      validateTeamSetup(round.players, round.options.nassau) != null);
-  const needsVegasTeams =
+    round.games.includes('nassau') &&
+    validateTeamSetup(round.players, round.options.nassau) == null;
+  const vegasExistingValid =
     selected.includes('vegas') &&
-    (!round.games.includes('vegas') ||
-      validateTeamSetup(round.players, round.options.vegas, true) != null);
+    round.games.includes('vegas') &&
+    validateTeamSetup(round.players, round.options.vegas, true) == null;
+
+  const needsMatchTeams =
+    selected.includes('matchPlay') && (!matchExistingValid || editMatchTeams);
+  const needsNassauTeams =
+    selected.includes('nassau') && (!nassauExistingValid || editNassauTeams);
+  const needsVegasTeams =
+    selected.includes('vegas') && (!vegasExistingValid || editVegasTeams);
+
+  const hasHandicaps = usesHandicaps(round);
+  const netGames = hasHandicaps ? selected.filter((g) => canScoreNet(g)) : [];
+  const hasRules =
+    netGames.length > 0 ||
+    selected.includes('skins') ||
+    selected.includes('nassau') ||
+    selected.includes('stableford') ||
+    selected.includes('vegas') ||
+    matchExistingValid ||
+    nassauExistingValid ||
+    vegasExistingValid;
 
   const save = () => {
     const teams: GameTeamEdits = {};
@@ -126,7 +164,15 @@ export function EditGames({ round, onChange, onClose }: Props) {
     const err = validateGames(round, selected, teams);
     if (err) return setError(err);
 
-    onChange(applyGames(round, selected, teams));
+    const optionEdits: GameOptionEdits = {
+      ...(hasHandicaps ? { netByGame } : {}),
+      ...(selected.includes('skins') ? { skinsCarry, skinsParOrBetter } : {}),
+      ...(selected.includes('nassau') ? { autoPress } : {}),
+      ...(selected.includes('stableford') ? { stablefordMode } : {}),
+      ...(selected.includes('vegas') ? { vegasFlip } : {}),
+    };
+
+    onChange(applyGames(round, selected, teams, optionEdits));
     onClose();
   };
 
@@ -178,6 +224,158 @@ export function EditGames({ round, onChange, onClose }: Props) {
             );
           })}
         </div>
+
+        {hasRules && (
+          <div className="edit-games-rules">
+            <h3 className="edit-games-subhead">Rules &amp; teams</h3>
+
+            {netGames.map((g) => {
+              const isNet =
+                g in netByGame ? Boolean(netByGame[g]) : netFor(round, g);
+              return (
+                <div key={`net-${g}`} className="edit-rule-row">
+                  <span className="edit-rule-label">{gameMeta(g).label}</span>
+                  <div className="seg edit-rule-seg" role="group" aria-label={`${gameMeta(g).label} scoring`}>
+                    <button
+                      type="button"
+                      className={`seg-btn${!isNet ? ' active' : ''}`}
+                      aria-pressed={!isNet}
+                      onClick={() => setNetByGame((m) => ({ ...m, [g]: false }))}
+                    >
+                      Gross
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn${isNet ? ' active' : ''}`}
+                      aria-pressed={isNet}
+                      onClick={() => setNetByGame((m) => ({ ...m, [g]: true }))}
+                    >
+                      Net
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {selected.includes('skins') && (
+              <>
+                <label className="set-row">
+                  <span>
+                    <span className="set-label">Skins carry over</span>
+                    <span className="set-hint">Ties add to the next hole’s pot</span>
+                  </span>
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    checked={skinsCarry}
+                    onChange={(e) => setSkinsCarry(e.target.checked)}
+                  />
+                </label>
+                <label className="set-row">
+                  <span>
+                    <span className="set-label">Skins require par or better</span>
+                    <span className="set-hint">Bogeys can’t win a skin</span>
+                  </span>
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    checked={skinsParOrBetter}
+                    onChange={(e) => setSkinsParOrBetter(e.target.checked)}
+                  />
+                </label>
+              </>
+            )}
+
+            {selected.includes('nassau') && (
+              <label className="set-row">
+                <span>
+                  <span className="set-label">Nassau auto-press</span>
+                  <span className="set-hint">Start a new press when 2 down</span>
+                </span>
+                <input
+                  className="switch"
+                  type="checkbox"
+                  checked={autoPress}
+                  onChange={(e) => setAutoPress(e.target.checked)}
+                />
+              </label>
+            )}
+
+            {selected.includes('stableford') && (
+              <div className="edit-rule-row">
+                <span className="edit-rule-label">Stableford</span>
+                <div className="seg edit-rule-seg" role="group" aria-label="Stableford scoring">
+                  <button
+                    type="button"
+                    className={`seg-btn${stablefordMode === 'standard' ? ' active' : ''}`}
+                    aria-pressed={stablefordMode === 'standard'}
+                    onClick={() => setStablefordMode('standard')}
+                  >
+                    Standard
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn${stablefordMode === 'modified' ? ' active' : ''}`}
+                    aria-pressed={stablefordMode === 'modified'}
+                    onClick={() => setStablefordMode('modified')}
+                  >
+                    Modified
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {selected.includes('vegas') && (
+              <label className="set-row">
+                <span>
+                  <span className="set-label">Vegas birdie flip</span>
+                  <span className="set-hint">A birdie flips the other team’s number</span>
+                </span>
+                <input
+                  className="switch"
+                  type="checkbox"
+                  checked={vegasFlip}
+                  onChange={(e) => setVegasFlip(e.target.checked)}
+                />
+              </label>
+            )}
+
+            {(matchExistingValid || nassauExistingValid || vegasExistingValid) && (
+              <div className="edit-team-toggles">
+                {matchExistingValid && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-expanded={editMatchTeams}
+                    onClick={() => setEditMatchTeams((v) => !v)}
+                  >
+                    {editMatchTeams ? 'Hide Match Play teams' : 'Change Match Play teams'}
+                  </button>
+                )}
+                {nassauExistingValid && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-expanded={editNassauTeams}
+                    onClick={() => setEditNassauTeams((v) => !v)}
+                  >
+                    {editNassauTeams ? 'Hide Nassau teams' : 'Change Nassau teams'}
+                  </button>
+                )}
+                {vegasExistingValid && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-expanded={editVegasTeams}
+                    onClick={() => setEditVegasTeams((v) => !v)}
+                  >
+                    {editVegasTeams ? 'Hide Vegas teams' : 'Change Vegas teams'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {needsMatchTeams && (
           <TeamPicker

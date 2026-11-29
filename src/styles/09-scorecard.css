@@ -186,10 +186,27 @@
   pointer-events: none;
 }
 .sc-hole {
+  position: relative;
   color: var(--muted);
   font-family: var(--font-display);
   font-weight: 500;
   cursor: pointer;
+}
+.sc-press {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  font-family: var(--font-display);
+  font-size: 0.48rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: var(--r-2xs);
+  color: var(--gold-ink);
+  border: 1px solid currentColor;
+}
+:root.dark .sc-press {
+  color: var(--gold);
 }
 .sc-hole.current,
 .sc-cell.current {
@@ -365,6 +382,39 @@
   font-size: 0.5rem;
   color: var(--gold-ink);
   line-height: 1;
+}
+.sc-skin {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-size: 0.5rem;
+  font-weight: 700;
+  color: var(--gold-ink);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+:root.dark .sc-skin,
+:root.dark .sc-legend-skin {
+  color: var(--gold);
+}
+.sc-legend-skin {
+  color: var(--gold-ink);
+  font-size: 0.85em;
+  line-height: 1;
+}
+.sc-legend-press {
+  display: inline-block;
+  font-family: var(--font-display);
+  font-size: 0.65em;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: var(--r-2xs);
+  color: var(--gold-ink);
+  border: 1px solid currentColor;
+}
+:root.dark .sc-legend-press {
+  color: var(--gold);
 }
 /* League strokes come off three baselines, so the cell names the matches
    instead of counting dots — same convention as PlayerScoreRow's .lg-chip. */

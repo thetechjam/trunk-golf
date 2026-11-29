@@ -395,3 +395,29 @@ describe('buildScorecard — net totals', () => {
     expect(buildScorecard(night).showNet).toBe(false);
   });
 });
+
+describe('buildScorecard — skins & press markers', () => {
+  it('marks skin-winning cells (with carryover count) and Nassau press start holes', () => {
+    const hs = holes(9);
+    const round = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['skins', 'nassau'],
+      presses: [5],
+      scores: scoresFrom(hs, {
+        p1: [4, 3, 4],
+        p2: [4, 4, 4],
+      }),
+    });
+    const model = buildScorecard(round);
+    expect(model.hasSkinWins).toBe(true);
+    expect(model.hasPresses).toBe(true);
+    // Hole 1 tied, hole 2 won by Al for 2 skins.
+    expect(model.rows[0].cells[0].skinsWon).toBeUndefined();
+    expect(model.rows[0].cells[1].skinsWon).toBe(2);
+    expect(model.rows[1].cells[1].skinsWon).toBeUndefined();
+    // Hole 5 has a manual Nassau press.
+    expect(model.holes[4].pressStart).toBe(true);
+    expect(model.holes[0].pressStart).toBeUndefined();
+  });
+});

@@ -8,6 +8,8 @@ import {
   venmoUrl,
   type Transaction,
 } from '../games/settlement';
+import { nameKey } from '../people';
+import { getVenmoHandles, saveVenmoHandle } from '../storage';
 
 interface Props {
   transactions: Transaction[];
@@ -29,6 +31,8 @@ const COPIED_MS = 2000;
  */
 export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [handles, setHandles] = useState<Record<string, string>>(getVenmoHandles);
+  const [editingHandles, setEditingHandles] = useState(false);
 
   useEffect(() => {
     if (!copiedKey) return;
@@ -54,6 +58,22 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
   }
 
   const everyoneSettled = allPaid(paid, transactions);
+  const recipients = [...new Set(transactions.filter((t) => !isPaid(paid, t)).map((t) => t.to))];
+
+  const updateHandle = (name: string, raw: string) => {
+    const saved = saveVenmoHandle(name, raw);
+    if (saved) setHandles(saved);
+    else {
+      const k = nameKey(name);
+      const clean = raw.trim().replace(/^@+/, '').replace(/\s+/g, '');
+      setHandles((cur) => {
+        const next = { ...cur };
+        if (clean) next[k] = clean;
+        else delete next[k];
+        return next;
+      });
+    }
+  };
 
   return (
     <div className="payments">
@@ -61,6 +81,7 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
         const key = paymentKey(t);
         const settled = isPaid(paid, t);
         const amount = formatMoney(t.amount);
+        const handle = handles[nameKey(t.to)];
         return (
           <div key={key} className={`payment-item${settled ? ' paid' : ''}`}>
             <div className="payment">
@@ -87,12 +108,16 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
                 <>
                   <a
                     className="pay-chip pay-venmo"
-                    href={venmoUrl(t, label)}
+                    href={venmoUrl(t, label, handle)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`Open Venmo for ${t.from} pays ${t.to} ${amount}`}
+                    aria-label={
+                      handle
+                        ? `Open Venmo for ${t.from} pays ${t.to} (@${handle}) ${amount}`
+                        : `Open Venmo for ${t.from} pays ${t.to} ${amount}`
+                    }
                   >
-                    Venmo
+                    {handle ? `Venmo @${handle}` : 'Venmo'}
                   </a>
                   <button
                     type="button"
@@ -108,6 +133,50 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
           </div>
         );
       })}
+      {!everyoneSettled && recipients.length > 0 && (
+        <div className="venmo-handles-wrap">
+          <button
+            type="button"
+            className="breakdown-toggle"
+            aria-expanded={editingHandles}
+            onClick={() => setEditingHandles((v) => !v)}
+          >
+            <span>{editingHandles ? 'Done with Venmo handles' : 'Venmo handles'}</span>
+            <span aria-hidden="true">{editingHandles ? '▾' : '▸'}</span>
+          </button>
+          {editingHandles && (
+            <div className="venmo-handles-list">
+              {recipients.map((name) => {
+                const k = nameKey(name);
+                return (
+                  <label key={k} className="venmo-handle-row">
+                    <span className="venmo-handle-name">{name}</span>
+                    <span className="venmo-handle-field">
+                      <span className="venmo-at" aria-hidden="true">@</span>
+                      <input
+                        type="text"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="username"
+                        aria-label={`Venmo handle for ${name}`}
+                        defaultValue={handles[k] ?? ''}
+                        onBlur={(e) => updateHandle(name, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          }
+                        }}
+                      />
+                    </span>
+                  </label>
+                );
+              })}
+              <p className="venmo-handle-note">Saved on this phone to pre-fill Venmo.</p>
+            </div>
+          )}
+        </div>
+      )}
       {everyoneSettled && (
         <div className="all-even" role="status">
           All settled

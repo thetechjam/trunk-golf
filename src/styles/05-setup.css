@@ -77,6 +77,9 @@
   display: inline-block;
   padding-block: 5px;
   margin-block: -5px;
+  color: var(--green-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Inside League's course card the saved courses sit unframed, as they do
@@ -1013,17 +1016,26 @@
    the derived figure beside an Index, so the two read as the same answer. */
 .player-recalled {
   display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  align-items: center;
   min-height: var(--tap);
-  padding: 0 4px;
+  padding: 0 2px;
+  margin-right: 4px;
   background: none;
   border: none;
+  cursor: pointer;
+}
+.player-recalled-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--bg);
   font-family: var(--font-display);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--green-ink);
-  cursor: pointer;
 }
 .player-recalled-x {
   color: var(--muted);

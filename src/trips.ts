@@ -1,5 +1,5 @@
 import type { Round, RoundTrip } from './types';
-import { computeSettlement, formatMoney, settleBalances, type Transaction } from './games/settlement';
+import { computeSettlement, formatMoney, isPaid, settleBalances, type Transaction } from './games/settlement';
 import { nameKey } from './people';
 import { daysSince } from './roundDate';
 import { isScramble } from './games/scramble';
@@ -190,7 +190,10 @@ export function tripSettleText(trip: Trip, ledger: TripLedger): string {
   }
   if (ledger.transactions.length) {
     lines.push('');
-    for (const t of ledger.transactions) lines.push(`${t.from} pays ${t.to} ${formatMoney(t.amount)}`);
+    for (const t of ledger.transactions) {
+      const done = isPaid(trip.paid, t) ? ' ✓ paid' : '';
+      lines.push(`${t.from} pays ${t.to} ${formatMoney(t.amount)}${done}`);
+    }
   }
   lines.push('', 'Scored with Trunk · trunk.golf');
   return lines.join('\n');

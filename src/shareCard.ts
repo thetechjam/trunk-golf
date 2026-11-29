@@ -6,7 +6,7 @@ import { formatRoundDateAbsolute } from './roundDate';
 import { count } from './plural';
 import { computeAwards } from './games/awards';
 import {
-  CREAM, MUTED, GOLD, BRIGHT, RED, BG,
+  CREAM, MUTED, GOLD, BRIGHT, BG,
   disp, mono, setLS, up, fit, dashedRule,
   loadDisplayFonts, drawHeader, finishCard,
 } from './shareCanvas';
@@ -154,7 +154,7 @@ export async function renderShareCard(round: Round): Promise<Blob> {
           ctx.font = mono(40);
           ctx.textAlign = 'right';
           const amtW = ctx.measureText(formatMoney(t.amount)).width;
-          ctx.fillStyle = RED;
+          ctx.fillStyle = GOLD;
           ctx.fillText(formatMoney(t.amount), W - PAD, base);
           ctx.textAlign = 'left';
           ctx.font = disp(500, 38);
@@ -230,13 +230,15 @@ export async function renderShareCard(round: Round): Promise<Blob> {
       ctx.font = disp(500, 32);
       ctx.fillStyle = GOLD;
       setLS(ctx, 3);
-      ctx.fillText(up(a.title), PAD, head);
+      const titleText = up(a.title);
+      const titleW = ctx.measureText(titleText).width;
+      ctx.fillText(titleText, PAD, head);
       setLS(ctx, 0);
 
       ctx.font = mono(30);
       ctx.fillStyle = MUTED;
       ctx.textAlign = 'right';
-      ctx.fillText(fit(ctx, a.detail, MAXW * 0.45), W - PAD, head);
+      ctx.fillText(fit(ctx, a.detail, Math.max(MAXW * 0.45, MAXW - titleW - 36)), W - PAD, head);
       ctx.textAlign = 'left';
 
       ctx.font = disp(500, 38);

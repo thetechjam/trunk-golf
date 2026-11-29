@@ -72,12 +72,12 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
    * nothing to say what pressing one did. The number is on screen for sighted
    * users and the sentence is for everyone else.
    */
-  const jumpProps = (i: number, holeNumber: number) =>
+  const jumpProps = (i: number, holeNumber: number, pressStart?: boolean) =>
     onJumpToHole
       ? {
           role: 'button' as const,
           tabIndex: 0,
-          'aria-label': `Go to hole ${holeNumber}`,
+          'aria-label': `Go to hole ${holeNumber}${pressStart ? ', press starts' : ''}`,
           onClick: () => onJumpToHole(i),
           onKeyDown: (e: React.KeyboardEvent) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -118,10 +118,15 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
             {model.holes.map((h, i) => shown(i) && (
               <Fragment key={h.number}>
                 <th
-                  className={`sc-hole${h.number === currentHole ? ' current' : ''}`}
-                  {...jumpProps(i, h.number)}
+                  className={`sc-hole${h.number === currentHole ? ' current' : ''}${h.pressStart ? ' press-start' : ''}`}
+                  {...jumpProps(i, h.number, h.pressStart)}
                 >
                   {h.number}
+                  {h.pressStart && (
+                    <span className="sc-press" aria-hidden="true" title="Press starts here">
+                      P
+                    </span>
+                  )}
                 </th>
                 {nineAfter(i) && <th className="sc-nine">{nineAfter(i)!.label}</th>}
               </Fragment>
@@ -229,8 +234,17 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
                         cell.chips.length > 0
                           ? `, gets a stroke in ${cell.chips.join(', ')}`
                           : ''
+                      }${
+                        cell.skinsWon
+                          ? `, won ${cell.skinsWon} ${cell.skinsWon === 1 ? 'skin' : 'skins'}`
+                          : ''
                       }`}
                     >
+                      {cell.skinsWon && (
+                        <span className="sc-skin" aria-hidden="true">
+                          ★{cell.skinsWon > 1 ? cell.skinsWon : ''}
+                        </span>
+                      )}
                       {x ? (
                         <span className="sc-x">X</span>
                       ) : (
@@ -337,6 +351,22 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
             •
           </span>
           Handicap stroke
+        </li>
+      )}
+      {model.hasSkinWins && (
+        <li>
+          <span className="sc-legend-skin" aria-hidden="true">
+            ★
+          </span>
+          Skin won
+        </li>
+      )}
+      {model.hasPresses && (
+        <li>
+          <span className="sc-legend-press" aria-hidden="true">
+            P
+          </span>
+          Press starts
         </li>
       )}
     </ul>

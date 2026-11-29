@@ -26,6 +26,10 @@
   font-size: var(--fs-sm);
   margin: 14px 0 0;
 }
+.share-copy-text {
+  width: 100%;
+  margin-top: 8px;
+}
 
 /* The banner over a round somebody sent you. Deliberately not a modal: the
    round underneath is the thing worth looking at, and keeping it is a decision

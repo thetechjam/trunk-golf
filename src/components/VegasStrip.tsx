@@ -45,7 +45,7 @@ export function VegasStrip({ round, hole }: Props) {
     : '';
 
   return (
-    <div className="vegas-strip">
+    <div className="vegas-strip collapsed">
       <FlagIcon size={14} />
       <span className="collapsed-text">Vegas · {status}</span>
       {here && (

@@ -1,11 +1,15 @@
 import type { JunkKind, Round } from '../types';
 import { computeSettlement, formatMoney } from './settlement';
-import { totalStrokesReceived, usesHandicaps } from './handicap';
+import { holeScore, totalStrokesReceived, usesHandicaps } from './handicap';
 import { computeSkins } from './skins';
 import { wolfOutcomes } from './wolf';
 import { vegasHoles, vegasTeams, vegasReady } from './vegas';
 import { computeQuota } from './quota';
 import { JUNK, claimsOn, junkCounts } from './junk';
+import { ninesHolePoints } from './nines';
+import { nassauSegments, nassauTeams } from './nassau';
+import { matchSegmentSides } from './matchPlay';
+import { netFor } from './scoring';
 import { isScramble } from './scramble';
 
 /**
@@ -523,6 +527,87 @@ function shutOut(round: Round, excludeId: string | undefined): Award | null {
   };
 }
 
+/**
+ * Nine Point: whoever dominated the 5-point holes. Needs a clear solo leader
+ * with at least 4 outright fives (and at least a third of completed holes).
+ */
+function fiveSpot(round: Round): Award | null {
+  if (!round.games.includes('nines') || round.players.length !== 3) return null;
+  const useNet = netFor(round, 'nines');
+  const fives: Record<string, number> = {};
+  const pts: Record<string, number> = {};
+  for (const p of round.players) {
+    fives[p.id] = 0;
+    pts[p.id] = 0;
+  }
+
+  let completed = 0;
+  for (const h of round.holes) {
+    const s0 = holeScore(round, round.players[0].id, h, useNet, 'nines');
+    const s1 = holeScore(round, round.players[1].id, h, useNet, 'nines');
+    const s2 = holeScore(round, round.players[2].id, h, useNet, 'nines');
+    if (s0 == null || s1 == null || s2 == null) continue;
+    const earned = ninesHolePoints([s0, s1, s2]);
+    round.players.forEach((p, i) => {
+      pts[p.id] += earned[i];
+      if (earned[i] === 5) fives[p.id] += 1;
+    });
+    completed += 1;
+  }
+
+  if (completed < 4) return null;
+  const ranked = round.players
+    .map((p) => ({ id: p.id, name: p.name, fives: fives[p.id], pts: pts[p.id] }))
+    .sort((a, b) => b.fives - a.fives || b.pts - a.pts);
+
+  const top = ranked[0];
+  const minFives = Math.max(4, Math.ceil(completed / 3));
+  if (top.fives < minFives) return null;
+  if (ranked[1] && ranked[1].fives === top.fives) return null;
+
+  return {
+    id: 'five-spot',
+    title: 'Five-Spot Machine',
+    line: `${top.name} lived on the 5-spot`,
+    detail: `${top.fives} five-pointers · ${top.pts} pts`,
+    playerIds: [top.id],
+    score: Math.min(34 + top.fives * 4, 68),
+  };
+}
+
+/**
+ * Nassau: whichever side took the most presses when at least two presses went
+ * one way. Works for both 1v1 and 2v2.
+ */
+function pressKing(round: Round): Award | null {
+  if (!round.games.includes('nassau') || round.players.length < 2) return null;
+  const presses = nassauSegments(round).filter((s) => s.isPress);
+  if (presses.length < 2) return null;
+
+  const { a, b } = nassauTeams(round);
+  let winsA = 0;
+  let winsB = 0;
+  for (const seg of presses) {
+    const { margin } = matchSegmentSides(round, seg.holes, a, b, 'nassau');
+    if (margin > 0) winsA += 1;
+    else if (margin < 0) winsB += 1;
+  }
+
+  if (winsA === winsB) return null;
+  const wins = Math.max(winsA, winsB);
+  if (wins < 2) return null;
+  const side = winsA > winsB ? a : b;
+
+  return {
+    id: 'press-king',
+    title: 'Press King',
+    line: `${side.label} cleaned up on the presses`,
+    detail: `${wins} of ${presses.length} presses won`,
+    playerIds: side.ids,
+    score: Math.min(36 + wins * 8, 72),
+  };
+}
+
 export function computeAwards(round: Round): Award[] {
   // Every award is a personal feat — a birdie, a blow-up, a sandbag — and a
   // scramble's card is a team's, so "Jesse & Sam albatrossed the 4th" credits
@@ -541,6 +626,8 @@ export function computeAwards(round: Round): Award[] {
     wolfsGamble(round),
     wreckingBall(round),
     shortOfTheMark(round),
+    fiveSpot(round),
+    pressKing(round),
     shutOut(round, theAtm?.playerIds[0]),
   ];
   const ranked = candidates

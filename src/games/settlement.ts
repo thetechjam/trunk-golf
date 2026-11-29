@@ -377,14 +377,16 @@ export function paymentNote(label?: string): string {
 }
 
 /**
- * Venmo universal link pre-filled with the transfer amount and note. Leaves
- * the recipient blank so setup never has to collect handles — tapping opens
- * Venmo ready to pick the buddy and pay.
+ * Venmo universal link pre-filled with the transfer amount, note, and optional
+ * saved recipient handle. When no handle is saved, leaves `recipients` out so
+ * tapping opens Venmo ready to pick the buddy and pay.
  */
-export function venmoUrl(tx: Transaction, label?: string): string {
+export function venmoUrl(tx: Transaction, label?: string, recipientHandle?: string): string {
   const amount = Number.isInteger(tx.amount) ? String(tx.amount) : tx.amount.toFixed(2);
+  const handle = recipientHandle?.trim().replace(/^@+/, '').replace(/\s+/g, '');
   const params = new URLSearchParams({
     txn: 'pay',
+    ...(handle ? { recipients: handle } : {}),
     amount,
     note: paymentNote(label),
   });

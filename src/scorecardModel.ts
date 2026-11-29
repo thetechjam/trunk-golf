@@ -5,6 +5,8 @@ import { ordinal } from './games/util';
 import { anyNetScoring } from './games/scoring';
 import { dotHandicapFor } from './games/strokeDisplay';
 import { leagueStrokesOnHole, type LeagueMatchKey } from './games/league';
+import { skinWinnersByHole } from './games/skins';
+import { autoPressStarts } from './games/nassau';
 import { scoreMarkClass } from './scoreMark';
 
 /**
@@ -16,6 +18,8 @@ export interface ScorecardHole {
   number: number;
   par: number;
   strokeIndex: number;
+  /** True when a Nassau press (manual or automatic) begins on this hole. */
+  pressStart?: boolean;
 }
 
 export interface ScorecardCell {
@@ -29,6 +33,8 @@ export interface ScorecardCell {
   dots: number;
   /** Which matches give a stroke here — league rounds only. */
   chips: LeagueMatchKey[];
+  /** Skins won by this player on this hole (including carried skins). */
+  skinsWon?: number;
 }
 
 /**
@@ -96,6 +102,10 @@ export interface ScorecardModel {
   rows: ScorecardRow[];
   /** Empty unless the round is playing junk and somebody claimed some. */
   junk: ScorecardJunkEntry[];
+  /** True when at least one cell marks a skin won. */
+  hasSkinWins: boolean;
+  /** True when at least one hole header marks a Nassau press start. */
+  hasPresses: boolean;
 }
 
 /**
@@ -181,10 +191,18 @@ export function buildScorecard(round: Round): ScorecardModel {
     for (const h of round.holes) chipsByHole[h.number] = leagueStrokesOnHole(round, h);
   }
 
+  const skinWinners =
+    !isLeague && round.games.includes('skins') ? skinWinnersByHole(round) : {};
+  const pressStarts =
+    !isLeague && round.games.includes('nassau')
+      ? new Set([...(round.presses ?? []), ...autoPressStarts(round)])
+      : new Set<number>();
+
   const holes: ScorecardHole[] = round.holes.map((h) => ({
     number: h.number,
     par: h.par,
     strokeIndex: siMap[h.number],
+    ...(pressStarts.has(h.number) ? { pressStart: true } : {}),
   }));
 
   const runs = nineRuns(holes);
@@ -222,6 +240,7 @@ export function buildScorecard(round: Round): ScorecardModel {
         playedPar += h.par;
         played += 1;
       }
+      const skinWin = skinWinners[h.number];
       return {
         holeNumber: h.number,
         score,
@@ -232,6 +251,7 @@ export function buildScorecard(round: Round): ScorecardModel {
             ? strokesReceivedOnHole(dotHandicap, siMap[h.number], total)
             : 0,
         chips: isLeague ? (chipsByHole[h.number][p.id] ?? []) : [],
+        ...(skinWin && skinWin.playerId === p.id ? { skinsWon: skinWin.skins } : {}),
       };
     });
 
@@ -273,5 +293,7 @@ export function buildScorecard(round: Round): ScorecardModel {
     nines,
     rows,
     junk: junkEntries(round),
+    hasSkinWins: Object.keys(skinWinners).length > 0,
+    hasPresses: holes.some((h) => h.pressStart),
   };
 }

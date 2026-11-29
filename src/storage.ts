@@ -1,6 +1,6 @@
 import type { Round, SavedCourse } from './types';
 import { kv } from './kv';
-import { applyAliases, withAlias, mergeInRounds, pairKey, type Aliases, type PeopleData } from './people';
+import { applyAliases, withAlias, mergeInRounds, nameKey, pairKey, type Aliases, type PeopleData } from './people';
 
 /**
  * Exported because a native build has to hydrate every one of them before the
@@ -55,6 +55,8 @@ export interface Settings {
    * the Settings switch). The Settings "Last backup" line still shows.
    */
   backupRemindersOff: boolean;
+  /** Optional local-only Venmo handles keyed by normalized player name (stripped of leading @). */
+  venmoHandles?: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -79,11 +81,28 @@ const timestamp = (v: unknown): number | null =>
 const count = (v: unknown): number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0;
 
+/** Cleans a stored Venmo handle (strips leading @ and whitespace). */
+export function cleanVenmoHandle(raw: string): string {
+  return raw.trim().replace(/^@+/, '').replace(/\s+/g, '');
+}
+
+function readHandles(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val !== 'string') continue;
+    const clean = cleanVenmoHandle(val);
+    if (k && clean) out[k] = clean;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function getSettings(): Settings {
   try {
     const raw = kv.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const p = JSON.parse(raw) as Partial<Settings> & { sunlight?: unknown };
+    const venmoHandles = readHandles(p.venmoHandles);
     return {
       keepAwake: typeof p.keepAwake === 'boolean' ? p.keepAwake : DEFAULT_SETTINGS.keepAwake,
       theme: isTheme(p.theme) ? p.theme : DEFAULT_SETTINGS.theme,
@@ -107,6 +126,7 @@ export function getSettings(): Settings {
         typeof p.backupRemindersOff === 'boolean'
           ? p.backupRemindersOff
           : DEFAULT_SETTINGS.backupRemindersOff,
+      ...(venmoHandles ? { venmoHandles } : {}),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -137,6 +157,7 @@ export function saveSettings(patch: Partial<Settings>): Settings | null {
   const cur = getSettings();
   // Field-by-field rather than a spread, so the legacy `sunlight` key is not
   // carried forward into the next write.
+  const handles = readHandles(patch.venmoHandles !== undefined ? patch.venmoHandles : cur.venmoHandles);
   const next: Settings = {
     keepAwake: patch.keepAwake ?? cur.keepAwake,
     theme: patch.theme ?? cur.theme,
@@ -148,8 +169,26 @@ export function saveSettings(patch: Partial<Settings>): Settings | null {
     installTipDismissed: patch.installTipDismissed ?? cur.installTipDismissed,
     backupNudgeSnoozeCount: patch.backupNudgeSnoozeCount ?? cur.backupNudgeSnoozeCount,
     backupRemindersOff: patch.backupRemindersOff ?? cur.backupRemindersOff,
+    ...(handles ? { venmoHandles: handles } : {}),
   };
   return tryWrite(SETTINGS_KEY, JSON.stringify(next)) ? next : null;
+}
+
+/** Saved Venmo handles (normalized player name -> clean handle without @). */
+export function getVenmoHandles(): Record<string, string> {
+  return { ...(getSettings().venmoHandles ?? {}) };
+}
+
+/** Saves or clears a player's local Venmo handle. Returns the updated map, or null on write failure. */
+export function saveVenmoHandle(playerName: string, rawHandle: string): Record<string, string> | null {
+  const key = nameKey(playerName);
+  if (!key) return null;
+  const next = getVenmoHandles();
+  const clean = cleanVenmoHandle(rawHandle);
+  if (clean) next[key] = clean;
+  else delete next[key];
+  const saved = saveSettings({ venmoHandles: next });
+  return saved ? { ...(saved.venmoHandles ?? {}) } : null;
 }
 
 /**

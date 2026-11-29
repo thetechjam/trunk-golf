@@ -100,6 +100,44 @@ describe('EditGames sheet', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('edits Skins rules, per-game Gross/Net, and existing Nassau teams mid-round', async () => {
+    const user = userEvent.setup();
+    const r = makeRound({
+      players: FOUR.map((p, i) => ({ ...p, handicap: (i + 1) * 4 })),
+      games: ['skins', 'nassau'],
+      options: {
+        useNet: true,
+        skinsCarry: true,
+        skinsParOrBetter: false,
+        autoPress: false,
+        nassau: { mode: '2v2', teamA: ['p1', 'p2'], teamB: ['p3', 'p4'] },
+      },
+    });
+
+    const onChange = vi.fn<(next: Round) => void>();
+    render(<EditGames round={r} onChange={onChange} onClose={() => {}} />);
+
+    // Existing Nassau teams stay hidden until asked.
+    expect(screen.queryByRole('heading', { name: 'Nassau teams' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Change Nassau teams' }));
+    expect(screen.getByRole('heading', { name: 'Nassau teams' })).toBeTruthy();
+
+    // Flip Skins to Gross, disable carryovers, enable par-or-better, enable auto-press.
+    const skinsGroup = screen.getByRole('group', { name: 'Skins scoring' });
+    await user.click(skinsGroup.querySelector('button')!); // Gross
+    await user.click(screen.getByLabelText(/Skins carry over/i));
+    await user.click(screen.getByLabelText(/Skins require par or better/i));
+    await user.click(screen.getByLabelText(/Nassau auto-press/i));
+
+    await user.click(screen.getByRole('button', { name: 'Save games' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const saved = onChange.mock.calls[0][0];
+    expect(saved.options.netByGame?.skins).toBe(false);
+    expect(saved.options.skinsCarry).toBe(false);
+    expect(saved.options.skinsParOrBetter).toBe(true);
+    expect(saved.options.autoPress).toBe(true);
+  });
 });
 
 describe('Edit games mount points', () => {

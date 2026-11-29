@@ -6,7 +6,7 @@ import { LeagueBoard } from '../components/LeagueBoard';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { activeResults } from '../games';
 import { asScrambleResult } from '../scrambleResult';
-import { computeSettlement, formatMoney } from '../games/settlement';
+import { computeSettlement, formatMoney, isPaid } from '../games/settlement';
 import { computeLeague } from '../games/league';
 import { colorMap } from '../player';
 import { courseHandicapFor, usesHandicaps } from '../games/handicap';
@@ -90,7 +90,8 @@ function buildSummary(round: Round): string {
       lines.push("  Everyone's even");
     } else {
       for (const t of settlement.transactions) {
-        lines.push(`  ${t.from} pays ${t.to} ${formatMoney(t.amount)}`);
+        const done = isPaid(round.paid, t) ? ' ✓ paid' : '';
+        lines.push(`  ${t.from} pays ${t.to} ${formatMoney(t.amount)}${done}`);
       }
     }
     // The screen says these are not the payments to make; the text that goes

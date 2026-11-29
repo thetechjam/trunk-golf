@@ -834,3 +834,75 @@ describe('The Magpie', () => {
     expect(find(round, 'magpie')?.detail).toBe('a greenie · a sandie');
   });
 });
+
+describe('Five-Spot Machine', () => {
+  const hs = holes18().slice(0, 9);
+  const three = [player('p1', 'Al'), player('p2', 'Bo'), player('p3', 'Cy')];
+
+  test('awards the solo leader who racks up five-pointers in Nine Point', () => {
+    const round = makeRound({
+      players: three,
+      holes: hs,
+      games: ['nines'],
+      scores: scoresFrom(hs, {
+        p1: [4, 4, 4, 4, 4, 5, 5, 5, 5],
+        p2: [5, 5, 5, 5, 5, 5, 5, 5, 5],
+        p3: [5, 5, 5, 5, 5, 5, 5, 5, 5],
+      }),
+    });
+    const award = find(round, 'five-spot');
+    expect(award?.title).toBe('Five-Spot Machine');
+    expect(award?.playerIds).toEqual(['p1']);
+    expect(award?.detail).toContain('5 five-pointers');
+  });
+
+  test('does not fire on ties or non-Nine-Point rounds', () => {
+    const round = makeRound({
+      players: three,
+      holes: hs,
+      games: ['nines'],
+      scores: scoresFrom(hs, {
+        p1: [4, 4, 4, 4, 5, 5, 5, 5, 5],
+        p2: [5, 5, 5, 5, 4, 4, 4, 4, 5],
+        p3: [5, 5, 5, 5, 5, 5, 5, 5, 5],
+      }),
+    });
+    expect(find(round, 'five-spot')).toBeUndefined();
+  });
+});
+
+describe('Press King', () => {
+  const hs = holes18();
+  const two = [player('p1', 'Al'), player('p2', 'Bo')];
+
+  test('awards the side that wins at least two Nassau presses', () => {
+    const round = makeRound({
+      players: two,
+      holes: hs,
+      games: ['nassau'],
+      presses: [4, 13],
+      scores: scoresFrom(hs, {
+        p1: Array(18).fill(4),
+        p2: Array(18).fill(5),
+      }),
+    });
+    const award = find(round, 'press-king');
+    expect(award?.title).toBe('Press King');
+    expect(award?.playerIds).toEqual(['p1']);
+    expect(award?.detail).toBe('2 of 2 presses won');
+  });
+
+  test('does not fire when presses split evenly', () => {
+    const round = makeRound({
+      players: two,
+      holes: hs,
+      games: ['nassau'],
+      presses: [4, 13],
+      scores: scoresFrom(hs, {
+        p1: [...Array(9).fill(4), ...Array(9).fill(5)],
+        p2: [...Array(9).fill(5), ...Array(9).fill(4)],
+      }),
+    });
+    expect(find(round, 'press-king')).toBeUndefined();
+  });
+});

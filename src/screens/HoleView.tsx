@@ -5,7 +5,9 @@ import { WolfControls } from '../components/WolfControls';
 import { NassauControls } from '../components/NassauControls';
 import { JunkControls } from '../components/JunkControls';
 import { VegasStrip } from '../components/VegasStrip';
+import { MatchStrip } from '../components/MatchStrip';
 import { ScrambleShots } from '../components/ScrambleShots';
+import { CoinIcon } from '../icons';
 import { isScramble } from '../games/scramble';
 import { strokeIndexMap, strokesReceivedOnHole, usesHandicaps, courseHandicapFor } from '../games/handicap';
 import { strokeIndexesUsable } from '../games/strokeIndex';
@@ -186,10 +188,20 @@ export function HoleView({
         {round.games.includes('wolf') && (
           <WolfControls round={round} hole={hole} onChange={onWolf} />
         )}
+        {round.games.includes('matchPlay') && <MatchStrip round={round} />}
         {round.games.includes('nassau') && (
           <NassauControls round={round} hole={hole} onChange={onPresses} />
         )}
         {round.games.includes('vegas') && <VegasStrip round={round} hole={hole} />}
+        {riding > 1 && (
+          <div className="vegas-strip skins-strip collapsed" role="status">
+            <CoinIcon size={14} />
+            <span className="collapsed-text">
+              <strong>{riding} skins</strong> on the line
+            </span>
+            <span className="collapsed-hint">{riding - 1} carried</span>
+          </div>
+        )}
         {round.games.includes('junk') && (
           <JunkControls round={round} hole={hole} onChange={onJunk} />
         )}
@@ -235,11 +247,6 @@ export function HoleView({
             </PlayerScoreRow>
           ))}
         </section>
-        {riding > 1 && (
-          <p className="hole-note">
-            <strong>{riding} skins</strong> on the line — {riding - 1} carried in
-          </p>
-        )}
       </div>
     </div>
   );

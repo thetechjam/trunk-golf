@@ -269,3 +269,23 @@ describe('the backup card', () => {
     expect(follows(card!, share!)).toBe(true);
   });
 });
+
+describe('Settlement per-game breakdown', () => {
+  it('toggles a per-game breakdown inside Settlement when stakes are active', async () => {
+    const user = userEvent.setup();
+    const r = round();
+    render(
+      <Results
+        round={r}
+        onChange={() => {}}
+        onHome={() => {}}
+        onBackToPlay={() => {}}
+      />
+    );
+    const btn = screen.getByRole('button', { name: /By game/i });
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    await user.click(btn);
+    expect(screen.getByRole('button', { name: /Hide breakdown/i }).getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('.settlement-breakdown .pergame-list')).toBeTruthy();
+  });
+});

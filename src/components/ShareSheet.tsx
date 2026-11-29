@@ -32,6 +32,7 @@ export function ShareSheet({ round, summary, onClose }: Props) {
   const state = useShareLink(round);
   const [busy, setBusy] = useState<'results' | 'scorecard' | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
 
   /** Falls back to the text summary, which is why `summary` is passed in. */
   const shareText = async () => {
@@ -46,6 +47,16 @@ export function ShareSheet({ round, summary, onClose }: Props) {
       await navigator.clipboard.writeText(summary);
     } catch {
       /* nothing else to try */
+    }
+  };
+
+  const copySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 2000);
+    } catch {
+      await shareText();
     }
   };
 
@@ -115,6 +126,13 @@ export function ShareSheet({ round, summary, onClose }: Props) {
           void shareImage(() => renderScorecardCard(round), 'trunk-scorecard.png', 'scorecard')
         }
       />
+      <button
+        type="button"
+        className="btn-ghost share-copy-text"
+        onClick={() => void copySummary()}
+      >
+        {copiedText ? 'Copied text summary' : 'Copy text summary'}
+      </button>
 
       <div className="share-split">
         <span>or send the round itself</span>

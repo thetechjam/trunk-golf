@@ -1,11 +1,19 @@
 import { useState } from 'react';
 import type { Round } from '../types';
-import { computeSettlement, formatMoney, togglePaid, type Transaction } from '../games/settlement';
+import {
+  computeSettlement,
+  formatMoney,
+  formatSignedMoney,
+  togglePaid,
+  type Transaction,
+} from '../games/settlement';
 import { colorMap } from '../player';
 import { CoinIcon } from '../icons';
 import { PlayerAvatar } from './PlayerAvatar';
 import { StakesEditor } from './StakesEditor';
 import { PaymentList } from './PaymentList';
+
+const tone = (n: number) => (n > 0 ? ' up' : n < 0 ? ' down' : '');
 
 interface Props {
   round: Round;
@@ -22,6 +30,7 @@ interface Props {
 export function Settlement({ round, onChange, onEditHandicaps }: Props) {
   const settlement = computeSettlement(round);
   const [editing, setEditing] = useState(!settlement.active);
+  const [showBreakdown, setShowBreakdown] = useState(false);
 
   const colors = colorMap(round);
   const netSorted = round.players
@@ -82,6 +91,45 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
               </li>
             ))}
           </ol>
+
+          {settlement.perGame.length > 0 && (
+            <div className="settlement-breakdown">
+              <button
+                type="button"
+                className="breakdown-toggle"
+                aria-expanded={showBreakdown}
+                onClick={() => setShowBreakdown((b) => !b)}
+              >
+                <span>{showBreakdown ? 'Hide breakdown' : 'By game'}</span>
+                <span aria-hidden="true">{showBreakdown ? '▾' : '▸'}</span>
+              </button>
+              {showBreakdown && (
+                <div className="pergame-list">
+                  {settlement.perGame.map((g) => (
+                    <div key={g.gameType} className="pergame">
+                      <div className="pergame-head">
+                        <span className="pergame-label">{g.label}</span>
+                        <span className="pergame-stake">
+                          {formatMoney(g.stake)} per {g.unit}
+                        </span>
+                      </div>
+                      <div className="pergame-nets">
+                        {round.players.map((p) => {
+                          const n = g.net[p.id] ?? 0;
+                          return (
+                            <span key={p.id} className={`pg-net${tone(n)}`}>
+                              <span className="pg-name">{p.name}</span>
+                              {n === 0 ? '—' : formatSignedMoney(n)}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <PaymentList
             transactions={settlement.transactions}
