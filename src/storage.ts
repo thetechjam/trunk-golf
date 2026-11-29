@@ -19,6 +19,8 @@ export type Theme = 'system' | 'light' | 'dark';
 export interface Settings {
   /** Hold a screen wake lock while scoring. */
   keepAwake: boolean;
+  /** Short vibration feedback on presses and score flips (Android). */
+  haptics: boolean;
   /** Which palette to paint. 'system' follows the OS appearance. */
   theme: Theme;
   /** Max-contrast light theme for direct sun. Overrides `theme` while on. */
@@ -61,6 +63,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   keepAwake: true,
+  haptics: true,
   theme: 'system',
   glare: false,
   reporterName: '',
@@ -105,6 +108,7 @@ export function getSettings(): Settings {
     const venmoHandles = readHandles(p.venmoHandles);
     return {
       keepAwake: typeof p.keepAwake === 'boolean' ? p.keepAwake : DEFAULT_SETTINGS.keepAwake,
+      haptics: typeof p.haptics === 'boolean' ? p.haptics : DEFAULT_SETTINGS.haptics,
       theme: isTheme(p.theme) ? p.theme : DEFAULT_SETTINGS.theme,
       // v1 stored this as `sunlight`. Read it across explicitly — a spread over
       // defaults would silently reset an enabled setting to false on upgrade.
@@ -160,6 +164,7 @@ export function saveSettings(patch: Partial<Settings>): Settings | null {
   const handles = readHandles(patch.venmoHandles !== undefined ? patch.venmoHandles : cur.venmoHandles);
   const next: Settings = {
     keepAwake: patch.keepAwake ?? cur.keepAwake,
+    haptics: patch.haptics ?? cur.haptics,
     theme: patch.theme ?? cur.theme,
     glare: patch.glare ?? cur.glare,
     reporterName: patch.reporterName ?? cur.reporterName,

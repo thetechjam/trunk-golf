@@ -68,8 +68,8 @@ describe('the foot of the screen', () => {
     show();
     // The guard against this accreting again: anything new belongs in the
     // sheet, not in another row under the boards.
-    const foot = screen.getByRole('button', { name: 'Share' });
-    expect(foot).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Share' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View scorecard' })).toBeTruthy();
     for (const gone of ['Share as text instead', 'Send the round to a phone', 'Share results']) {
       expect(screen.queryByRole('button', { name: gone })).toBeNull();
     }

@@ -64,6 +64,7 @@ describe('settings', () => {
     saveSettings({ keepAwake: false });
     expect(JSON.parse(store.get('press.settings.v1')!)).toEqual({
       keepAwake: false,
+      haptics: true,
       theme: 'system',
       glare: true,
       reporterName: '',

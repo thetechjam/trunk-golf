@@ -96,9 +96,14 @@ export async function renderScorecardCard(round: Round): Promise<Blob> {
     ? 48 + junkLines.reduce((n, lines) => n + lines.length, 0) * JUNK_LINE_H
     : 0;
 
+  const legendParts: string[] = [];
+  if (model.hasSkinWins) legendParts.push('★ SKIN WON');
+  if (model.hasPresses) legendParts.push('P NASSAU PRESS STARTED');
+  const legendH = legendParts.length > 0 ? 48 : 0;
+
   const work = document.createElement('canvas');
   work.width = W;
-  work.height = 600 + model.rows.length * ROW_H + 400 + junkH;
+  work.height = 600 + model.rows.length * ROW_H + 400 + junkH + legendH;
   const ctx = work.getContext('2d')!;
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, work.width, work.height);
@@ -134,7 +139,18 @@ export async function renderScorecardCard(round: Round): Promise<Blob> {
   ctx.fillStyle = GOLD;
   setLS(ctx, 2);
   ctx.fillText('HOLE', PAD, y);
-  model.holes.forEach((h, i) => center(ctx, `${h.number}`, colX(i), y));
+  model.holes.forEach((h, i) => {
+    center(ctx, `${h.number}`, colX(i), y);
+    if (h.pressStart) {
+      ctx.save();
+      setLS(ctx, 0);
+      ctx.font = disp(600, 15);
+      ctx.fillStyle = GOLD;
+      ctx.textAlign = 'right';
+      ctx.fillText('P', colX(i) + holeW / 2 - 4, y - 16);
+      ctx.restore();
+    }
+  });
   model.nines.forEach((n) => center(ctx, n.label, nineX(n), y));
   center(ctx, 'TOT', totX, y);
   center(ctx, '+/−', parX, y);
@@ -247,6 +263,13 @@ export async function renderScorecardCard(round: Round): Promise<Blob> {
         ctx.fillText(cell.chips.join(''), markerRightEdge, base - 30);
         ctx.textAlign = 'left';
       }
+      if (cell.skinsWon) {
+        ctx.font = disp(600, 15);
+        ctx.fillStyle = GOLD;
+        ctx.textAlign = 'right';
+        ctx.fillText(cell.skinsWon > 1 ? `★${cell.skinsWon}` : '★', markerRightEdge, base + 14);
+        ctx.textAlign = 'left';
+      }
     });
 
     // Nine subtotals, then the round totals.
@@ -300,6 +323,15 @@ export async function renderScorecardCard(round: Round): Promise<Blob> {
     // The footer strapline sits 40px below whatever ends the card; from a
     // baseline rather than the bottom of a row, that reads as touching.
     y += 18;
+  }
+
+  if (legendParts.length > 0) {
+    y += 38;
+    ctx.font = disp(500, 22);
+    ctx.fillStyle = MUTED;
+    setLS(ctx, 2);
+    ctx.fillText(legendParts.join('  ·  '), PAD, y);
+    setLS(ctx, 0);
   }
 
   // ---- Footer ----

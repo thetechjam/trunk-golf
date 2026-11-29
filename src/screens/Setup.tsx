@@ -45,6 +45,8 @@ interface Props {
    * only.
    */
   startTrip?: boolean;
+  /** Opened from a Trip screen's "Start next round": pre-attaches the round to that trip. */
+  initialTrip?: RoundTrip | null;
 }
 
 /**
@@ -56,7 +58,13 @@ interface Props {
  * because they do not. Each row's body is its own component under `setup/`,
  * so this file is the state, the rules for starting a round, and the layout.
  */
-export function Setup({ onCancel, onStart, again = null, startTrip = false }: Props) {
+export function Setup({
+  onCancel,
+  onStart,
+  again = null,
+  startTrip = false,
+  initialTrip = null,
+}: Props) {
   // What the group played last time: the games, the stakes and the options
   // start where they were left, the way the players already did, and so does
   // the course when last time had one. Playing a particular round again takes
@@ -139,6 +147,7 @@ export function Setup({ onCancel, onStart, again = null, startTrip = false }: Pr
   // forgetting to pick it would settle that round on its own.
   const trips = useMemo(() => listTrips(savedRounds), [savedRounds]);
   const [trip, setTrip] = useState<RoundTrip | null>(() => {
+    if (initialTrip) return initialTrip;
     const t = activeTrip(savedRounds);
     return t ? { id: t.id, name: t.name } : null;
   });

@@ -176,8 +176,56 @@
 .trend-head {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 2px 8px;
+  gap: 4px 8px;
+}
+.trend-modes {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+}
+.trend-mode {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.trend-mode.active {
+  background: var(--green-600);
+  color: #fff;
+}
+.stat-pars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stat-par-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  font-variant-numeric: tabular-nums;
+}
+.stat-par-l {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.stat-par-n {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
 }
 /* Each label whole, on one line: when both do not fit — "· per 18" once a
    nine is in the mix — the second drops below rather than both breaking

@@ -44,6 +44,23 @@ export interface RoundPoint {
   toPar: number;
 }
 
+/** One money round in chronological order, for the cumulative money trend. */
+export interface MoneyPoint {
+  date: string;
+  course: string;
+  /** Net dollars won/lost in this round. */
+  delta: number;
+  /** Running cumulative net dollars through this round. */
+  cumulative: number;
+}
+
+/** Average gross strokes on Par 3, Par 4, and Par 5 holes. */
+export interface ParAverages {
+  par3: number | null;
+  par4: number | null;
+  par5: number | null;
+}
+
 /** One player's head-to-head record against a single opponent across shared rounds. */
 export interface HeadToHead {
   key: string;
@@ -87,6 +104,10 @@ export interface PlayerStats {
    * a good day.
    */
   history: RoundPoint[];
+  /** Gross scoring averages by hole par across all scored holes. */
+  parAvg: ParAverages;
+  /** Chronological cumulative money trajectory across counted money rounds. */
+  moneyHistory: MoneyPoint[];
   /** Head-to-head breakdown against every opponent shared on counted rounds. */
   rivals: HeadToHead[];
 }
@@ -152,6 +173,11 @@ const money2 = (n: number) => Math.round(n * 100) / 100;
 export function computeStats(rounds: Round[]): Stats {
   const counted = rounds.filter(countsForStats);
   const byKey = new Map<string, PlayerStats>();
+  const parAcc = new Map<string, { s3: number; n3: number; s4: number; n4: number; s5: number; n5: number }>();
+  const moneyEntries = new Map<
+    string,
+    { date: string; updatedAt: number; course: string; cents: number }[]
+  >();
   const h2h = new Map<
     string,
     Map<
@@ -203,11 +229,27 @@ export function computeStats(rounds: Round[]): Stats {
       let holesHere = 0;
       let toParHere = 0;
       let netToParHere = 0;
+      let s3 = 0;
+      let n3 = 0;
+      let s4 = 0;
+      let n4 = 0;
+      let s5 = 0;
+      let n5 = 0;
       for (const h of round.holes) {
         const gross = round.scores[h.number]?.[p.id];
         if (gross == null) continue;
         holesHere += 1;
         toParHere += gross - h.par;
+        if (h.par === 3) {
+          s3 += gross;
+          n3 += 1;
+        } else if (h.par === 4) {
+          s4 += gross;
+          n4 += 1;
+        } else if (h.par === 5) {
+          s5 += gross;
+          n5 += 1;
+        }
         tallyHere[bucket(gross, h.par)] += 1;
         // Net is read through the engine rather than recomputed, so a stroke
         // lands on the same hole here as it does on the scorecard. `true`
@@ -235,10 +277,21 @@ export function computeStats(rounds: Round[]): Stats {
           moneyRounds: 0,
           skins: 0,
           history: [],
+          parAvg: { par3: null, par4: null, par5: null },
+          moneyHistory: [],
           rivals: [],
         };
         byKey.set(key, ps);
       }
+
+      const pa = parAcc.get(key) ?? { s3: 0, n3: 0, s4: 0, n4: 0, s5: 0, n5: 0 };
+      pa.s3 += s3;
+      pa.n3 += n3;
+      pa.s4 += s4;
+      pa.n4 += n4;
+      pa.s5 += s5;
+      pa.n5 += n5;
+      parAcc.set(key, pa);
 
       for (const k of Object.keys(tallyHere) as (keyof ScoreTally)[]) {
         ps.tally[k] += tallyHere[k];
@@ -250,8 +303,17 @@ export function computeStats(rounds: Round[]): Stats {
       ps.skins += skinsByPlayer[p.id] ?? 0;
 
       if (settlement.active) {
-        ps.money = money2(ps.money + (settlement.totals[p.id] ?? 0));
+        const delta = settlement.totals[p.id] ?? 0;
+        ps.money = money2(ps.money + delta);
         ps.moneyRounds += 1;
+        const list = moneyEntries.get(key) ?? [];
+        list.push({
+          date: round.date,
+          updatedAt: round.updatedAt,
+          course: round.course || '',
+          cents: Math.round(delta * 100),
+        });
+        moneyEntries.set(key, list);
       }
 
       scoredHere.push({
@@ -324,6 +386,28 @@ export function computeStats(rounds: Round[]): Stats {
     ps.history.sort((a, b) => a.date.localeCompare(b.date));
     ps.avgToPar = ps.holes ? (ps.toPar / ps.holes) * 18 : null;
     ps.netAvgToPar = ps.holes ? (ps.netToPar / ps.holes) * 18 : null;
+    const pa = parAcc.get(ps.key);
+    if (pa) {
+      ps.parAvg = {
+        par3: pa.n3 ? pa.s3 / pa.n3 : null,
+        par4: pa.n4 ? pa.s4 / pa.n4 : null,
+        par5: pa.n5 ? pa.s5 / pa.n5 : null,
+      };
+    }
+    const entries = moneyEntries.get(ps.key);
+    if (entries && entries.length > 0) {
+      entries.sort((a, b) => a.date.localeCompare(b.date) || a.updatedAt - b.updatedAt);
+      let runningCents = 0;
+      ps.moneyHistory = entries.map((e) => {
+        runningCents += e.cents;
+        return {
+          date: e.date,
+          course: e.course,
+          delta: e.cents / 100,
+          cumulative: runningCents / 100,
+        };
+      });
+    }
     const rivalsMap = h2h.get(ps.key);
     if (rivalsMap) {
       ps.rivals = [...rivalsMap.entries()]

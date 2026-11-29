@@ -59,11 +59,64 @@
   color: var(--muted);
 }
 
-.history-group h2 {
+.history-group h2,
+.history-trips h2 {
   margin: 6px 0 8px;
   font-size: var(--fs-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: var(--muted);
+}
+.history-trips {
+  margin-bottom: 16px;
+}
+.history-trip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.history-trip-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--gold) 50%, var(--line));
+  border-radius: var(--radius);
+  color: var(--gold-ink);
+  cursor: pointer;
+}
+.history-trip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.history-trip-name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--fs-lg);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-trip-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.history-trip-chev {
+  font-size: var(--fs-xl);
   color: var(--muted);
 }
 

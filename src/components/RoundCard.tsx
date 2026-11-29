@@ -7,6 +7,7 @@ import { isScramble } from '../games/scramble';
 import { formatRoundDate } from '../roundDate';
 import { count } from '../plural';
 import { roundTitle, standingLine } from '../roundSummary';
+import { computeSettlement, isPaid } from '../games/settlement';
 
 interface Props {
   round: Round;
@@ -38,6 +39,11 @@ export function RoundCard({ round, onOpen, onDelete, selected, onToggleSelect, h
   const result = standingLine(round);
   const league = !!round.options.league;
   const scramble = isScramble(round);
+  const settlement =
+    round.status === 'finished' && !league && !round.trip ? computeSettlement(round) : null;
+  const txCount = settlement?.active ? settlement.transactions.length : 0;
+  const unpaidCount =
+    txCount > 0 ? settlement!.transactions.filter((tx) => !isPaid(round.paid, tx)).length : 0;
 
   return (
     <div
@@ -99,6 +105,11 @@ export function RoundCard({ round, onOpen, onDelete, selected, onToggleSelect, h
                 tell that it is not. */}
             {round.status !== 'finished' && <span className="tag live">In progress</span>}
             {round.trip && !hideTrip && <span className="tag trip">{round.trip.name}</span>}
+            {txCount > 0 && (
+              <span className={`tag ${unpaidCount === 0 ? 'paid' : 'unpaid'}`}>
+                {unpaidCount === 0 ? 'All paid' : `${unpaidCount} unpaid`}
+              </span>
+            )}
             {/* The games as one quiet line rather than a pill each: four
                 pills wrapped to a second row on most cards and drowned out
                 the two tags above that actually say something about the

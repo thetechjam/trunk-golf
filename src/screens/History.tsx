@@ -13,13 +13,17 @@ import {
   isScrambleRound,
 } from '../history';
 import type { KindFilter, StatusFilter } from '../history';
-import { XIcon } from '../icons';
+import { XIcon, TripIcon } from '../icons';
 import { count } from '../plural';
+import { listTrips, tripDates, tripLedger } from '../trips';
+import { isPaid } from '../games/settlement';
 
 interface Props {
   onBack: () => void;
   onResume: (round: Round) => void;
   onViewResults: (round: Round) => void;
+  /** Opens a trip's settle-up screen directly from History. */
+  onTrip?: (tripId: string) => void;
 }
 
 /**
@@ -67,7 +71,7 @@ const kindOf = (r: Round): KindFilter =>
  * stands down, because arming one row's delete with eleven others ticked is
  * two destructive gestures competing for the same tap.
  */
-export function History({ onBack, onResume, onViewResults }: Props) {
+export function History({ onBack, onResume, onViewResults, onTrip }: Props) {
   const [rounds, setRounds] = useState<Round[]>(listRounds);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -100,6 +104,23 @@ export function History({ onBack, onResume, onViewResults }: Props) {
     (k, _, shown) => (k.id === 'all' && shown.length > 3 ? { ...k, label: 'Any' } : k)
   );
   const groups = useMemo(() => groupByMonth(shown), [shown]);
+  const trips = useMemo(() => {
+    if (!onTrip || selecting || status !== 'all' || (kind !== 'all' && kind !== 'regular')) {
+      return [];
+    }
+    const all = listTrips(rounds);
+    const q = query.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.rounds.some(
+          (r) =>
+            (r.course || '').toLowerCase().includes(q) ||
+            r.players.some((p) => p.name.toLowerCase().includes(q))
+        )
+    );
+  }, [onTrip, selecting, status, kind, rounds, query]);
 
   /**
    * The ticked rounds that are on screen — the only ones a delete may touch.
@@ -232,6 +253,48 @@ export function History({ onBack, onResume, onViewResults }: Props) {
             </div>
           )}
         </div>
+      )}
+
+      {trips.length > 0 && onTrip && (
+        <section className="history-trips" aria-label="Trips">
+          <h2>Trips</h2>
+          <div className="history-trip-list">
+            {trips.map((t) => {
+              const ledger = tripLedger(t.rounds);
+              const txCount = ledger.transactions.length;
+              const unpaid =
+                txCount > 0 ? ledger.transactions.filter((tx) => !isPaid(t.paid, tx)).length : 0;
+              const showBadge = txCount > 0 && (unpaid === 0 || ledger.unfinished === 0);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="history-trip-row"
+                  onClick={() => onTrip(t.id)}
+                >
+                  <TripIcon size={18} />
+                  <span className="history-trip-body">
+                    <span className="history-trip-name">{t.name}</span>
+                    <span className="history-trip-sub">
+                      {count(t.rounds.length, 'round')} · {tripDates(t.first, t.last)}
+                      {showBadge && (
+                        <>
+                          {' '}
+                          <span className={`tag ${unpaid === 0 ? 'paid' : 'unpaid'}`}>
+                            {unpaid === 0 ? 'All paid' : `${unpaid} unpaid`}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </span>
+                  <span className="history-trip-chev" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {shown.length === 0 ? (

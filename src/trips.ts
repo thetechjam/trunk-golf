@@ -1,5 +1,14 @@
 import type { Round, RoundTrip } from './types';
-import { computeSettlement, formatMoney, isPaid, settleBalances, type Transaction } from './games/settlement';
+import {
+  computeSettlement,
+  formatMoney,
+  formatSignedMoney,
+  isPaid,
+  settleBalances,
+  type Transaction,
+} from './games/settlement';
+import { computeSkins } from './games/skins';
+import { formatToPar } from './stats';
 import { nameKey } from './people';
 import { daysSince } from './roundDate';
 import { isScramble } from './games/scramble';
@@ -61,6 +70,22 @@ export function listTrips(rounds: Round[]): Trip[] {
 
 export function findTrip(rounds: Round[], id: string): Trip | null {
   return listTrips(rounds).find((t) => t.id === id) ?? null;
+}
+
+/** "Apr 1–3", "Apr 30 – May 2", or one day; the year only when it is not this one. */
+export function tripDates(first: string, last: string, now: Date = new Date()): string {
+  const d = (s: string) => {
+    const [y, m, day] = s.split('-').map(Number);
+    return new Date(y, m - 1, day);
+  };
+  const a = d(first);
+  const b = d(last);
+  const year = b.getFullYear() !== now.getFullYear() ? `, ${b.getFullYear()}` : '';
+  const md = (x: Date) => x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (first === last) return md(a) + year;
+  if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear())
+    return `${md(a)}–${b.getDate()}${year}`;
+  return `${md(a)} – ${md(b)}${year}`;
 }
 
 /** How long after its last round a trip still counts as the one being played. */
@@ -197,4 +222,132 @@ export function tripSettleText(trip: Trip, ledger: TripLedger): string {
   }
   lines.push('', 'Scored with Trunk · trunk.golf');
   return lines.join('\n');
+}
+
+export interface TripAward {
+  id: string;
+  title: string;
+  line: string;
+  detail: string;
+  playerNames: string[];
+}
+
+/**
+ * Weekend-wide superlatives across a multi-round trip, derived purely from the
+ * rounds already on it. Returns nothing for single-round trips (whose Results
+ * screen already carries round awards).
+ */
+export function computeTripAwards(trip: Trip, ledger: TripLedger): TripAward[] {
+  if (trip.rounds.length < 2) return [];
+  const awards: TripAward[] = [];
+
+  // 1. Trip MVP — biggest net money winner across the trip (unambiguous leader).
+  if (ledger.players.length >= 2 && ledger.players[0].total > 0) {
+    const top = ledger.players[0];
+    const tied = ledger.players.filter((p) => p.total === top.total);
+    if (tied.length === 1) {
+      awards.push({
+        id: 'trip-mvp',
+        title: 'Trip MVP',
+        line: `${top.name} led the weekend`,
+        detail: `${formatSignedMoney(top.total)} over ${ledger.moneyRounds} ${ledger.moneyRounds === 1 ? 'round' : 'rounds'}`,
+        playerNames: [top.name],
+      });
+    }
+  }
+
+  // 2. Biggest Haul — single best money round on the trip.
+  let bestHaul: { name: string; net: number; course: string } | null = null;
+  for (const p of ledger.players) {
+    for (const [roundId, net] of Object.entries(p.byRound)) {
+      if (net <= 0) continue;
+      if (!bestHaul || net > bestHaul.net) {
+        const r = trip.rounds.find((x) => x.id === roundId);
+        bestHaul = { name: p.name, net, course: r?.course?.trim() || 'one round' };
+      }
+    }
+  }
+  if (bestHaul && ledger.moneyRounds >= 2) {
+    awards.push({
+      id: 'trip-haul',
+      title: 'Biggest Haul',
+      line: `${bestHaul.name} owned ${bestHaul.course}`,
+      detail: `${formatSignedMoney(bestHaul.net)} in one round`,
+      playerNames: [bestHaul.name],
+    });
+  }
+
+  // 3. Skins Boss — most total skins across all trip rounds playing Skins.
+  const skinsByKey = new Map<string, { name: string; skins: number }>();
+  for (const r of trip.rounds) {
+    if (!r.games.includes('skins') || r.options.league || isScramble(r)) continue;
+    for (const s of computeSkins(r).standings) {
+      if (!s.playerId || s.value <= 0) continue;
+      const p = r.players.find((x) => x.id === s.playerId);
+      const clean = p?.name.trim();
+      if (!clean) continue;
+      const k = norm(clean);
+      const cur = skinsByKey.get(k) ?? { name: clean, skins: 0 };
+      cur.skins += s.value;
+      skinsByKey.set(k, cur);
+    }
+  }
+  const skinLeaders = [...skinsByKey.values()].sort((a, b) => b.skins - a.skins);
+  if (skinLeaders.length > 0 && skinLeaders[0].skins >= 2) {
+    const max = skinLeaders[0].skins;
+    const winners = skinLeaders.filter((x) => x.skins === max);
+    if (winners.length <= 2) {
+      const names = winners.map((w) => w.name);
+      awards.push({
+        id: 'trip-skins',
+        title: 'Most Skins',
+        line: `${names.join(' & ')} swept the skins`,
+        detail: `${max} skins`,
+        playerNames: names,
+      });
+    }
+  }
+
+  // 4. Low Card — best single fully scored round vs par across the trip.
+  let lowCard: { name: string; toPar: number; gross: number; holes: number; course: string } | null =
+    null;
+  for (const r of trip.rounds) {
+    if (r.options.league || isScramble(r) || r.holes.length === 0) continue;
+    for (const p of r.players) {
+      const clean = p.name.trim();
+      if (!clean) continue;
+      let gross = 0;
+      let par = 0;
+      let scored = 0;
+      for (const h of r.holes) {
+        const s = r.scores[h.number]?.[p.id];
+        if (s == null) break;
+        gross += s;
+        par += h.par;
+        scored += 1;
+      }
+      if (scored !== r.holes.length) continue;
+      const toPar = gross - par;
+      if (!lowCard || toPar < lowCard.toPar) {
+        lowCard = {
+          name: clean,
+          toPar,
+          gross,
+          holes: r.holes.length,
+          course: r.course?.trim() || 'the trip',
+        };
+      }
+    }
+  }
+  if (lowCard && awards.length < 3) {
+    awards.push({
+      id: 'trip-low-card',
+      title: 'Low Round',
+      line: `${lowCard.name} went low at ${lowCard.course}`,
+      detail: `${formatToPar(lowCard.toPar)} (${lowCard.gross})`,
+      playerNames: [lowCard.name],
+    });
+  }
+
+  return awards.slice(0, 3);
 }

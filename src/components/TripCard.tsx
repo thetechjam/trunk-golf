@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Trip } from '../trips';
 import { tripLedger } from '../trips';
-import { formatMoney } from '../games/settlement';
+import { formatMoney, isPaid } from '../games/settlement';
 import { CoinIcon } from '../icons';
 import { seatColor } from '../player';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -18,6 +18,10 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
   const top = ledger.players[0];
   const bottom = ledger.players[ledger.players.length - 1];
   const n = trip.rounds.length;
+  const txCount = ledger.transactions.length;
+  const unpaidCount =
+    txCount > 0 ? ledger.transactions.filter((tx) => !isPaid(trip.paid, tx)).length : 0;
+  const showPaidBadge = txCount > 0 && (unpaidCount === 0 || ledger.unfinished === 0);
 
   return (
     <button className="trip-card" onClick={onOpen}>
@@ -31,6 +35,11 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
       )}
       <span className="trip-card-eyebrow">
         <CoinIcon size={14} /> Trip · {n} {n === 1 ? 'round' : 'rounds'}
+        {showPaidBadge && (
+          <span className={`tag ${unpaidCount === 0 ? 'paid' : 'unpaid'}`}>
+            {unpaidCount === 0 ? 'All paid' : `${unpaidCount} unpaid`}
+          </span>
+        )}
       </span>
       <span className="trip-card-name">{trip.name}</span>
       <span className="trip-card-standing">

@@ -1,0 +1,98 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { Round } from './types';
+import { findTrip, tripLedger } from './trips';
+import { paymentKey } from './games/settlement';
+import { renderTripCard } from './tripCard';
+import { makeRound, player, holes, scoresFrom } from './games/testFixtures';
+
+let drawn: string[] = [];
+
+beforeEach(() => {
+  drawn = [];
+  const ctx = new Proxy(
+    {
+      fillText: (t: string) => void drawn.push(t),
+      measureText: (t: string) => ({ width: t.length * 20 }),
+    } as Record<string, unknown>,
+    {
+      get: (target, key) => (key in target ? target[key as string] : () => {}),
+      set: () => true,
+    }
+  );
+  const real = document.createElement.bind(document);
+  vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+    if (tag !== 'canvas') return real(tag);
+    return {
+      width: 0,
+      height: 0,
+      getContext: () => ctx,
+      toBlob: (cb: (b: Blob) => void) => cb(new Blob(['png'])),
+    };
+  }) as typeof document.createElement);
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: { load: () => Promise.resolve([]) },
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+function tripRound(id: string, course: string, date: string, cards: Record<string, number>, paid?: string[]): Round {
+  const hs = holes(9);
+  const ps = Object.keys(cards).map((name, i) => player(`${id}-${i}`, name));
+  const per: Record<string, number[]> = {};
+  ps.forEach((p) => (per[p.id] = Array(9).fill(cards[p.name])));
+  return {
+    ...makeRound({
+      players: ps,
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: 5 } },
+      scores: scoresFrom(hs, per),
+      status: 'finished',
+    }),
+    id,
+    course,
+    date,
+    updatedAt: id === 'b' ? 200 : 100,
+    trip: { id: 't1', name: "Myrtle '27", ...(paid ? { paid } : {}) },
+  };
+}
+
+const at = (text: string) => {
+  const i = drawn.findIndex((t) => t.includes(text));
+  expect(i, `"${text}" was not drawn`).toBeGreaterThanOrEqual(0);
+  return i;
+};
+
+describe('the trip settle-up image', () => {
+  it('draws trip leader, settlement with ✓ PAID, net standings, rounds, and sign-off in order', async () => {
+    const rounds = [
+      tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5, Cy: 5 }),
+      tripRound('b', 'True Blue', '2026-10-02', { Al: 5, Bo: 3, Cy: 5 }, [
+        paymentKey({ from: 'Cy', to: 'Al', amount: 45 }),
+      ]),
+    ];
+    const trip = findTrip(rounds, 't1')!;
+    const ledger = tripLedger(trip.rounds);
+    await renderTripCard(trip, ledger, 'Oct 1–2');
+
+    const title = at("MYRTLE '27");
+    const leader = at('AL & BO');
+    const settlement = at('SETTLEMENT');
+    const paidLine = at('$45 ✓ PAID');
+    const standings = at('NET STANDINGS');
+    const roundsHead = drawn.indexOf('ROUNDS');
+    const course = at('TRUE BLUE');
+    const signOff = at('SCORED WITH TRUNK · TRUNK.GOLF');
+
+    expect(title).toBeLessThan(leader);
+    expect(leader).toBeLessThan(settlement);
+    expect(settlement).toBeLessThan(paidLine);
+    expect(paidLine).toBeLessThan(standings);
+    expect(standings).toBeLessThan(roundsHead);
+    expect(roundsHead).toBeLessThan(course);
+    expect(course).toBeLessThan(signOff);
+    expect(signOff).toBe(drawn.length - 1);
+  });
+});

@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../storage';
 import type { Round } from '../types';
-import { getSettings, saveSettings, SETTINGS_KEY } from '../storage';
+import {
+  getSettings,
+  getVenmoHandles,
+  listRounds,
+  saveSettings,
+  saveVenmoHandle,
+  SETTINGS_KEY,
+} from '../storage';
+import { buildRoster } from '../roster';
+import { nameKey } from '../people';
 import { notSavedReason } from '../notSaved';
 import { describeStorage, persistenceStatus } from '../persistence';
 import { storageRisk } from '../platform';
@@ -88,9 +97,12 @@ export function SettingsSheet({
   onHandOver,
   onDataChanged,
 }: Props) {
-  const [view, setView] = useState<'settings' | 'feedback' | 'help'>(initialView);
+  const [view, setView] = useState<'settings' | 'feedback' | 'help' | 'venmo'>(initialView);
   const [queued, setQueued] = useState(() => listQueue().length);
   const [s, setS] = useState(getSettings);
+  const [handles, setHandles] = useState<Record<string, string>>(getVenmoHandles);
+  const [newName, setNewName] = useState('');
+  const [newHandle, setNewHandle] = useState('');
   // Read once the sheet is up, so the screen behind it is the one measured.
   const [layout, setLayout] = useState('');
   useEffect(() => setLayout(readLayout()), []);
@@ -184,9 +196,42 @@ export function SettingsSheet({
     window.location.reload();
   };
 
+  const savedHandleCount = Object.keys(handles).length;
+  const venmoPeople = (() => {
+    if (view !== 'venmo') return [] as { key: string; name: string }[];
+    const seen = new Map<string, string>();
+    for (const entry of buildRoster(listRounds())) {
+      const k = nameKey(entry.name);
+      if (k && !seen.has(k)) seen.set(k, entry.name);
+    }
+    for (const k of Object.keys(handles)) {
+      if (!seen.has(k)) seen.set(k, k);
+    }
+    return [...seen.entries()].map(([key, name]) => ({ key, name }));
+  })();
+
+  const commitHandle = (playerName: string, raw: string) => {
+    const saved = saveVenmoHandle(playerName, raw);
+    if (saved) {
+      setHandles(saved);
+      setS(getSettings());
+      setNotKept(null);
+    } else {
+      setNotKept(`That handle was not kept. ${notSavedReason(SETTINGS_KEY)}`);
+    }
+  };
+
   return (
     <Sheet
-      title={view === 'feedback' ? 'Send feedback' : view === 'help' ? 'How to Play' : 'Settings'}
+      title={
+        view === 'feedback'
+          ? 'Send feedback'
+          : view === 'help'
+            ? 'How to Play'
+            : view === 'venmo'
+              ? 'Venmo handles'
+              : 'Settings'
+      }
       onClose={onClose}
       // Held open while the deletes are in flight, as Cancel is: closed
       // early, a refusal that lands afterwards would only reach the log, and
@@ -197,6 +242,83 @@ export function SettingsSheet({
         <FeedbackForm screen={screen} round={round} onBack={() => setView('settings')} />
       ) : view === 'help' ? (
         <HelpSheet onBack={() => setView('settings')} />
+      ) : view === 'venmo' ? (
+        <div className="venmo-settings">
+          <button className="btn-ghost fb-back" onClick={() => setView('settings')}>
+            ‹ Settings
+          </button>
+          {notKept && (
+            <div className="unsaved" role="alert">
+              <strong>Not saved.</strong> {notKept}
+            </div>
+          )}
+          <p className="set-hint">
+            Save a buddy’s Venmo username so pay links pre-fill the recipient. Stored only on this
+            phone.
+          </p>
+          {venmoPeople.length > 0 && (
+            <div className="venmo-settings-list">
+              {venmoPeople.map((p) => (
+                <label key={p.key} className="venmo-row">
+                  <span className="venmo-name">{p.name}</span>
+                  <input
+                    className="venmo-input"
+                    type="text"
+                    inputMode="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="@handle"
+                    defaultValue={handles[p.key] ? `@${handles[p.key]}` : ''}
+                    aria-label={`Venmo handle for ${p.name}`}
+                    onBlur={(e) => commitHandle(p.name, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitHandle(p.name, (e.target as HTMLInputElement).value);
+                        (e.target as HTMLInputElement).blur();
+                      }
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+          <form
+            className="venmo-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newName.trim() || !newHandle.trim()) return;
+              commitHandle(newName.trim(), newHandle);
+              setNewName('');
+              setNewHandle('');
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Player name"
+              aria-label="New Venmo player name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+            />
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="@handle"
+              aria-label="New Venmo handle"
+              value={newHandle}
+              onChange={(e) => setNewHandle(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn-secondary"
+              disabled={!newName.trim() || !newHandle.trim()}
+            >
+              Add
+            </button>
+          </form>
+        </div>
       ) : (
         <>
           {notKept && (
@@ -253,6 +375,19 @@ export function SettingsSheet({
             />
           </label>
 
+          <label className="set-row">
+            <span>
+              <span className="set-label">Haptics</span>
+              <span className="set-hint">Vibrate on presses and score flips</span>
+            </span>
+            <input
+              className="switch"
+              type="checkbox"
+              checked={s.haptics}
+              onChange={(e) => set({ haptics: e.target.checked })}
+            />
+          </label>
+
           {onHandOver && (
             <button className="set-row set-action" onClick={onHandOver}>
               <span>
@@ -284,6 +419,18 @@ export function SettingsSheet({
               }}
             />
           </label>
+
+          <button className="set-row set-action" onClick={() => setView('venmo')}>
+            <span>
+              <span className="set-label">Venmo handles</span>
+              <span className="set-hint">
+                {savedHandleCount > 0
+                  ? `${savedHandleCount} saved on this phone`
+                  : 'Pre-fill recipients on Venmo pay links'}
+              </span>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
 
           <button className="set-row set-action" onClick={() => setView('help')}>
             <span>

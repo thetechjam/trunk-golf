@@ -365,4 +365,37 @@ describe('per-player head-to-head ledger', () => {
     expect(document.querySelector('.stat-h2h-rec')?.textContent).toBe('1–0');
     expect(document.querySelector('.stat-h2h-sub')?.textContent).toContain('+$10');
   });
+
+  it('shows Par averages and toggles TrendLine to Cumulative money', async () => {
+    const user = userEvent.setup();
+    const mk = (id: string, date: string, scoreA: number, scoreB: number) =>
+      round({
+        id,
+        date,
+        course: `Course ${id}`,
+        players: [
+          { id: 'a', name: 'Alex' },
+          { id: 'b', name: 'Casey' },
+        ],
+        games: ['strokePlay'],
+        options: {
+          useNet: false,
+          stablefordMode: 'standard',
+          loneWolfMultiplier: 2,
+          blindWolfMultiplier: 3,
+          stakes: { strokePlay: 10 },
+        },
+        scores: Object.fromEntries(holes.map((h) => [h.number, { a: scoreA, b: scoreB }])),
+      });
+    show([
+      mk('r3', '2026-08-15', 3, 4),
+      mk('r2', '2026-08-08', 5, 4),
+      mk('r1', '2026-08-01', 3, 4),
+    ]);
+
+    expect(document.querySelector('.stat-pars')?.textContent).toContain('Par 4');
+    const moneyBtns = screen.getAllByRole('button', { name: 'Money' });
+    await user.click(moneyBtns[0]);
+    expect(screen.getByText('Cumulative money')).toBeTruthy();
+  });
 });

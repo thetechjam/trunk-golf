@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Round } from '../types';
 import { History } from './History';
@@ -343,5 +343,59 @@ describe('a delete the phone refuses', () => {
       restore();
     }
     expect(stored()).toHaveLength(3);
+  });
+});
+
+describe('paid badges and past trips in History', () => {
+  it('shows unpaid and All paid tags on finished money rounds and opens past trips', async () => {
+    const user = userEvent.setup();
+    const openedTrips: string[] = [];
+    const hs = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
+    const scores = Object.fromEntries(hs.map((h) => [h.number, { p1: 3, p2: 5 }]));
+    const moneyRound = round({
+      id: 'm1',
+      course: 'Cypress Point',
+      date: '2026-09-10',
+      players: [
+        { id: 'p1', name: 'Al' },
+        { id: 'p2', name: 'Bo' },
+      ],
+      holes: hs,
+      games: ['skins'],
+      options: {
+        useNet: false,
+        stablefordMode: 'standard',
+        loneWolfMultiplier: 2,
+        blindWolfMultiplier: 3,
+        stakes: { skins: 5 },
+      },
+      scores,
+      status: 'finished',
+    });
+    const paidRound = { ...moneyRound, id: 'm2', course: 'Bandon', paid: ['bo>al:4500'] };
+    const oldTripRound = {
+      ...moneyRound,
+      id: 't-old',
+      course: 'Caledonia',
+      date: '2026-02-01',
+      trip: { id: 'trip-old', name: "Winter '26" },
+    };
+
+    localStorage.setItem('press.rounds.v1', JSON.stringify([moneyRound, paidRound, oldTripRound]));
+    render(
+      <History
+        onBack={() => {}}
+        onResume={() => {}}
+        onViewResults={() => {}}
+        onTrip={(id) => openedTrips.push(id)}
+      />
+    );
+
+    expect(screen.getAllByText('1 unpaid').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('All paid')).toBeTruthy();
+
+    const tripsSection = screen.getByRole('region', { name: 'Trips' });
+    await user.click(within(tripsSection).getByRole('button', { name: /Winter '26/ }));
+    expect(openedTrips).toEqual(['trip-old']);
   });
 });

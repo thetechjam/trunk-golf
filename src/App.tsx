@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
-import type { Round, SavedCourse } from './types';
+import type { Round, RoundTrip, SavedCourse } from './types';
 import { Home } from './screens/Home';
 import { Setup } from './screens/Setup';
 import { Play } from './screens/Play';
@@ -72,6 +72,8 @@ export default function App() {
    * top, ready to name one. App state, never stored, like `again`.
    */
   const [startTrip, setStartTrip] = useState(false);
+  /** Opened from a Trip screen's "Start next round": locks New Round onto that trip. */
+  const [initialTrip, setInitialTrip] = useState<RoundTrip | null>(null);
   // Read synchronously so the first paint is the shared round opening rather
   // than the Home screen flashing up and being replaced a frame later.
   const [incoming, setIncoming] = useState<Incoming>(() =>
@@ -511,30 +513,35 @@ export default function App() {
           onNew={() => {
             setAgain(null);
             setStartTrip(false);
+            setInitialTrip(null);
             load(null);
             goTo('setup');
           }}
           onPlayAgain={(r) => {
             setAgain(r);
             setStartTrip(false);
+            setInitialTrip(null);
             load(null);
             goTo('setup');
           }}
           onNewTrip={() => {
             setAgain(null);
             setStartTrip(true);
+            setInitialTrip(null);
             load(null);
             goTo('setup');
           }}
           onNewLeague={() => {
             setAgain(null);
             setStartTrip(false);
+            setInitialTrip(null);
             load(null);
             goTo('leagueSetup');
           }}
           onNewScramble={() => {
             setAgain(null);
             setStartTrip(false);
+            setInitialTrip(null);
             load(null);
             goTo('scrambleSetup');
           }}
@@ -565,6 +572,7 @@ export default function App() {
             load(r);
             goTo('results');
           }}
+          onTrip={openTrip}
         />
       )}
 
@@ -586,6 +594,13 @@ export default function App() {
             load(r);
             goTo(r.status === 'finished' ? 'results' : 'play');
           }}
+          onStartRound={(t, lastRound) => {
+            setAgain(lastRound);
+            setStartTrip(false);
+            setInitialTrip(t);
+            load(null);
+            goTo('setup');
+          }}
         />
       )}
 
@@ -593,6 +608,7 @@ export default function App() {
         <Setup
           again={again}
           startTrip={startTrip}
+          initialTrip={initialTrip}
           onCancel={() => goTo('home')}
           onStart={(r) => {
             load(r);

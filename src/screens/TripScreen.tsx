@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Round } from '../types';
+import type { Round, RoundTrip } from '../types';
 import {
   ALIASES_KEY,
   DISTINCT_KEY,
@@ -13,35 +13,32 @@ import {
 import { notSavedReason } from '../notSaved';
 import { SamePersonNudge } from '../components/SamePerson';
 import { likelySame } from '../people';
-import { findTrip, tripCandidates, tripLedger, tripSettleText, withTrip } from '../trips';
+import {
+  computeTripAwards,
+  findTrip,
+  tripCandidates,
+  tripDates,
+  tripLedger,
+  tripSettleText,
+  withTrip,
+} from '../trips';
 import { formatMoney, togglePaid, type Transaction } from '../games/settlement';
 import { seatColor } from '../player';
 import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { PaymentList } from '../components/PaymentList';
 import { RoundCard } from '../components/RoundCard';
-import { CoinIcon, ShareIcon } from '../icons';
+import { CoinIcon, ShareIcon, StarIcon } from '../icons';
+import { renderTripCard } from '../tripCard';
+
+export { tripDates };
 
 interface Props {
   tripId: string;
   onBack: () => void;
   onOpenRound: (round: Round) => void;
-}
-
-/** "Apr 1–3", "Apr 30 – May 2", or one day; the year only when it is not this one. */
-export function tripDates(first: string, last: string, now: Date = new Date()): string {
-  const d = (s: string) => {
-    const [y, m, day] = s.split('-').map(Number);
-    return new Date(y, m - 1, day);
-  };
-  const a = d(first);
-  const b = d(last);
-  const year = b.getFullYear() !== now.getFullYear() ? `, ${b.getFullYear()}` : '';
-  const md = (x: Date) => x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  if (first === last) return md(a) + year;
-  if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear())
-    return `${md(a)}–${b.getDate()}${year}`;
-  return `${md(a)} – ${md(b)}${year}`;
+  /** Starts a new round pre-attached to this trip, seeded from its latest round. */
+  onStartRound?: (trip: RoundTrip, lastRound: Round) => void;
 }
 
 async function shareText(text: string): Promise<boolean> {
@@ -69,14 +66,19 @@ async function shareText(text: string): Promise<boolean> {
  * last night of the trip, everyone at one table, one set of payments. The
  * rounds are underneath, each still opening its own card.
  */
-export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
+export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props) {
   const [rounds, setRounds] = useState<Round[]>(listRounds);
   const trip = useMemo(() => findTrip(rounds, tripId), [rounds, tripId]);
   const ledger = useMemo(() => (trip ? tripLedger(trip.rounds) : null), [trip]);
+  const tripAwards = useMemo(
+    () => (trip && ledger ? computeTripAwards(trip, ledger) : []),
+    [trip, ledger]
+  );
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sharingImage, setSharingImage] = useState(false);
   // Whose rounds are opened out under their total. "Why am I −$254?" was
   // answered by opening each round; the ledger had the figures all along.
   const [opened, setOpened] = useState<string | null>(null);
@@ -148,6 +150,39 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
   const handleTogglePaid = (tx: Transaction) => {
     const nextPaid = togglePaid(trip.paid, tx);
     save(trip.rounds.map((r) => withTrip(r, { id: trip.id, name: trip.name, paid: nextPaid })));
+  };
+
+  const shareImage = async () => {
+    if (sharingImage) return;
+    setSharingImage(true);
+    let file: File;
+    let blobUrl: string;
+    try {
+      const blob = await renderTripCard(trip, ledger, tripDates(trip.first, trip.last));
+      file = new File([blob], 'trunk-trip-settle.png', { type: 'image/png' });
+      blobUrl = URL.createObjectURL(blob);
+    } catch {
+      setSharingImage(false);
+      setCopied(await shareText(tripSettleText(trip, ledger)));
+      return;
+    }
+    setSharingImage(false);
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+      } else {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = 'trunk-trip-settle.png';
+        a.click();
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        setCopied(await shareText(tripSettleText(trip, ledger)));
+      }
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
   };
 
   const candidates = choosing ? tripCandidates(rounds, trip) : [];
@@ -285,15 +320,55 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
               onTogglePaid={handleTogglePaid}
               label={trip.name}
             />
-            <button
-              className="btn-ghost trip-share"
-              onClick={async () => setCopied(await shareText(tripSettleText(trip, ledger)))}
-            >
-              <ShareIcon size={16} /> {copied ? 'Copied — paste it in the chat' : 'Send to the group'}
-            </button>
+            <div className="trip-share-actions">
+              <button
+                type="button"
+                className="btn-secondary trip-share"
+                aria-disabled={sharingImage}
+                aria-busy={sharingImage}
+                onClick={() => void shareImage()}
+              >
+                <ShareIcon size={16} /> {sharingImage ? 'Building…' : 'Share image'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost trip-share"
+                onClick={async () => setCopied(await shareText(tripSettleText(trip, ledger)))}
+              >
+                {copied ? 'Copied — paste it in the chat' : 'Send text'}
+              </button>
+            </div>
           </>
         )}
       </section>
+
+      {tripAwards.length > 0 && (
+        <section className="board awards trip-awards" aria-label="Trip superlatives">
+          <div className="board-head">
+            <h2 className="board-title">
+              <StarIcon size={16} /> Trip Awards
+            </h2>
+          </div>
+          <ul className="board-list award-list">
+            {tripAwards.map((a) => (
+              <li key={a.id} className="award-row">
+                <span className="award-avatars">
+                  {a.playerNames.map((name, idx) => (
+                    <PlayerAvatar key={name} name={name} color={colorOf(name, idx)} size={26} />
+                  ))}
+                </span>
+                <span className="award-text">
+                  <span className="award-head">
+                    <span className="award-title">{a.title}</span>
+                    <span className="award-detail">{a.detail}</span>
+                  </span>
+                  <span className="award-line">{a.line}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="trip-rounds">
         <div className="trip-rounds-head">
@@ -302,6 +377,21 @@ export function TripScreen({ tripId, onBack, onOpenRound }: Props) {
             {choosing ? 'Done' : 'Add or remove'}
           </button>
         </div>
+
+        {!choosing && onStartRound && (
+          <button
+            type="button"
+            className="btn-secondary trip-next-round"
+            onClick={() =>
+              onStartRound(
+                { id: trip.id, name: trip.name, ...(trip.paid?.length ? { paid: trip.paid } : {}) },
+                trip.rounds[0]
+              )
+            }
+          >
+            Start next round
+          </button>
+        )}
 
         {choosing ? (
           <>

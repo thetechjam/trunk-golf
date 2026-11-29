@@ -390,3 +390,9 @@ a.btn-secondary.moved-open {
   color: var(--muted);
   white-space: nowrap;
 }
+.results-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

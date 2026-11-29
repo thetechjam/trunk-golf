@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Round } from './types';
 import {
   activeTrip,
+  computeTripAwards,
   findTrip,
   listTrips,
   tripCandidates,
@@ -173,5 +174,24 @@ describe('a scramble on a trip', () => {
     const loose = round('b', '2027-04-02', { Al: 4, Bo: 5 }, { trip: undefined });
     const offered = tripCandidates([skins, loose, scramble('s', '2027-04-02')], trip);
     expect(offered.map((r) => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('computeTripAwards', () => {
+  it('computes Trip MVP, Biggest Haul, and Most Skins across a multi-round trip', () => {
+    const r1 = round('a', '2027-04-01', { Al: 3, Bo: 5, Cy: 5 }); // Al +90 (9 skins)
+    const r2 = round('b', '2027-04-02', { Al: 3, Bo: 5, Cy: 5 }); // Al +90 (9 skins)
+    const trip = findTrip([r1, r2], MYRTLE.id)!;
+    const ledger = tripLedger(trip.rounds);
+    const awards = computeTripAwards(trip, ledger);
+    expect(awards.map((a) => a.id)).toEqual(['trip-mvp', 'trip-haul', 'trip-skins']);
+    expect(awards[0]).toMatchObject({ title: 'Trip MVP', line: 'Al led the weekend' });
+    expect(awards[2]).toMatchObject({ title: 'Most Skins', detail: '18 skins' });
+  });
+
+  it('returns nothing for a single-round trip', () => {
+    const r1 = round('a', '2027-04-01', { Al: 3, Bo: 5 });
+    const trip = findTrip([r1], MYRTLE.id)!;
+    expect(computeTripAwards(trip, tripLedger(trip.rounds))).toEqual([]);
   });
 });

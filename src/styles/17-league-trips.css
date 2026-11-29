@@ -258,16 +258,25 @@
   flex-direction: column;
   gap: 10px;
 }
-.btn-ghost.trip-share {
+.trip-share-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.trip-share {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
-  margin-top: 12px;
 }
 .trip-rounds {
   margin-top: 8px;
+}
+.trip-next-round {
+  width: 100%;
+  margin-bottom: 10px;
 }
 .trip-rounds-head {
   display: flex;

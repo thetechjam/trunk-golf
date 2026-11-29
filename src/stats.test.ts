@@ -381,3 +381,48 @@ describe('head-to-head rivals', () => {
     expect(al.rivals[0]).toMatchObject({ rounds: 1, wins: 0, losses: 0, ties: 0 });
   });
 });
+
+describe('par averages and cumulative money history', () => {
+  it('computes Par 3 / 4 / 5 averages and cumulative money oldest-first', () => {
+    const hs = [
+      { number: 1, par: 3, strokeIndex: 1 },
+      { number: 2, par: 4, strokeIndex: 2 },
+      { number: 3, par: 5, strokeIndex: 3 },
+    ];
+    const r1 = {
+      ...finish(
+        makeRound({
+          players: [player('a', 'Al'), player('b', 'Bo')],
+          holes: hs,
+          games: ['strokePlay'],
+          options: { stakes: { strokePlay: 10 } },
+          scores: scoresFrom(hs, { a: [3, 4, 5], b: [4, 5, 6] }), // Al +10
+        })
+      ),
+      id: 'm1',
+      date: '2026-08-01',
+      course: 'Pine',
+    };
+    const r2 = {
+      ...finish(
+        makeRound({
+          players: [player('a', 'Al'), player('b', 'Bo')],
+          holes: hs,
+          games: ['strokePlay'],
+          options: { stakes: { strokePlay: 5 } },
+          scores: scoresFrom(hs, { a: [4, 5, 5], b: [3, 4, 5] }), // Al -5
+        })
+      ),
+      id: 'm2',
+      date: '2026-08-08',
+      course: 'Oak',
+    };
+    const stats = computeStats([r2, r1]);
+    const al = stats.players.find((p) => p.name === 'Al')!;
+    expect(al.parAvg).toEqual({ par3: 3.5, par4: 4.5, par5: 5 });
+    expect(al.moneyHistory).toEqual([
+      { date: '2026-08-01', course: 'Pine', delta: 10, cumulative: 10 },
+      { date: '2026-08-08', course: 'Oak', delta: -5, cumulative: 5 },
+    ]);
+  });
+});

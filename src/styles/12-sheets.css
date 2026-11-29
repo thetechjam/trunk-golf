@@ -667,3 +667,31 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Venmo handles manager inside Settings. */
+.venmo-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.venmo-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.venmo-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.venmo-add input {
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: var(--fs-sm);
+}
+.venmo-add .btn-secondary {
+  padding: 8px 12px;
+  min-height: 36px;
+}

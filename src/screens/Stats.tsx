@@ -110,7 +110,30 @@ function PlayerCard({
         )}
       </div>
 
-      <TrendLine points={p.history} color={color} />
+      <TrendLine points={p.history} moneyPoints={p.moneyHistory} color={color} />
+
+      {(p.parAvg.par3 != null || p.parAvg.par4 != null || p.parAvg.par5 != null) && (
+        <div className="stat-pars" aria-label="Scoring average by par">
+          {p.parAvg.par3 != null && (
+            <span className="stat-par-chip">
+              <span className="stat-par-l">Par 3</span>
+              <span className="stat-par-n">{p.parAvg.par3.toFixed(2)}</span>
+            </span>
+          )}
+          {p.parAvg.par4 != null && (
+            <span className="stat-par-chip">
+              <span className="stat-par-l">Par 4</span>
+              <span className="stat-par-n">{p.parAvg.par4.toFixed(2)}</span>
+            </span>
+          )}
+          {p.parAvg.par5 != null && (
+            <span className="stat-par-chip">
+              <span className="stat-par-l">Par 5</span>
+              <span className="stat-par-n">{p.parAvg.par5.toFixed(2)}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       <MixBar tally={p.tally} />
       <Tally tally={p.tally} />

@@ -159,6 +159,22 @@ describe('Trip screen', () => {
     expect(opened).toEqual(['a']);
   });
 
+  it('starts a next round pre-attached to this trip', async () => {
+    const user = userEvent.setup();
+    const starts: { tripId: string; roundId: string }[] = [];
+    store([round('a', { Al: 3, Bo: 5 })]);
+    render(
+      <TripScreen
+        tripId="t1"
+        onBack={() => {}}
+        onOpenRound={() => {}}
+        onStartRound={(t, r) => starts.push({ tripId: t.id, roundId: r.id })}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Start next round' }));
+    expect(starts).toEqual([{ tripId: 't1', roundId: 'a' }]);
+  });
+
   it('writes the trip’s dates as one short range', () => {
     const now = new Date(2027, 5, 1);
     expect(tripDates('2027-04-01', '2027-04-03', now)).toMatch(/^Apr 1–3$/);

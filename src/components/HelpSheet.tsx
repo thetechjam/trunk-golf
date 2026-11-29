@@ -30,8 +30,9 @@ export function HelpSheet({ onBack }: Props) {
         <p>
           Type a <strong>stake</strong> on a game's tile and Trunk keeps a
           running total through the round, then settles the group up in the
-          fewest payments. Stakes and handicaps can be changed
-          mid-round.
+          fewest payments. Games, rules, stakes and handicaps can be adjusted
+          mid-round, and you can mark transfers Paid or open Venmo straight
+          from the settle-up.
         </p>
         <p>
           A round can be <strong>sent by link or QR code</strong>: the whole card

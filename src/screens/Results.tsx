@@ -211,6 +211,11 @@ export function Results({
               onSetHandicap={(id, n) => onChange(setFirstNightHandicap(round, id, n))}
             />
           </section>
+          <div className="results-links">
+            <button type="button" className="btn-ghost edit-hcp" onClick={onBackToPlay}>
+              View scorecard
+            </button>
+          </div>
           {keepPrompt}
         </>
       ) : (
@@ -248,11 +253,16 @@ export function Results({
             ))}
             {scramble && <ScrambleBoard round={round} />}
           </section>
-          {canEditGames(round) && (
-            <button className="btn-ghost edit-hcp" onClick={() => setShowGames(true)}>
-              <PencilIcon size={16} /> Edit games
+          <div className="results-links">
+            <button type="button" className="btn-ghost edit-hcp" onClick={onBackToPlay}>
+              View scorecard
             </button>
-          )}
+            {canEditGames(round) && (
+              <button type="button" className="btn-ghost edit-hcp" onClick={() => setShowGames(true)}>
+                <PencilIcon size={16} /> Edit games
+              </button>
+            )}
+          </div>
           {!settles && keepPrompt}
         </>
       )}

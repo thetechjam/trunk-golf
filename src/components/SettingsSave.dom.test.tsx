@@ -178,3 +178,21 @@ describe('a report the phone cannot queue', () => {
     );
   });
 });
+
+describe('Haptics toggle and Venmo handles manager in Settings', () => {
+  it('persists the Haptics toggle and saves a Venmo handle from Settings', async () => {
+    const user = userEvent.setup();
+    render(<SettingsSheet onClose={() => {}} screen="home" />);
+
+    const haptics = screen.getByRole('checkbox', { name: /Haptics/i }) as HTMLInputElement;
+    expect(haptics.checked).toBe(true);
+    await user.click(haptics);
+    expect(getSettings().haptics).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: /Venmo handles/i }));
+    await user.type(screen.getByLabelText('New Venmo player name'), 'Al');
+    await user.type(screen.getByLabelText('New Venmo handle'), '@al-golf');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(getSettings().venmoHandles).toEqual({ al: 'al-golf' });
+  });
+});

@@ -224,6 +224,18 @@
   color: var(--gold-ink);
   font-weight: 600;
 }
+.tag.paid {
+  background: color-mix(in srgb, var(--fairway) 16%, var(--card));
+  color: var(--under-ink);
+  font-weight: 600;
+  text-transform: none;
+}
+.tag.unpaid {
+  background: color-mix(in srgb, var(--over-strong) 12%, var(--card));
+  color: var(--over-strong);
+  font-weight: 600;
+  text-transform: none;
+}
 
 /* ---- Resume card (Home) ----
    Felt green in every theme, like the splash and the share card: it is the
