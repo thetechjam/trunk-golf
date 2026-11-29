@@ -10,9 +10,10 @@ import { computeSettlement, formatMoney } from '../games/settlement';
 import { computeLeague } from '../games/league';
 import { colorMap } from '../player';
 import { courseHandicapFor, usesHandicaps } from '../games/handicap';
-import { TrophyIcon, ShareIcon } from '../icons';
+import { TrophyIcon, ShareIcon, PencilIcon } from '../icons';
 import { EditHandicaps } from '../components/EditHandicaps';
-import { setFirstNightHandicap } from '../games/roundEdits';
+import { EditGames } from '../components/EditGames';
+import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { ShareSheet } from '../lazyScreens';
 import { Awards } from '../components/Awards';
 import { formatRoundDate, formatRoundDateAbsolute } from '../roundDate';
@@ -113,6 +114,7 @@ export function Results({
   justFinished,
 }: Props) {
   const [showHcp, setShowHcp] = useState(false);
+  const [showGames, setShowGames] = useState(false);
   const [sharing, setSharing] = useState(false);
   const results = activeResults(round).map((r) => asScrambleResult(round, r));
   const hero = round.options.league ? null : winnerHero(round);
@@ -245,6 +247,11 @@ export function Results({
             ))}
             {scramble && <ScrambleBoard round={round} />}
           </section>
+          {canEditGames(round) && (
+            <button className="btn-ghost edit-hcp" onClick={() => setShowGames(true)}>
+              <PencilIcon size={16} /> Edit games
+            </button>
+          )}
           {!settles && keepPrompt}
         </>
       )}
@@ -261,6 +268,9 @@ export function Results({
 
       {showHcp && (
         <EditHandicaps round={round} onChange={onChange} onClose={() => setShowHcp(false)} />
+      )}
+      {showGames && (
+        <EditGames round={round} onChange={onChange} onClose={() => setShowGames(false)} />
       )}
 
       {sharing && (

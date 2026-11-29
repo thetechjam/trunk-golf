@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { applyHandicaps, setFirstNightHandicap, validateHandicaps } from './roundEdits';
+import {
+  applyGames,
+  applyHandicaps,
+  canEditGames,
+  gameLockReason,
+  setFirstNightHandicap,
+  validateGames,
+  validateHandicaps,
+} from './roundEdits';
+import { activeResults } from './index';
 import { makeRound, player, holes, scoresFrom } from './testFixtures';
 import type { LeagueSetup } from '../types';
 
@@ -120,5 +129,170 @@ describe('first-night league handicaps', () => {
     const r = setFirstNightHandicap(round(), 'p1', 8);
     expect(r.players[0].handicap).toBe(8);
     expect(r.options.league!.firstNight).toBeUndefined();
+  });
+});
+
+describe('canEditGames', () => {
+  it('allows regular rounds and blocks league and scramble rounds', () => {
+    expect(canEditGames(makeRound({ players: FOUR }))).toBe(true);
+    expect(canEditGames(makeRound({ players: FOUR, options: { league: cfg } }))).toBe(false);
+    expect(
+      canEditGames(
+        makeRound({
+          players: [player('t1', 'Al & Bo'), player('t2', 'Cy & Di')],
+          options: {
+            scramble: {
+              teams: [
+                { id: 't1', members: ['Al', 'Bo'] },
+                { id: 't2', members: ['Cy', 'Di'] },
+              ],
+            },
+          },
+        })
+      )
+    ).toBe(false);
+  });
+});
+
+describe('gameLockReason', () => {
+  it('locks Wolf once any hole is scored, while still letting it be turned off', () => {
+    const hs = holes(9);
+    const scored = scoresFrom(hs.slice(0, 1), { p1: [4], p2: [5], p3: [4], p4: [6] });
+
+    const withoutWolf = makeRound({ players: FOUR, holes: hs, games: ['skins'], scores: scored });
+    expect(gameLockReason(withoutWolf, 'wolf')).toBe(
+      'Wolf has to be picked before the round starts.'
+    );
+
+    const withWolf = makeRound({
+      players: FOUR,
+      holes: hs,
+      games: ['skins', 'wolf'],
+      scores: scored,
+    });
+    expect(gameLockReason(withWolf, 'wolf')).toBeNull();
+  });
+
+  it('allows turning Wolf on before any score is recorded', () => {
+    const r = makeRound({ players: FOUR, holes: holes(9), games: ['skins'] });
+    expect(gameLockReason(r, 'wolf')).toBeNull();
+  });
+
+  it('enforces minPlayers for games that need a larger group', () => {
+    const two = [player('p1', 'Al'), player('p2', 'Bo')];
+    const r = makeRound({ players: two, games: ['skins'] });
+    expect(gameLockReason(r, 'wolf')).toBe('Wolf needs at least 3 players.');
+    expect(gameLockReason(r, 'vegas')).toBe('Vegas needs at least 4 players.');
+    expect(gameLockReason(r, 'strokePlay')).toBeNull();
+  });
+
+  it('blocks removing the last remaining game, using the draft selection when supplied', () => {
+    const r = makeRound({ players: FOUR, games: ['skins', 'strokePlay'] });
+    expect(gameLockReason(r, 'skins')).toBeNull();
+    expect(gameLockReason(r, 'skins', ['skins'])).toMatch(/at least one game/i);
+  });
+});
+
+describe('validateGames', () => {
+  it('requires valid teams when Nassau, Match Play, or Vegas is newly added', () => {
+    const r = makeRound({ players: FOUR, games: ['skins'] });
+    expect(validateGames(r, ['skins', 'nassau'])).toMatch(/Nassau:/);
+    expect(
+      validateGames(r, ['skins', 'matchPlay'], {
+        matchPlay: { mode: '1v1', teamA: ['p1'], teamB: ['p1'] },
+      })
+    ).toMatch(/Match Play:.*two different/i);
+    expect(
+      validateGames(r, ['skins', 'vegas'], {
+        vegas: { mode: '2v2', teamA: ['p1', 'p2'], teamB: ['p3'] },
+      })
+    ).toMatch(/Vegas:.*2 players/i);
+
+    expect(
+      validateGames(r, ['skins', 'nassau', 'vegas'], {
+        nassau: { mode: '2v2', teamA: ['p1', 'p2'], teamB: ['p3', 'p4'] },
+        vegas: { mode: '2v2', teamA: ['p1', 'p3'], teamB: ['p2', 'p4'] },
+      })
+    ).toBeNull();
+  });
+
+  it('rejects empty selection and Wolf added mid-round', () => {
+    const hs = holes(9);
+    const r = makeRound({
+      players: FOUR,
+      holes: hs,
+      games: ['skins'],
+      scores: scoresFrom(hs.slice(0, 1), { p1: [4] }),
+    });
+    expect(validateGames(r, [])).toMatch(/at least one game/i);
+    expect(validateGames(r, ['skins', 'wolf'])).toBe(
+      'Wolf has to be picked before the round starts.'
+    );
+  });
+});
+
+describe('applyGames', () => {
+  it('seeds round.wolf when Wolf is turned on before scoring', () => {
+    const hs = holes(9);
+    const r = makeRound({ players: FOUR, holes: hs, games: ['skins'] });
+    const next = applyGames(r, ['skins', 'wolf']);
+    expect(next.games).toEqual(['skins', 'wolf']);
+    expect(Object.keys(next.wolf)).toHaveLength(9);
+    expect(next.wolf[1]).toEqual({ wolfPlayerId: 'p1', choice: null });
+    expect(next.wolf[2]).toEqual({ wolfPlayerId: 'p2', choice: null });
+  });
+
+  it('preserves teams, presses, stakes, wolf, and junk across an off -> on round trip', () => {
+    const hs = holes(9);
+    const nassauTeams = { mode: '2v2' as const, teamA: ['p1', 'p2'], teamB: ['p3', 'p4'] };
+    const r = makeRound({
+      players: FOUR,
+      holes: hs,
+      games: ['skins', 'nassau', 'wolf', 'junk'],
+      options: {
+        nassau: nassauTeams,
+        stakes: { skins: 5, nassau: 10, wolf: 2, junk: 1 },
+      },
+      presses: [4, 7],
+      wolf: { 1: { wolfPlayerId: 'p1', choice: { type: 'lone' } } },
+      junk: { 3: { p1: ['greenie'] } },
+    });
+
+    const stripped = applyGames(r, ['skins']);
+    expect(stripped.games).toEqual(['skins']);
+    expect(stripped.options.nassau).toEqual(nassauTeams);
+    expect(stripped.options.stakes).toEqual({ skins: 5, nassau: 10, wolf: 2, junk: 1 });
+    expect(stripped.presses).toEqual([4, 7]);
+    expect(stripped.wolf[1]).toEqual({ wolfPlayerId: 'p1', choice: { type: 'lone' } });
+    expect(stripped.junk).toEqual({ 3: { p1: ['greenie'] } });
+
+    const restored = applyGames(stripped, ['skins', 'nassau', 'wolf', 'junk']);
+    expect(restored.games).toEqual(['skins', 'nassau', 'wolf', 'junk']);
+    expect(restored.options.nassau).toEqual(nassauTeams);
+    expect(restored.options.stakes).toEqual({ skins: 5, nassau: 10, wolf: 2, junk: 1 });
+    expect(restored.presses).toEqual([4, 7]);
+    expect(restored.wolf[1]).toEqual({ wolfPlayerId: 'p1', choice: { type: 'lone' } });
+    expect(restored.junk).toEqual({ 3: { p1: ['greenie'] } });
+  });
+
+  it('retroactively scores newly added games over already-played holes', () => {
+    const hs = holes(9);
+    const scores = scoresFrom(hs, {
+      p1: [3, 4, 4, 4, 4, 4, 4, 4, 4],
+      p2: [5, 4, 4, 4, 4, 4, 4, 4, 4],
+      p3: [5, 4, 4, 4, 4, 4, 4, 4, 4],
+      p4: [5, 4, 4, 4, 4, 4, 4, 4, 4],
+    });
+    const r = makeRound({ players: FOUR, holes: hs, games: ['strokePlay'], scores });
+
+    const next = applyGames(r, ['strokePlay', 'skins', 'stableford']);
+    const results = activeResults(next);
+    const skins = results.find((res) => res.gameType === 'skins')!;
+    const stableford = results.find((res) => res.gameType === 'stableford')!;
+
+    expect(skins.standings[0].playerId).toBe('p1');
+    expect(skins.standings[0].value).toBe(1);
+    expect(stableford.standings[0].playerId).toBe('p1');
+    expect(stableford.standings[0].value).toBeGreaterThan(stableford.standings[1].value);
   });
 });

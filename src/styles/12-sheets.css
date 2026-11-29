@@ -377,6 +377,39 @@
   font-weight: 600;
 }
 
+/* Edit handicaps and Edit games side by side under the Board tab's cards. */
+.board-footer-edits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+}
+
+.edit-games-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* Locked tiles stay readable at full --muted contrast rather than faded out. */
+.game-card.locked {
+  cursor: default;
+  border-style: dashed;
+}
+.game-card.locked .game-card-btn:disabled {
+  cursor: default;
+  opacity: 1;
+  color: var(--muted);
+}
+.game-card.locked.active .game-card-btn:disabled {
+  color: var(--ink);
+}
+.game-lock-reason {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  line-height: 1.35;
+}
+
 .sc-cell-btn {
   background: none;
   border: 0;

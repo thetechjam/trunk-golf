@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, Suspense } from 'react';
 import type { JunkClaims, Round, WolfChoice } from '../types';
 import { LEAGUE_MAX_SCORE, pickedUp } from '../games/league';
-import { setFirstNightHandicap } from '../games/roundEdits';
+import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { Leaderboard } from '../components/Leaderboard';
 import { Scorecard } from '../components/Scorecard';
 import { LeagueBoard } from '../components/LeagueBoard';
@@ -23,6 +23,7 @@ import { useWakeLock } from '../useWakeLock';
 import { GearIcon, PencilIcon } from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { EditHandicaps } from '../components/EditHandicaps';
+import { EditGames } from '../components/EditGames';
 import { SendRound } from '../lazyScreens';
 import {
   cellState,
@@ -87,6 +88,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showHcp, setShowHcp] = useState(false);
+  const [showGames, setShowGames] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [cardEdit, setCardEdit] = useState<CardEdit | null>(null);
   const toastRef = useRef<HTMLDivElement>(null);
@@ -514,9 +516,16 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
             )}
             {scramble && <ScrambleBoard round={round} />}
           </section>
-          <button className="btn-ghost edit-hcp" onClick={() => setShowHcp(true)}>
-            <PencilIcon size={16} /> Edit handicaps
-          </button>
+          <div className="board-footer-edits">
+            <button className="btn-ghost edit-hcp" onClick={() => setShowHcp(true)}>
+              <PencilIcon size={16} /> Edit handicaps
+            </button>
+            {canEditGames(round) && (
+              <button className="btn-ghost edit-hcp" onClick={() => setShowGames(true)}>
+                <PencilIcon size={16} /> Edit games
+              </button>
+            )}
+          </div>
         </>
       )}
 
@@ -616,6 +625,9 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
       )}
       {showHcp && (
         <EditHandicaps round={round} onChange={onChange} onClose={() => setShowHcp(false)} />
+      )}
+      {showGames && (
+        <EditGames round={round} onChange={onChange} onClose={() => setShowGames(false)} />
       )}
     </div>
   );
