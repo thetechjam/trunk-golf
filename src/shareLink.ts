@@ -438,6 +438,8 @@ function readOptions(raw: Record<string, unknown>, playerCount: number): GameOpt
 
   if (typeof raw.vegasFlip === 'boolean') options.vegasFlip = raw.vegasFlip;
   if (typeof raw.autoPress === 'boolean') options.autoPress = raw.autoPress;
+  if (typeof raw.skinsCarry === 'boolean') options.skinsCarry = raw.skinsCarry;
+  if (typeof raw.skinsParOrBetter === 'boolean') options.skinsParOrBetter = raw.skinsParOrBetter;
 
   const nassau = readTeam(raw.nassau, known);
   const matchPlay = readTeam(raw.matchPlay, known);

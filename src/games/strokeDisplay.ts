@@ -37,7 +37,7 @@ import { nassauTeams } from './nassau';
  * Games that spend a player's handicap on the card, in the order the markers
  * prefer them. Stroke play leads: the Card's net total is its total.
  */
-const CARD_GAMES: readonly GameType[] = ['strokePlay', 'skins', 'stableford', 'wolf', 'vegas'];
+const CARD_GAMES: readonly GameType[] = ['strokePlay', 'skins', 'stableford', 'wolf', 'vegas', 'nines'];
 
 export function dotHandicapFor(round: Round, playerId: string): number {
   const player = round.players.find((p) => p.id === playerId);

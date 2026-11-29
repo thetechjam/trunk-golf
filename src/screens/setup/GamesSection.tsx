@@ -67,6 +67,7 @@ export function GamesSection({
   onOptions,
 }: Props) {
   const [expandedGame, setExpandedGame] = useState<GameType | null>(null);
+  const showSkins = games.includes('skins');
   const showStableford = games.includes('stableford');
   const showWolf = games.includes('wolf');
   const showNassau = games.includes('nassau');
@@ -292,9 +293,37 @@ export function GamesSection({
         />
       )}
 
-      {(showStableford || showWolf || showVegas || showNassau) && (
+      {(showSkins || showStableford || showWolf || showVegas || showNassau) && (
         <section className="card">
           <h2>Options</h2>
+          {showSkins && (
+            <>
+              <label className="set-row">
+                <span>
+                  <span className="set-label">Skins carryovers</span>
+                  <span className="set-hint">Tied holes roll the skin onto the next hole</span>
+                </span>
+                <input
+                  className="switch"
+                  type="checkbox"
+                  checked={options.skinsCarry !== false}
+                  onChange={(e) => onOptions({ ...options, skinsCarry: e.target.checked })}
+                />
+              </label>
+              <label className="set-row">
+                <span>
+                  <span className="set-label">Skins par or better</span>
+                  <span className="set-hint">A bogey can’t win a skin</span>
+                </span>
+                <input
+                  className="switch"
+                  type="checkbox"
+                  checked={options.skinsParOrBetter === true}
+                  onChange={(e) => onOptions({ ...options, skinsParOrBetter: e.target.checked })}
+                />
+              </label>
+            </>
+          )}
           {showStableford && (
             <label className="field">
               <span>Stableford scoring</span>

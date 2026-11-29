@@ -9,7 +9,8 @@ export type GameType =
   | 'nassau'
   | 'vegas'
   | 'quota'
-  | 'junk';
+  | 'junk'
+  | 'nines';
 
 /**
  * The side bets a scorecard cannot see.
@@ -214,6 +215,16 @@ export interface GameOptions {
    * them instead of leaving one stranded.
    */
   autoPress?: boolean;
+  /**
+   * Whether tied holes roll their skin onto the next hole. Undefined counts as
+   * true, keeping every round saved before this toggle carrying over as before.
+   */
+  skinsCarry?: boolean;
+  /**
+   * Par-or-better validation for Skins: when true, a bogey or worse cannot win
+   * a skin even if it is the lone low score on the hole.
+   */
+  skinsParOrBetter?: boolean;
   /**
    * Handicap allowance per game, as a percentage. An absent entry is 100%,
    * except in Match Play and Nassau, which fall back to the handbook's match

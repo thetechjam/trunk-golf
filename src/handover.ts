@@ -140,6 +140,8 @@ function settings(round: Round): Map<string, string> {
   out.set('wolfx', `${o.loneWolfMultiplier}/${o.blindWolfMultiplier}`);
   out.set('autoPress', String(o.autoPress ?? false));
   out.set('vegasFlip', String(o.vegasFlip ?? true));
+  out.set('skinsCarry', String(o.skinsCarry ?? true));
+  out.set('skinsParOrBetter', String(o.skinsParOrBetter ?? false));
   for (const [g, v] of Object.entries(o.stakes ?? {})) if (v) out.set(`stake:${g}`, String(v));
   for (const [g, v] of Object.entries(o.netByGame ?? {})) out.set(`net:${g}`, String(v));
   for (const [g, v] of Object.entries(o.allowanceByGame ?? {})) out.set(`allow:${g}`, String(v));

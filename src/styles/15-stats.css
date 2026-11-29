@@ -325,3 +325,66 @@
   font-size: var(--fs-xs);
   color: var(--muted);
 }
+
+/* Per-player head-to-head collapsible ledger on each PlayerCard. */
+.stat-h2h {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.stat-h2h-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.stat-h2h-meta {
+  color: var(--muted);
+  font-weight: 500;
+}
+.stat-h2h-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stat-h2h-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.stat-h2h-who {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stat-h2h-rec {
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.stat-h2h-sub {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.stat-h2h-sub .up {
+  color: var(--under-ink);
+  font-weight: 600;
+}
+.stat-h2h-sub .down {
+  color: var(--over-strong);
+  font-weight: 600;
+}

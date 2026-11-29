@@ -122,8 +122,18 @@ export function gameLockReason(
   }
 
   const meta = gameMeta(game);
+  if (
+    meta.maxPlayers != null &&
+    meta.minPlayers === meta.maxPlayers &&
+    round.players.length !== meta.minPlayers
+  ) {
+    return `${meta.label} is a ${meta.minPlayers}-player game.`;
+  }
   if (round.players.length < meta.minPlayers) {
     return `${meta.label} needs at least ${meta.minPlayers} players.`;
+  }
+  if (meta.maxPlayers != null && round.players.length > meta.maxPlayers) {
+    return `${meta.label} is for up to ${meta.maxPlayers} players.`;
   }
 
   // Wolf requires a tee-shot choice (partner / lone / blind) on every hole.
@@ -182,8 +192,18 @@ export function validateGames(
 
   for (const g of games) {
     const meta = gameMeta(g);
+    if (
+      meta.maxPlayers != null &&
+      meta.minPlayers === meta.maxPlayers &&
+      round.players.length !== meta.minPlayers
+    ) {
+      return `${meta.label} is a ${meta.minPlayers}-player game.`;
+    }
     if (round.players.length < meta.minPlayers) {
       return `${meta.label} needs at least ${meta.minPlayers} players.`;
+    }
+    if (meta.maxPlayers != null && round.players.length > meta.maxPlayers) {
+      return `${meta.label} is for up to ${meta.maxPlayers} players.`;
     }
     if (g === 'wolf' && !round.games.includes('wolf') && hasScoredHoles(round)) {
       return 'Wolf has to be picked before the round starts.';

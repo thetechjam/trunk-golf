@@ -330,3 +330,39 @@ describe('a merge the phone refuses', () => {
     }
   });
 });
+
+describe('per-player head-to-head ledger', () => {
+  it('expands a player card to show W-L-T and shared money against opponents', async () => {
+    const user = userEvent.setup();
+    const r = round({
+      id: 'h2h-1',
+      date: '2026-08-10',
+      course: 'Pebble Beach',
+      players: [
+        { id: 'a', name: 'Alex' },
+        { id: 'b', name: 'Casey' },
+      ],
+      games: ['strokePlay'],
+      options: {
+        useNet: false,
+        stablefordMode: 'standard',
+        loneWolfMultiplier: 2,
+        blindWolfMultiplier: 3,
+        stakes: { strokePlay: 10 },
+      },
+      scores: Object.fromEntries(
+        holes.map((h, i) => [h.number, { a: i === 0 ? 3 : 4, b: 4 }])
+      ),
+    });
+    show([r]);
+
+    const toggles = screen.getAllByRole('button', { name: /Head to head/i });
+    expect(toggles).toHaveLength(2);
+    expect(screen.queryByText('vs Casey')).toBeNull();
+
+    await user.click(toggles[0]);
+    expect(screen.getByText('vs Casey')).toBeTruthy();
+    expect(document.querySelector('.stat-h2h-rec')?.textContent).toBe('1–0');
+    expect(document.querySelector('.stat-h2h-sub')?.textContent).toContain('+$10');
+  });
+});

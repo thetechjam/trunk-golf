@@ -23,12 +23,14 @@ function holesRemain(round: Round, useNet: boolean): boolean {
 
 export function computeSkins(round: Round): GameResult {
   const useNet = netFor(round, 'skins');
+  const carryOn = round.options.skinsCarry !== false;
+  const parOrBetter = round.options.skinsParOrBetter === true;
   const skinsWon: Record<string, number> = {};
   round.players.forEach((p) => (skinsWon[p.id] = 0));
 
-  let carry = 0; // skins carried in from tied holes
+  let carry = 0; // skins carried in from tied / unvalidated holes
   let pot = 0; // skins currently on the line on the most recent decided/tied hole
-  let lastResult: 'won' | 'tied' | null = null;
+  let lastResult: 'won' | 'tied' | 'overPar' | null = null;
   let lastWinnerId: string | null = null;
   /** The hole the pot is sitting on — named in the note when it dies there. */
   let lastHole = 0;
@@ -43,17 +45,18 @@ export function computeSkins(round: Round): GameResult {
 
     const best = Math.min(...scores.map((s) => s.score as number));
     const winners = scores.filter((s) => s.score === best);
-    const onLine = carry + 1;
+    const onLine = carryOn ? carry + 1 : 1;
+    const valid = !parOrBetter || best <= h.par;
 
-    if (winners.length === 1) {
+    if (winners.length === 1 && valid) {
       skinsWon[winners[0].id] += onLine;
       carry = 0;
       lastResult = 'won';
       lastWinnerId = winners[0].id;
       pot = onLine;
     } else {
-      carry = onLine; // tie → carry forward
-      lastResult = 'tied';
+      carry = carryOn ? onLine : 0;
+      lastResult = winners.length === 1 ? 'overPar' : 'tied';
       lastWinnerId = null;
       pot = onLine;
     }
@@ -81,7 +84,18 @@ export function computeSkins(round: Round): GameResult {
     status = 'No holes completed';
   } else if (lastResult === 'tied') {
     const unit = pot === 1 ? 'skin' : 'skins';
-    status = live ? `${pot} ${unit} carried over` : `${died} died`;
+    status = !carryOn
+      ? 'Last hole halved (no carry)'
+      : live
+        ? `${pot} ${unit} carried over`
+        : `${died} died`;
+  } else if (lastResult === 'overPar') {
+    const unit = pot === 1 ? 'skin' : 'skins';
+    status = !carryOn
+      ? 'No par on the last hole'
+      : live
+        ? `${pot} ${unit} carried over (bogey+)`
+        : `${died} died`;
   } else {
     const winner = round.players.find((p) => p.id === lastWinnerId);
     status = `${winner?.name} won the last skin`;
@@ -112,14 +126,17 @@ export function computeSkins(round: Round): GameResult {
  * hole is the number the engine will pay out when it is won.
  */
 export function skinsOnHole(round: Round, holeNumber: number): number {
+  if (round.options.skinsCarry === false) return 1;
   const useNet = netFor(round, 'skins');
+  const parOrBetter = round.options.skinsParOrBetter === true;
   let carry = 0;
   for (const h of round.holes) {
     if (h.number === holeNumber) break;
     const scores = round.players.map((p) => holeScore(round, p.id, h, useNet, 'skins'));
     if (scores.some((s) => s == null)) continue;
     const best = Math.min(...(scores as number[]));
-    carry = scores.filter((s) => s === best).length === 1 ? 0 : carry + 1;
+    const won = scores.filter((s) => s === best).length === 1 && (!parOrBetter || best <= h.par);
+    carry = won ? 0 : carry + 1;
   }
   return carry + 1;
 }

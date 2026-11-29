@@ -364,8 +364,14 @@ export function Setup({ onCancel, onStart, again = null, startTrip = false }: Pr
     if (games.length === 0) return gamesError('Pick at least one game.');
     for (const g of games) {
       const meta = GAMES.find((m) => m.id === g)!;
+      if (meta.maxPlayers != null && meta.minPlayers === meta.maxPlayers && namedPlayers.length !== meta.minPlayers) {
+        return gamesError(`${meta.label} is a ${meta.minPlayers}-player game.`);
+      }
       if (namedPlayers.length < meta.minPlayers) {
         return gamesError(`${meta.label} needs at least ${meta.minPlayers} players.`);
+      }
+      if (meta.maxPlayers != null && namedPlayers.length > meta.maxPlayers) {
+        return gamesError(`${meta.label} is for up to ${meta.maxPlayers} players.`);
       }
     }
 

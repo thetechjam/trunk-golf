@@ -8,6 +8,7 @@ import { computeNassau, nassauMoney } from './nassau';
 import { computeVegas, vegasMoney } from './vegas';
 import { computeQuota, quotaMoney } from './quota';
 import { computeJunk, junkMoney } from './junk';
+import { computeNines, ninesMoney } from './nines';
 import type { MoneyFn } from './moneyModels';
 import { isScramble } from './scramble';
 
@@ -22,6 +23,8 @@ export interface GameMeta {
   label: string;
   blurb: string;
   minPlayers: number;
+  /** Upper player bound when the game only exists for a fixed group size (e.g. Nine Point). */
+  maxPlayers?: number;
   compute: (round: Round) => GameResult;
   /**
    * What one stake buys, for "$5 per skin". Nassau's reads "bet" here and
@@ -114,6 +117,16 @@ export const GAMES: GameMeta[] = [
     compute: computeJunk,
     unit: 'junk',
     money: junkMoney,
+  },
+  {
+    id: 'nines',
+    label: 'Nine Point',
+    blurb: '3-player 5-3-1. Nine points split on every hole.',
+    minPlayers: 3,
+    maxPlayers: 3,
+    compute: computeNines,
+    unit: 'point',
+    money: ninesMoney,
   },
 ];
 

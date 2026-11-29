@@ -11,7 +11,7 @@ import {
   filterByYear,
   describeNoMatches,
 } from '../history';
-import { formatMoney } from '../games/settlement';
+import { formatMoney, formatSignedMoney } from '../games/settlement';
 import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { seatColor } from '../player';
@@ -73,6 +73,7 @@ function PlayerCard({
   // Net is only worth a second line when handicaps actually moved the number —
   // in a gross round the two are identical and printing both reads as a bug.
   const showNet = p.netAvgToPar != null && p.avgToPar != null && Math.abs(p.netAvgToPar - p.avgToPar) >= 0.05;
+  const [h2hOpen, setH2hOpen] = useState(false);
 
   return (
     <section className="stat-card">
@@ -132,6 +133,49 @@ function PlayerCard({
       <div className="stat-foot">
         {plural(p.holes, 'hole')} scored · average shown per 18
       </div>
+      {p.rivals.length > 0 && (
+        <div className="stat-h2h">
+          <button
+            type="button"
+            className="stat-h2h-toggle"
+            aria-expanded={h2hOpen}
+            onClick={() => setH2hOpen((o) => !o)}
+          >
+            <span>Head to head</span>
+            <span className="stat-h2h-meta">
+              {plural(p.rivals.length, 'opponent')} <span aria-hidden="true">{h2hOpen ? '▾' : '▸'}</span>
+            </span>
+          </button>
+          {h2hOpen && (
+            <ul className="stat-h2h-list">
+              {p.rivals.map((r) => (
+                <li key={r.key} className="stat-h2h-item">
+                  <div className="stat-h2h-row">
+                    <span className="stat-h2h-who">vs {r.name}</span>
+                    <span className="stat-h2h-rec">
+                      {r.wins + r.losses + r.ties > 0
+                        ? `${r.wins}–${r.losses}${r.ties > 0 ? `–${r.ties}` : ''}`
+                        : plural(r.rounds, 'round')}
+                    </span>
+                  </div>
+                  {r.moneyRounds > 0 && (
+                    <div className="stat-h2h-sub">
+                      {plural(r.moneyRounds, 'money round')} · {p.name}{' '}
+                      <span className={r.money > 0 ? 'up' : r.money < 0 ? 'down' : ''}>
+                        {r.money === 0 ? 'even' : formatSignedMoney(r.money)}
+                      </span>
+                      , {r.name}{' '}
+                      <span className={r.oppMoney > 0 ? 'up' : r.oppMoney < 0 ? 'down' : ''}>
+                        {r.oppMoney === 0 ? 'even' : formatSignedMoney(r.oppMoney)}
+                      </span>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <MergeInto name={p.name} others={others} onMerge={onMerge} />
     </section>
   );

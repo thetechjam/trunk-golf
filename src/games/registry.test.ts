@@ -21,6 +21,7 @@ const EVERY_GAME: Record<GameType, true> = {
   vegas: true,
   quota: true,
   junk: true,
+  nines: true,
 };
 
 /** Four players with full cards, teams set for every team game. */

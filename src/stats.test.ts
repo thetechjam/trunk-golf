@@ -310,3 +310,74 @@ describe('a scramble', () => {
     expect(stats.players).toEqual([]);
   });
 });
+
+describe('head-to-head rivals', () => {
+  it('tallies full-card W-L-T records and shared money net for each opponent', () => {
+    const hs = holes(2);
+    const r1 = finish(
+      makeRound({
+        id: 'r1',
+        date: '2026-08-01',
+        players: [player('a', 'Al'), player('b', 'Bo')],
+        holes: hs,
+        games: ['strokePlay'],
+        options: { stakes: { strokePlay: 10 } },
+        scores: scoresFrom(hs, { a: [3, 4], b: [4, 4] }), // Al wins (+10 / -10)
+      })
+    );
+    const r2 = finish(
+      makeRound({
+        id: 'r2',
+        date: '2026-08-08',
+        players: [player('a', 'Al'), player('b', 'Bo')],
+        holes: hs,
+        games: ['strokePlay'],
+        options: { stakes: { strokePlay: 5 } },
+        scores: scoresFrom(hs, { a: [5, 4], b: [4, 4] }), // Bo wins (-5 / +5)
+      })
+    );
+    const r3 = finish(
+      makeRound({
+        id: 'r3',
+        date: '2026-08-15',
+        players: [player('a', 'Al'), player('b', 'Bo')],
+        holes: hs,
+        games: ['strokePlay'],
+        scores: scoresFrom(hs, { a: [4, 4], b: [4, 4] }), // Tie, no stakes
+      })
+    );
+
+    const stats = computeStats([r3, r2, r1]);
+    const al = stats.players.find((p) => p.name === 'Al')!;
+    expect(al.rivals).toEqual([
+      {
+        key: 'bo',
+        name: 'Bo',
+        rounds: 3,
+        wins: 1,
+        losses: 1,
+        ties: 1,
+        moneyRounds: 2,
+        money: 5,
+        oppMoney: -5,
+      },
+    ]);
+  });
+
+  it('skips scoring W-L-T on partial cards while still counting the shared round', () => {
+    const hs = holes(2);
+    const partial = finish(
+      makeRound({
+        id: 'p1',
+        date: '2026-08-20',
+        players: [player('a', 'Al'), player('b', 'Bo')],
+        holes: hs,
+        games: ['strokePlay'],
+        scores: scoresFrom(hs, { a: [3, null], b: [4, 4] }),
+      })
+    );
+    const stats = computeStats([partial]);
+    const al = stats.players.find((p) => p.name === 'Al')!;
+    expect(al.rivals[0]).toMatchObject({ rounds: 1, wins: 0, losses: 0, ties: 0 });
+  });
+});

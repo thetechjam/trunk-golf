@@ -44,6 +44,22 @@ export interface RoundPoint {
   toPar: number;
 }
 
+/** One player's head-to-head record against a single opponent across shared rounds. */
+export interface HeadToHead {
+  key: string;
+  name: string;
+  /** Counted rounds both players scored in. */
+  rounds: number;
+  /** Full-card gross scoring record (lower total wins). */
+  wins: number;
+  losses: number;
+  ties: number;
+  /** Shared rounds with stakes, and each player's net across them. */
+  moneyRounds: number;
+  money: number;
+  oppMoney: number;
+}
+
 export interface PlayerStats {
   /** Display spelling from the most recent round, as `roster.ts` resolves it. */
   name: string;
@@ -71,6 +87,8 @@ export interface PlayerStats {
    * a good day.
    */
   history: RoundPoint[];
+  /** Head-to-head breakdown against every opponent shared on counted rounds. */
+  rivals: HeadToHead[];
 }
 
 export interface Stats {
@@ -134,6 +152,21 @@ const money2 = (n: number) => Math.round(n * 100) / 100;
 export function computeStats(rounds: Round[]): Stats {
   const counted = rounds.filter(countsForStats);
   const byKey = new Map<string, PlayerStats>();
+  const h2h = new Map<
+    string,
+    Map<
+      string,
+      {
+        rounds: number;
+        wins: number;
+        losses: number;
+        ties: number;
+        moneyRounds: number;
+        cents: number;
+        oppCents: number;
+      }
+    >
+  >();
   let moneyMoved = 0;
 
   for (const round of counted) {
@@ -149,6 +182,13 @@ export function computeStats(rounds: Round[]): Stats {
         Object.values(settlement.totals).reduce((sum, v) => sum + (v > 0 ? v : 0), 0)
       );
     }
+
+    const scoredHere: {
+      key: string;
+      full: boolean;
+      toPar: number;
+      cents: number | null;
+    }[] = [];
 
     for (const p of round.players) {
       const name = p.name.trim();
@@ -195,6 +235,7 @@ export function computeStats(rounds: Round[]): Stats {
           moneyRounds: 0,
           skins: 0,
           history: [],
+          rivals: [],
         };
         byKey.set(key, ps);
       }
@@ -212,6 +253,13 @@ export function computeStats(rounds: Round[]): Stats {
         ps.money = money2(ps.money + (settlement.totals[p.id] ?? 0));
         ps.moneyRounds += 1;
       }
+
+      scoredHere.push({
+        key,
+        full: holesHere === round.holes.length,
+        toPar: toParHere,
+        cents: settlement.active ? Math.round((settlement.totals[p.id] ?? 0) * 100) : null,
+      });
 
       // Only a fully scored round can be somebody's best — a card with three
       // holes missing would win on to-par for the wrong reason. The hole count
@@ -233,6 +281,41 @@ export function computeStats(rounds: Round[]): Stats {
         };
       }
     }
+
+    const recordPair = (
+      a: (typeof scoredHere)[number],
+      b: (typeof scoredHere)[number]
+    ) => {
+      let map = h2h.get(a.key);
+      if (!map) {
+        map = new Map();
+        h2h.set(a.key, map);
+      }
+      let rec = map.get(b.key);
+      if (!rec) {
+        rec = { rounds: 0, wins: 0, losses: 0, ties: 0, moneyRounds: 0, cents: 0, oppCents: 0 };
+        map.set(b.key, rec);
+      }
+      rec.rounds += 1;
+      if (a.full && b.full) {
+        if (a.toPar < b.toPar) rec.wins += 1;
+        else if (a.toPar > b.toPar) rec.losses += 1;
+        else rec.ties += 1;
+      }
+      if (a.cents != null && b.cents != null) {
+        rec.moneyRounds += 1;
+        rec.cents += a.cents;
+        rec.oppCents += b.cents;
+      }
+    };
+
+    for (let i = 0; i < scoredHere.length; i += 1) {
+      for (let j = i + 1; j < scoredHere.length; j += 1) {
+        if (scoredHere[i].key === scoredHere[j].key) continue;
+        recordPair(scoredHere[i], scoredHere[j]);
+        recordPair(scoredHere[j], scoredHere[i]);
+      }
+    }
   }
 
   const players = [...byKey.values()];
@@ -241,6 +324,27 @@ export function computeStats(rounds: Round[]): Stats {
     ps.history.sort((a, b) => a.date.localeCompare(b.date));
     ps.avgToPar = ps.holes ? (ps.toPar / ps.holes) * 18 : null;
     ps.netAvgToPar = ps.holes ? (ps.netToPar / ps.holes) * 18 : null;
+    const rivalsMap = h2h.get(ps.key);
+    if (rivalsMap) {
+      ps.rivals = [...rivalsMap.entries()]
+        .map(([oppKey, rec]) => ({
+          key: oppKey,
+          name: byKey.get(oppKey)?.name ?? oppKey,
+          rounds: rec.rounds,
+          wins: rec.wins,
+          losses: rec.losses,
+          ties: rec.ties,
+          moneyRounds: rec.moneyRounds,
+          money: rec.cents / 100,
+          oppMoney: rec.oppCents / 100,
+        }))
+        .sort(
+          (a, b) =>
+            b.rounds - a.rounds ||
+            b.wins - b.losses - (a.wins - a.losses) ||
+            a.name.localeCompare(b.name)
+        );
+    }
   }
 
   // Most rounds first — the people you actually play with lead the list — and

@@ -19,7 +19,14 @@ export interface LastSetup {
   games: GameType[];
   options: Pick<
     GameOptions,
-    'stakes' | 'stablefordMode' | 'loneWolfMultiplier' | 'blindWolfMultiplier' | 'autoPress' | 'vegasFlip'
+    | 'stakes'
+    | 'stablefordMode'
+    | 'loneWolfMultiplier'
+    | 'blindWolfMultiplier'
+    | 'autoPress'
+    | 'vegasFlip'
+    | 'skinsCarry'
+    | 'skinsParOrBetter'
   >;
   netByGame: NonNullable<GameOptions['netByGame']>;
   allowanceByGame: NonNullable<GameOptions['allowanceByGame']>;
@@ -48,6 +55,8 @@ export function lastSetup(rounds: Round[]): LastSetup | null {
       blindWolfMultiplier: o.blindWolfMultiplier,
       ...(o.autoPress === undefined ? {} : { autoPress: o.autoPress }),
       ...(o.vegasFlip === undefined ? {} : { vegasFlip: o.vegasFlip }),
+      ...(o.skinsCarry === undefined ? {} : { skinsCarry: o.skinsCarry }),
+      ...(o.skinsParOrBetter === undefined ? {} : { skinsParOrBetter: o.skinsParOrBetter }),
     },
     netByGame: { ...(o.netByGame ?? {}) },
     allowanceByGame: { ...(o.allowanceByGame ?? {}) },

@@ -176,4 +176,70 @@ describe('skinsOnHole', () => {
   it('skips a hole without a full set of scores, as the payout does', () => {
     expect(skinsOnHole(round([4, 5], [4, null]), 3)).toBe(2);
   });
+
+  it('stays at 1 when carryovers are turned off', () => {
+    const r = makeRound({
+      holes: hs,
+      games: ['skins'],
+      options: { skinsCarry: false },
+      scores: scoresFrom(hs, { p1: [4, 4], p2: [4, 4] }),
+    });
+    expect(skinsOnHole(r, 3)).toBe(1);
+  });
+
+  it('carries over an unvalidated bogey when par-or-better is on', () => {
+    const r = makeRound({
+      holes: hs,
+      games: ['skins'],
+      options: { skinsParOrBetter: true },
+      scores: scoresFrom(hs, { p1: [5], p2: [6] }), // par 4: 5 is bogey -> carries
+    });
+    expect(skinsOnHole(r, 2)).toBe(2);
+  });
+});
+
+describe('computeSkins — rules toggles', () => {
+  it('washes tied holes without rolling them over when skinsCarry is false', () => {
+    const hs = holes(3);
+    const r = makeRound({
+      holes: hs,
+      games: ['skins'],
+      options: { skinsCarry: false },
+      scores: scoresFrom(hs, { p1: [4, 3, 4], p2: [4, 4, 4] }),
+    });
+    const res = computeSkins(r);
+    const p1 = res.standings.find((s) => s.playerId === 'p1')!;
+    expect(p1.value).toBe(1); // h2 worth only 1 skin, not 2
+    expect(res.status).toBe('Last hole halved (no carry)');
+    expect(res.note).toBeUndefined();
+  });
+
+  it('blocks a bogey from winning a skin when skinsParOrBetter is true', () => {
+    const hs = holes(3); // all par 4
+    const r = makeRound({
+      holes: hs,
+      games: ['skins'],
+      options: { skinsParOrBetter: true },
+      scores: scoresFrom(hs, { p1: [5, 4, 5], p2: [6, 5, 6] }),
+    });
+    // h1: 5 vs 6 (bogey, carries 1). h2: 4 vs 5 (par, wins 2). h3: 5 vs 6 (bogey, dies on 3rd).
+    const res = computeSkins(r);
+    const p1 = res.standings.find((s) => s.playerId === 'p1')!;
+    expect(p1.value).toBe(2);
+    expect(res.note).toMatch(/1 skin died on the 3rd/);
+  });
+
+  it('combines skinsParOrBetter with skinsCarry: false cleanly', () => {
+    const hs = holes(2);
+    const r = makeRound({
+      holes: hs,
+      games: ['skins'],
+      options: { skinsCarry: false, skinsParOrBetter: true },
+      scores: scoresFrom(hs, { p1: [5, 5], p2: [6, 6] }),
+    });
+    const res = computeSkins(r);
+    expect(res.standings.every((s) => s.value === 0)).toBe(true);
+    expect(res.status).toBe('No par on the last hole');
+    expect(res.note).toBeUndefined();
+  });
 });
