@@ -299,6 +299,15 @@ export interface TripCup {
   points?: Record<string, { a: number; b: number }>;
 }
 
+/** Ephemeral 24-hour live room attached to a round while broadcasting or co-scoring. */
+export interface RoundLiveRoom {
+  code: string;
+  /** Present for host and Cart 2 co-scorers; absent for read-only spectators. */
+  token?: string;
+  /** Per-cell LWW timestamps (holeNumber -> playerId -> ms) for conflict-free multi-cart sync. */
+  scoreTs?: Record<number, Record<string, number>>;
+}
+
 export interface RoundTrip {
   id: string;
   name: string;
@@ -364,6 +373,8 @@ export interface Round {
    */
   ratingHoles?: number;
   trip?: RoundTrip;
+  /** Active ephemeral live-sync room metadata (never included in static share links). */
+  live?: RoundLiveRoom;
   /** Settled transfer keys (`paymentKey`) on this round's settlement. */
   paid?: string[];
   status: 'in_progress' | 'finished';

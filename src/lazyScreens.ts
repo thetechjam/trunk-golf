@@ -25,6 +25,8 @@ const loaders = {
   ArrivingCourse: () => import('./screens/ArrivingCourse'),
   ShareSheet: () => import('./components/ShareSheet'),
   SendRound: () => import('./components/SendRound'),
+  LiveRoomSheet: () => import('./components/LiveRoomSheet'),
+  LiveViewer: () => import('./screens/LiveViewer'),
 };
 
 export const Stats = lazy(() => loaders.Stats().then((m) => ({ default: m.Stats })));
@@ -45,6 +47,12 @@ export const ArrivingCourse = lazy(() =>
 );
 export const ShareSheet = lazy(() => loaders.ShareSheet().then((m) => ({ default: m.ShareSheet })));
 export const SendRound = lazy(() => loaders.SendRound().then((m) => ({ default: m.SendRound })));
+export const LiveRoomSheet = lazy(() =>
+  loaders.LiveRoomSheet().then((m) => ({ default: m.LiveRoomSheet }))
+);
+export const LiveViewer = lazy(() =>
+  loaders.LiveViewer().then((m) => ({ default: m.LiveViewer }))
+);
 
 /**
  * Warms every lazy chunk once the browser is idle. A failure is ignored: the

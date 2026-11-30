@@ -12,6 +12,7 @@ import { UpdatePrompt } from './components/UpdatePrompt';
 import { dismissSplash } from './splash';
 import { createNavigator } from './navigation';
 import { decodeRound, sharedFromHash } from './shareLink';
+import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
 import { decodeCourse, courseClash, asSeparateCourse, type CourseClash } from './shareCourse';
 import type { CourseChoice } from './screens/ArrivingCourse';
 import { compareRounds, forkRound, type Arrival as ArrivalState } from './handover';
@@ -22,6 +23,7 @@ import {
   History,
   LeagueSetup,
   LeagueStandings,
+  LiveViewer,
   ScrambleSetup,
   Stats,
   TripScreen,
@@ -39,6 +41,7 @@ const VIEWS = [
   'history',
   'standings',
   'trip',
+  'live',
 ] as const;
 type View = (typeof VIEWS)[number];
 
@@ -60,6 +63,7 @@ export default function App() {
   // Which trip the Trip screen shows. Held here rather than in the view name,
   // which the history stack keeps as a fixed set of screens.
   const [tripId, setTripId] = useState<string | null>(null);
+  const [liveCode, setLiveCode] = useState<string | null>(null);
   const [round, setRound] = useState<Round | null>(null);
   /**
    * The finished round New Round fills itself in from, after Home's "Play
@@ -77,7 +81,9 @@ export default function App() {
   // Read synchronously so the first paint is the shared round opening rather
   // than the Home screen flashing up and being replaced a frame later.
   const [incoming, setIncoming] = useState<Incoming>(() =>
-    sharedFromHash(window.location.hash) ? { state: 'opening' } : null
+    sharedFromHash(window.location.hash) || liveFromHash(window.location.hash)
+      ? { state: 'opening' }
+      : null
   );
   /**
    * True while the round on screen came from a link and has not been kept.
@@ -146,6 +152,7 @@ export default function App() {
   const navigated = useRef(false);
   /** A shared payload taken out of the URL but not yet opened — see below. */
   const pendingShare = useRef<ReturnType<typeof sharedFromHash>>(null);
+  const pendingLive = useRef<LiveHashTarget | null>(null);
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -202,7 +209,9 @@ export default function App() {
    * trip in the same batch as the view, so this only ever meets a stale one.
    */
   const missing =
-    (view === 'trip' && !tripId) || ((view === 'play' || view === 'results') && !round);
+    (view === 'trip' && !tripId) ||
+    (view === 'live' && !liveCode) ||
+    ((view === 'play' || view === 'results') && !round);
   useEffect(() => {
     if (missing) nav.replace('home');
   }, [missing, nav]);
@@ -247,6 +256,51 @@ export default function App() {
     let live = true;
 
     const open = () => {
+      // Live Link (`#live=CODE` for spectators, `#live=CODE&edit=TOKEN` for Cart 2).
+      const liveTarget = liveFromHash(window.location.hash) ?? pendingLive.current;
+      if (liveTarget) {
+        pendingLive.current = liveTarget;
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        if (!liveTarget.token) {
+          pendingLive.current = null;
+          setLiveCode(liveTarget.code);
+          setIncoming(null);
+          nav.goTo('live');
+          return;
+        }
+        setIncoming({ state: 'opening' });
+        void fetchLiveRoom(liveTarget.code).then((res) => {
+          if (!live) return;
+          pendingLive.current = null;
+          if (res.status === 'ok') {
+            const joined: Round = {
+              ...res.room.round,
+              live: {
+                code: liveTarget.code,
+                token: liveTarget.token,
+                scoreTs: res.room.scoreTs,
+              },
+            };
+            const ok = saveRound(joined);
+            setUnsaved(!ok);
+            setRound(joined);
+            setUnkept(false);
+            setJustFinishedId(null);
+            setIncoming(null);
+            nav.goTo('play');
+            return;
+          }
+          setIncoming({
+            state: 'failed',
+            message:
+              res.status === 'expired'
+                ? 'This live room has ended or expired (live links last 24 hours).'
+                : 'Could not reach the live room. Check your connection and try the link again.',
+          });
+        });
+        return;
+      }
+
       // The payload is read from the URL once and then held here, because the
       // URL is stripped below. Under StrictMode the effect runs, is cleaned up
       // and runs again: the first run had already stripped the hash and its
@@ -387,7 +441,11 @@ export default function App() {
   const finish = () => {
     if (!round) return;
     // Finish is only offered on the card, so it keeps a sent round too.
-    updateFromCard({ ...round, status: 'finished' });
+    const finished: Round = { ...round, status: 'finished' };
+    updateFromCard(finished);
+    if (finished.live?.code && finished.live.token) {
+      void pushLiveRoom(finished);
+    }
     setJustFinishedId(round.id);
     if (!isNative()) void requestPersistentStorage();
     nav.replace('results');
@@ -647,6 +705,19 @@ export default function App() {
 
       {view === 'play' && round && (
         <Play round={round} onChange={updateFromCard} onFinish={finish} onExit={() => goTo('home')} />
+      )}
+
+      {view === 'live' && liveCode && (
+        <LiveViewer
+          code={liveCode}
+          onExit={() => goTo('home')}
+          onKeepCopy={(r) => {
+            const copy: Round = { ...r, updatedAt: Date.now() };
+            persistRound(copy);
+            load(copy);
+            nav.replace(copy.status === 'finished' ? 'results' : 'play');
+          }}
+        />
       )}
 
       {view === 'results' && round && (
