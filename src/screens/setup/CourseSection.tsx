@@ -140,7 +140,11 @@ export function CourseSection({
                 >
                   <span className="nearby-chip-name">{hit.name}</span>
                   <span className="nearby-chip-dist">
-                    {pickingNearby === hit.name ? 'loading…' : `${hit.distanceMiles} mi`}
+                    {pickingNearby === hit.name
+                      ? 'loading…'
+                      : hit.distanceMiles != null
+                        ? `${hit.distanceMiles} mi`
+                        : [hit.city, hit.state].filter(Boolean).join(', ')}
                   </span>
                 </button>
               ))}

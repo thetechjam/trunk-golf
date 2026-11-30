@@ -5,7 +5,7 @@ export interface NearbyCourseHit {
   name: string;
   city: string | null;
   state: string | null;
-  distanceMiles: number;
+  distanceMiles: number | null;
 }
 
 export type NearbyResult =
@@ -28,7 +28,9 @@ function getPosition(): Promise<GeolocationPosition> {
 
 /**
  * Opt-in GPS course detection. Requests location only when explicitly triggered
- * by the user and queries the same-origin `/api/nearby-courses` function.
+ * by the user, queries the same-origin `/api/nearby-courses` function, and
+ * falls back to searching OpenGolfAPI + the local offline snapshot by detected
+ * city/state if upstream pin lookups return empty.
  */
 export async function detectNearbyCourses(signal?: AbortSignal): Promise<NearbyResult> {
   if (!supportsGeolocation()) {
@@ -63,10 +65,33 @@ export async function detectNearbyCourses(signal?: AbortSignal): Promise<NearbyR
     if (!res.ok) {
       return { ok: false, error: 'Nearby lookup unavailable — search by course name below.' };
     }
-    const data = (await res.json()) as { courses?: NearbyCourseHit[] };
-    const courses = Array.isArray(data.courses) ? data.courses : [];
+    const data = (await res.json()) as {
+      courses?: NearbyCourseHit[];
+      city?: string | null;
+      state?: string | null;
+    };
+    let courses = Array.isArray(data.courses) ? data.courses : [];
+
+    // Client-side fallback: if the server identified the city/state but upstream
+    // live lookups came up empty, match directly against OpenGolfAPI + offline snapshot.
+    if (!courses.length && data.city) {
+      const q = [data.city, data.state].filter(Boolean).join(' ');
+      const fallback = await findCourses(q, signal).catch(() => ({ hits: [], offline: true }));
+      courses = fallback.hits.slice(0, 6).map((h) => ({
+        name: h.name,
+        city: h.city,
+        state: h.state,
+        distanceMiles: null,
+      }));
+    }
+
     if (!courses.length) {
-      return { ok: false, error: 'No golf courses found within 10 miles — search by name below.' };
+      return {
+        ok: false,
+        error: data.city
+          ? `No courses matched near ${data.city} — search by course name below.`
+          : 'No golf courses found nearby — search by course name below.',
+      };
     }
     return { ok: true, courses };
   } catch {
