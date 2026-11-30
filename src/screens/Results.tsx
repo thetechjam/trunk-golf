@@ -85,14 +85,16 @@ function buildSummary(round: Round): string {
   }
 
   const settlement = computeSettlement(round);
+  const mode = round.options.stakeMode ?? 'cash';
   if (settlement.active) {
-    lines.push('💰 Settlement');
+    lines.push(mode === 'cash' ? '💰 Settlement' : mode === 'points' ? '🏆 Points' : '🍺 Tab');
     if (settlement.transactions.length === 0) {
       lines.push("  Everyone's even");
     } else {
+      const verb = mode === 'cash' ? 'pays' : 'owes';
       for (const t of settlement.transactions) {
-        const done = isPaid(round.paid, t) ? ' ✓ paid' : '';
-        lines.push(`  ${t.from} pays ${t.to} ${formatMoney(t.amount)}${done}`);
+        const done = isPaid(round.paid, t) ? (mode === 'cash' ? ' ✓ paid' : ' ✓ settled') : '';
+        lines.push(`  ${t.from} ${verb} ${t.to} ${formatMoney(t.amount, mode)}${done}`);
       }
     }
     // The screen says these are not the payments to make; the text that goes

@@ -1,5 +1,5 @@
-import type { GameType, Round } from '../types';
-import { playingHandicap } from './handicap';
+import type { GameType, Hole, Round } from '../types';
+import { playingHandicap, strokeIndexMap, strokesReceivedOnHole } from './handicap';
 import { netFor } from './scoring';
 import { matchStrokesFor, resolveSides } from './matchPlay';
 import { nassauTeams } from './nassau';
@@ -68,4 +68,64 @@ export function dotHandicapFor(round: Round, playerId: string): number {
     }
   }
   return 0;
+}
+
+export interface HoleGameStrokes {
+  game: GameType;
+  label: string;
+  strokes: { playerId: string; name: string; count: number }[];
+}
+
+const GAME_NAMES: Record<GameType, string> = {
+  strokePlay: 'Stroke Play',
+  matchPlay: 'Match Play',
+  skins: 'Skins',
+  stableford: 'Stableford',
+  wolf: 'Wolf',
+  nassau: 'Nassau',
+  vegas: 'Vegas',
+  quota: 'Quota',
+  junk: 'Junk',
+  nines: 'Nine Point',
+  sixes: 'Sixes (6-6-6)',
+  bbb: 'Bingo Bango Bongo',
+};
+
+/**
+ * Per-game stroke allocations on one hole, for the HoleView "Strokes" popover.
+ * Shows every net game in play so players mixing 100% Skins with 90% Nassau
+ * can see at a glance who gets a shot in which game on this hole.
+ */
+export function holeStrokesByGame(round: Round, hole: Hole): HoleGameStrokes[] {
+  const si = strokeIndexMap(round)[hole.number];
+  const nHoles = round.holes.length;
+  const out: HoleGameStrokes[] = [];
+
+  for (const g of round.games) {
+    if (!netFor(round, g)) continue;
+    let hcps: Record<string, number> = {};
+    if (g === 'matchPlay') {
+      const { a, b } = resolveSides(round, round.options.matchPlay);
+      hcps = matchStrokesFor(round, a, b, 'matchPlay');
+    } else if (g === 'nassau') {
+      const { a, b } = nassauTeams(round);
+      hcps = matchStrokesFor(round, a, b, 'nassau');
+    } else if (g === 'sixes') {
+      const seg = sixesSegments(round)[0];
+      if (seg) hcps = matchStrokesFor(round, seg.a, seg.b, 'sixes');
+    } else {
+      for (const p of round.players) hcps[p.id] = playingHandicap(round, p.id, g);
+    }
+
+    const strokes = round.players
+      .map((p) => ({
+        playerId: p.id,
+        name: p.name,
+        count: strokesReceivedOnHole(hcps[p.id] ?? 0, si, nHoles),
+      }))
+      .filter((s) => s.count !== 0);
+
+    out.push({ game: g, label: GAME_NAMES[g], strokes });
+  }
+  return out;
 }

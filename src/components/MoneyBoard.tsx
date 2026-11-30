@@ -16,6 +16,7 @@ const tone = (n: number) => (n > 0 ? ' up' : n < 0 ? ' down' : '');
 /** Live money for the Board tab: net per player, then the per-game breakdown. */
 export function MoneyBoard({ round, onChange }: Props) {
   const settlement = computeSettlement(round);
+  const mode = round.options.stakeMode ?? 'cash';
   const [editing, setEditing] = useState(!settlement.active);
   const colors = colorMap(round);
 
@@ -27,7 +28,7 @@ export function MoneyBoard({ round, onChange }: Props) {
     <section className="board money-board" id="board-money">
       <div className="board-head">
         <span className="board-title">
-          <CoinIcon size={16} /> Money
+          <CoinIcon size={16} /> {mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks'}
         </span>
         <button className="link-btn" onClick={() => setEditing((e) => !e)}>
           {editing ? 'Done' : 'Edit stakes'}
@@ -39,12 +40,14 @@ export function MoneyBoard({ round, onChange }: Props) {
           round={round}
           games={round.games}
           stakes={round.options.stakes ?? {}}
+          stakeMode={mode}
+          onStakeMode={(stakeMode) => onChange({ ...round, options: { ...round.options, stakeMode } })}
           onChange={(stakes) => onChange({ ...round, options: { ...round.options, stakes } })}
         />
       )}
 
       {!settlement.active ? (
-        <div className="board-note">No money on this round. Set a stake above to keep a tally.</div>
+        <div className="board-note">No stakes on this round. Set a stake above to keep a tally.</div>
       ) : (
         <>
           <ol className="board-list net-list">
@@ -53,7 +56,7 @@ export function MoneyBoard({ round, onChange }: Props) {
                 <PlayerAvatar name={p.name} color={colors[p.id]} size={22} />
                 <span className="net-name">{p.name}</span>
                 <span className={`net-amount${tone(p.net)}`}>
-                  {p.net === 0 ? '—' : formatSignedMoney(p.net)}
+                  {p.net === 0 ? '—' : formatSignedMoney(p.net, mode)}
                 </span>
               </li>
             ))}
@@ -65,7 +68,7 @@ export function MoneyBoard({ round, onChange }: Props) {
                 <div className="pergame-head">
                   <span className="pergame-label">{g.label}</span>
                   <span className="pergame-stake">
-                    {formatMoney(g.stake)} per {g.unit}
+                    {formatMoney(g.stake, mode)} per {g.unit}
                   </span>
                 </div>
                 <div className="pergame-nets">
@@ -74,7 +77,7 @@ export function MoneyBoard({ round, onChange }: Props) {
                     return (
                       <span key={p.id} className={`pg-net${tone(n)}`}>
                         <span className="pg-name">{p.name}</span>
-                        {n === 0 ? '—' : formatSignedMoney(n)}
+                        {n === 0 ? '—' : formatSignedMoney(n, mode)}
                       </span>
                     );
                   })}

@@ -45,10 +45,11 @@ export function playAgainLines(round: Round): { who: string; games: string } {
     .filter(Boolean)
     .join(' · ');
   const stakes = round.options.stakes ?? {};
+  const mode = round.options.stakeMode ?? 'cash';
   const staked = round.games.filter((g) => (stakes[g] ?? 0) > 0);
   const games =
     staked.length > 0
-      ? staked.map((g) => `${formatMoney(stakes[g] as number)} ${gameMeta(g).label}`).join(' · ')
+      ? staked.map((g) => `${formatMoney(stakes[g] as number, mode)} ${gameMeta(g).label}`).join(' · ')
       : round.games.map((g) => gameMeta(g).label).join(', ');
   return { who, games };
 }

@@ -197,13 +197,14 @@ export function computeStats(rounds: Round[]): Stats {
 
   for (const round of counted) {
     const settlement = computeSettlement(round);
+    const cashActive = settlement.active && (round.options.stakeMode ?? 'cash') === 'cash';
     const skinsByPlayer: Record<string, number> = {};
     if (round.games.includes('skins')) {
       for (const s of computeSkins(round).standings) {
         if (s.playerId) skinsByPlayer[s.playerId] = s.value;
       }
     }
-    if (settlement.active) {
+    if (cashActive) {
       moneyMoved += money2(
         Object.values(settlement.totals).reduce((sum, v) => sum + (v > 0 ? v : 0), 0)
       );
@@ -302,7 +303,7 @@ export function computeStats(rounds: Round[]): Stats {
       ps.toPar += toParHere;
       ps.skins += skinsByPlayer[p.id] ?? 0;
 
-      if (settlement.active) {
+      if (cashActive) {
         const delta = settlement.totals[p.id] ?? 0;
         ps.money = money2(ps.money + delta);
         ps.moneyRounds += 1;
@@ -320,7 +321,7 @@ export function computeStats(rounds: Round[]): Stats {
         key,
         full: holesHere === round.holes.length,
         toPar: toParHere,
-        cents: settlement.active ? Math.round((settlement.totals[p.id] ?? 0) * 100) : null,
+        cents: cashActive ? Math.round((settlement.totals[p.id] ?? 0) * 100) : null,
       });
 
       // Only a fully scored round can be somebody's best — a card with three

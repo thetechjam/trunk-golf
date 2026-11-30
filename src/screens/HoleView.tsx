@@ -13,7 +13,7 @@ import { CoinIcon } from '../icons';
 import { isScramble } from '../games/scramble';
 import { strokeIndexMap, strokesReceivedOnHole, usesHandicaps, courseHandicapFor } from '../games/handicap';
 import { strokeIndexesUsable } from '../games/strokeIndex';
-import { dotHandicapFor } from '../games/strokeDisplay';
+import { dotHandicapFor, holeStrokesByGame } from '../games/strokeDisplay';
 import { LEAGUE_MAX_SCORE, awaitingHandicap, leagueStrokesOnHole, pickedUp } from '../games/league';
 import { skinsOnHole } from '../games/skins';
 import { formatMoney } from '../games/settlement';
@@ -54,15 +54,22 @@ export function HoleView({
   // Whether the par picker is open. Local to this hole: a swipe remounts the
   // body but not this, so it is closed on every hole change below.
   const [pickingPar, setPickingPar] = useState(false);
-  useEffect(() => setPickingPar(false), [hole.number]);
+  const [showStrokes, setShowStrokes] = useState(false);
   useEffect(() => {
-    if (!pickingPar) return;
+    setPickingPar(false);
+    setShowStrokes(false);
+  }, [hole.number]);
+  useEffect(() => {
+    if (!pickingPar && !showStrokes) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPickingPar(false);
+      if (e.key === 'Escape') {
+        setPickingPar(false);
+        setShowStrokes(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pickingPar]);
+  }, [pickingPar, showStrokes]);
   // One ref serves both jobs: keeping the current dot centred, and measuring
   // which edge still hides holes.
   const { ref: dotsRef, edge: dotsEdge } = useEdgeFade<HTMLDivElement>();
@@ -119,6 +126,9 @@ export function HoleView({
   // one skin every hole carries.
   const riding = round.games.includes('skins') ? skinsOnHole(round, hole.number) : 1;
   const scramble = isScramble(round) && !!onShot;
+  const strokesByGame =
+    !round.options.league && usesHandicaps(round) ? holeStrokesByGame(round, hole) : [];
+  const hasHoleStrokes = strokesByGame.length > 0;
 
   return (
     <div className="hole-view" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
@@ -138,13 +148,16 @@ export function HoleView({
                 <abbr title="Stroke index">SI</abbr> {hole.strokeIndex}
               </>
             );
-            return onPar ? (
+            const parEl = onPar ? (
               <button
                 type="button"
                 className="hole-par hole-par-btn"
                 aria-expanded={pickingPar}
                 aria-label={`Par ${hole.par}. Change this hole's par`}
-                onClick={() => setPickingPar((v) => !v)}
+                onClick={() => {
+                  setShowStrokes(false);
+                  setPickingPar((v) => !v);
+                }}
               >
                 Par {hole.par}
                 {si}
@@ -153,6 +166,25 @@ export function HoleView({
               <div className="hole-par">
                 Par {hole.par}
                 {si}
+              </div>
+            );
+            return (
+              <div className="hole-sub-row">
+                {parEl}
+                {hasHoleStrokes && (
+                  <button
+                    type="button"
+                    className="hole-strokes-btn"
+                    aria-expanded={showStrokes}
+                    aria-label={`Strokes breakdown on hole ${hole.number}`}
+                    onClick={() => {
+                      setPickingPar(false);
+                      setShowStrokes((v) => !v);
+                    }}
+                  >
+                    Strokes ⓘ
+                  </button>
+                )}
               </div>
             );
           })()}
@@ -179,6 +211,27 @@ export function HoleView({
             ))}
           </div>
           <p className="par-pick-note">Changes this round’s card only.</p>
+        </div>
+      )}
+
+      {showStrokes && hasHoleStrokes && (
+        <div
+          className="strokes-popover"
+          role="region"
+          aria-label={`Handicap strokes on hole ${hole.number}`}
+        >
+          {strokesByGame.map((g) => (
+            <div key={g.game} className="strokes-popover-row">
+              <strong>{g.label}</strong>
+              <span>
+                {g.strokes.length === 0
+                  ? 'No strokes on this hole'
+                  : g.strokes
+                      .map((s) => `${s.name} ${s.count > 0 ? `+${s.count}` : s.count}`)
+                      .join(' · ')}
+              </span>
+            </div>
+          ))}
         </div>
       )}
 
@@ -212,7 +265,7 @@ export function HoleView({
             <span className="collapsed-text">
               <strong>
                 {round.options.stakes?.skins
-                  ? `${formatMoney(riding * round.options.stakes.skins)} · ${riding} skins`
+                  ? `${formatMoney(riding * round.options.stakes.skins, round.options.stakeMode)} · ${riding} skins`
                   : `${riding} skins`}
               </strong>{' '}
               on the line
@@ -254,8 +307,8 @@ export function HoleView({
               matchStrokes={chips ? chips[p.id] : undefined}
               onChange={(v) => onScore(p.id, v)}
               max={round.options.league ? LEAGUE_MAX_SCORE : undefined}
-              pickedUp={!!round.options.league && pickedUp(round, hole.number, p.id)}
-              onPickup={round.options.league ? () => onPickup(p.id) : undefined}
+              pickedUp={!isScramble(round) && pickedUp(round, hole.number, p.id)}
+              onPickup={!isScramble(round) ? () => onPickup(p.id) : undefined}
             >
               {scramble && (
                 <ScrambleShots

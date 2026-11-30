@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { GameOptions, GameType, Player } from '../../types';
+import type { GameOptions, GameType, Player, StakeMode } from '../../types';
 import { GAMES, gameMeta } from '../../games';
 import { GAME_RULES } from '../../games/rules';
 import { canScoreNet } from '../../games/scoring';
@@ -148,8 +148,9 @@ export function GamesSection({
     const allowance = allowanceByGame[g] ?? fallback;
     return { game: g, canNet, net, showAllowance, fallback, allowance };
   });
+  const stakeMode: StakeMode = options.stakeMode ?? 'cash';
   const hcpSummary = handicapSummary(hcpRows);
-  const prompt = stakesPrompt(games, options.stakes);
+  const prompt = stakesPrompt(games, options.stakes, stakeMode);
 
   const isPackActive = (packGames: GameType[]) =>
     packGames.length === games.length && packGames.every((g) => games.includes(g));
@@ -226,17 +227,27 @@ export function GamesSection({
                   rules so opening ⓘ does not move it. */}
               {games.includes(g.id) && (
                 <label className="game-stake">
-                  <span className="dollar" aria-hidden="true">
-                    $
-                  </span>
+                  {stakeMode === 'cash' && (
+                    <span className="dollar" aria-hidden="true">
+                      $
+                    </span>
+                  )}
                   <StakeInput
                     value={options.stakes[g.id]}
                     onCommit={(v) =>
                       onOptions({ ...options, stakes: { ...options.stakes, [g.id]: v } })
                     }
-                    aria-label={`${g.label} stake, $ per ${STAKE_UNIT[g.id]}`}
+                    aria-label={
+                      stakeMode === 'cash'
+                        ? `${g.label} stake, $ per ${STAKE_UNIT[g.id]}`
+                        : `${g.label} stake, ${stakeMode} per ${STAKE_UNIT[g.id]}`
+                    }
                   />
-                  <span className="per">per {STAKE_UNIT[g.id]}</span>
+                  <span className="per">
+                    {stakeMode === 'cash'
+                      ? `per ${STAKE_UNIT[g.id]}`
+                      : `${stakeMode === 'points' ? 'pts' : 'drinks'} / ${STAKE_UNIT[g.id]}`}
+                  </span>
                 </label>
               )}
               {/* The blurb lives behind the ⓘ with the rules: nine cards
@@ -250,6 +261,30 @@ export function GamesSection({
             </div>
           ))}
         </div>
+        {games.length > 0 && (
+          <div className="stake-mode-bar" role="group" aria-label="Stakes unit">
+            <span className="stake-mode-label">Play for</span>
+            <div className="seg small">
+              {(
+                [
+                  ['cash', 'Cash ($)'],
+                  ['points', 'Points'],
+                  ['drinks', 'Drinks'],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`seg-btn${stakeMode === m ? ' active' : ''}`}
+                  aria-pressed={stakeMode === m}
+                  onClick={() => onOptions({ ...options, stakeMode: m })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {/* Gentle, not an error: a round at $0 starts exactly as before.
             No role — a live region would re-announce on every tile tap. */}
         {prompt && <p className="stakes-prompt">{prompt}</p>}

@@ -73,7 +73,18 @@
    at the taller of the two rather than at whichever is currently mounted, so
    the swap cannot move the steppers below it even by a pixel. */
 .ticker-stack {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.swing-pill {
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--gold) 14%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--gold) 36%, var(--line));
+  font-size: var(--fs-xs);
+  justify-content: flex-start;
+  gap: 10px;
 }
 .ticker-btn {
   appearance: none;

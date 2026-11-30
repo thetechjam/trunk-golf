@@ -176,6 +176,7 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
     }
 
     const settlement = computeSettlement(round);
+    const mode = round.options.stakeMode ?? 'cash';
     if (settlement.active) {
       ctx.font = mono(26);
       ctx.fillStyle = RECEIPT_MUTED;
@@ -187,7 +188,7 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
       );
       for (const p of sortedPlayers) {
         const net = settlement.totals[p.id] ?? 0;
-        const amtText = net === 0 ? '$0' : formatSignedMoney(net);
+        const amtText = net === 0 ? (mode === 'cash' ? '$0' : '0') : formatSignedMoney(net, mode);
         ctx.font = mono(34);
         ctx.textAlign = 'right';
         const amtW = ctx.measureText(amtText).width;
@@ -216,15 +217,16 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
         ctx.textAlign = 'left';
         y += 54;
       } else {
+        const verb = mode === 'cash' ? 'pays' : 'owes';
         for (const t of settlement.transactions) {
-          const amtText = formatMoney(t.amount);
+          const amtText = formatMoney(t.amount, mode);
           ctx.font = mono(36);
           ctx.textAlign = 'right';
           const amtW = ctx.measureText(amtText).width;
           ctx.fillStyle = RECEIPT_INK;
           ctx.fillText(amtText, W - PAD, y);
           ctx.textAlign = 'left';
-          ctx.fillText(fit(ctx, up(`${t.from} pays ${t.to}`), MAXW - amtW - 32), PAD, y);
+          ctx.fillText(fit(ctx, up(`${t.from} ${verb} ${t.to}`), MAXW - amtW - 32), PAD, y);
           y += 56;
         }
       }
@@ -433,19 +435,22 @@ export async function renderShareCard(
         setLS(ctx, 0);
         y += 70;
       } else {
+        const mode = round.options.stakeMode ?? 'cash';
+        const verb = mode === 'cash' ? 'pays' : 'owes';
         for (const t of settlement.transactions) {
           const base = y + 40;
+          const amtText = formatMoney(t.amount, mode);
           ctx.font = mono(40);
           ctx.textAlign = 'right';
-          const amtW = ctx.measureText(formatMoney(t.amount)).width;
+          const amtW = ctx.measureText(amtText).width;
           ctx.fillStyle = GOLD;
-          ctx.fillText(formatMoney(t.amount), W - PAD, base);
+          ctx.fillText(amtText, W - PAD, base);
           ctx.textAlign = 'left';
           ctx.font = disp(500, 38);
           ctx.fillStyle = CREAM;
           setLS(ctx, 2);
           ctx.fillText(
-            fit(ctx, up(`${t.from} pays ${t.to}`), MAXW - amtW - 40),
+            fit(ctx, up(`${t.from} ${verb} ${t.to}`), MAXW - amtW - 40),
             PAD,
             base
           );

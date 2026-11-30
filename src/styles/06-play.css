@@ -928,3 +928,50 @@
   font-size: var(--fs-xs);
   color: var(--muted);
 }
+.hole-sub-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.hole-strokes-btn {
+  padding: 2px 7px;
+  min-height: 24px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--green-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.strokes-popover {
+  margin: 6px 14px 0;
+  padding: 9px 12px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: var(--fs-xs);
+}
+.strokes-popover-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.strokes-popover-row strong {
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.strokes-popover-row span {
+  color: var(--muted);
+  text-align: right;
+}
+.warn-choice {
+  margin-bottom: 8px;
+}

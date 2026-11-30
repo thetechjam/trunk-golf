@@ -294,3 +294,16 @@ export function totalStrokesReceived(
  * set to net is enough. Re-exported from `scoring.ts`, which owns that rule.
  */
 export { usesHandicaps } from './scoring';
+import { usesHandicaps as roundUsesHandicaps } from './scoring';
+
+/**
+ * USGA WHS Net Double Bogey for a regular-round pickup ("X"):
+ * par + 2 + handicap strokes received on the hole (minimum par + 2).
+ */
+export function netDoubleBogey(round: Round, playerId: string, hole: Hole): number {
+  const player = round.players.find((p) => p.id === playerId);
+  const hcp = player && roundUsesHandicaps(round) ? courseHandicapFor(round, player) : 0;
+  const si = strokeIndexMap(round)[hole.number];
+  const strokes = Math.max(0, strokesReceivedOnHole(hcp, si, round.holes.length));
+  return hole.par + 2 + strokes;
+}

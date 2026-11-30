@@ -1,4 +1,4 @@
-import type { Round, GameType } from '../types';
+import type { Round, GameType, StakeMode } from '../types';
 import { nameKey } from '../people';
 import { GAMES, gameLabel, gameMeta } from './index';
 import { isScramble } from './scramble';
@@ -58,8 +58,15 @@ export function unitFor(round: Round, game: GameType): string {
  * a phone set to a comma-decimal locale would otherwise print `$1.648` on the
  * Stats screen — a different number to anyone reading it.
  */
-export function formatMoney(n: number): string {
+export function formatMoney(n: number, mode: StakeMode = 'cash'): string {
   const abs = Math.abs(n);
+  if (mode === 'points' || mode === 'drinks') {
+    const num = Number.isInteger(abs) ? String(abs) : String(Math.round(abs * 100) / 100);
+    const unit =
+      mode === 'points' ? (abs === 1 ? 'pt' : 'pts') : abs === 1 ? 'drink' : 'drinks';
+    const s = `${num} ${unit}`;
+    return n < 0 ? `−${s}` : s;
+  }
   const [whole, cents] = (Number.isInteger(abs) ? String(abs) : abs.toFixed(2)).split('.');
   const s = `$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${cents ? `.${cents}` : ''}`;
   return n < 0 ? `−${s}` : s;
@@ -70,8 +77,8 @@ export function formatMoney(n: number): string {
  * be told apart by colour alone. Only for figures that are a balance — a
  * stake, or "Al pays Bo $10", is an amount and stays unsigned.
  */
-export function formatSignedMoney(n: number): string {
-  return n > 0 ? `+${formatMoney(n)}` : formatMoney(n);
+export function formatSignedMoney(n: number, mode: StakeMode = 'cash'): string {
+  return n > 0 ? `+${formatMoney(n, mode)}` : formatMoney(n, mode);
 }
 
 /**
@@ -394,7 +401,12 @@ export function venmoUrl(tx: Transaction, label?: string, recipientHandle?: stri
 }
 
 /** Single-line copy text for pasting a payment into group chat, Zelle, or Cash App. */
-export function paymentCopyText(tx: Transaction, label?: string): string {
+export function paymentCopyText(
+  tx: Transaction,
+  label?: string,
+  mode: StakeMode = 'cash'
+): string {
   const clean = label?.trim();
-  return `${tx.from} pays ${tx.to} ${formatMoney(tx.amount)}${clean ? ` (${clean})` : ''}`;
+  const verb = mode === 'cash' ? 'pays' : 'owes';
+  return `${tx.from} ${verb} ${tx.to} ${formatMoney(tx.amount, mode)}${clean ? ` (${clean})` : ''}`;
 }

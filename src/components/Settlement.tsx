@@ -29,6 +29,7 @@ interface Props {
 
 export function Settlement({ round, onChange, onEditHandicaps }: Props) {
   const settlement = computeSettlement(round);
+  const mode = round.options.stakeMode ?? 'cash';
   const [editing, setEditing] = useState(!settlement.active);
   const [showBreakdown, setShowBreakdown] = useState(false);
 
@@ -70,6 +71,8 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
           round={round}
           games={round.games}
           stakes={round.options.stakes ?? {}}
+          stakeMode={mode}
+          onStakeMode={(stakeMode) => onChange({ ...round, options: { ...round.options, stakeMode } })}
           onChange={(stakes) => onChange({ ...round, options: { ...round.options, stakes } })}
         />
       )}
@@ -86,7 +89,7 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
                 <span
                   className={`net-amount ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}`}
                 >
-                  {p.net === 0 ? '—' : formatMoney(p.net)}
+                  {p.net === 0 ? '—' : formatMoney(p.net, mode)}
                 </span>
               </li>
             ))}
@@ -110,7 +113,7 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
                       <div className="pergame-head">
                         <span className="pergame-label">{g.label}</span>
                         <span className="pergame-stake">
-                          {formatMoney(g.stake)} per {g.unit}
+                          {formatMoney(g.stake, mode)} per {g.unit}
                         </span>
                       </div>
                       <div className="pergame-nets">
@@ -119,7 +122,7 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
                           return (
                             <span key={p.id} className={`pg-net${tone(n)}`}>
                               <span className="pg-name">{p.name}</span>
-                              {n === 0 ? '—' : formatSignedMoney(n)}
+                              {n === 0 ? '—' : formatSignedMoney(n, mode)}
                             </span>
                           );
                         })}
@@ -136,6 +139,7 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
             paid={round.paid}
             onTogglePaid={handleTogglePaid}
             label={round.course}
+            stakeMode={mode}
           />
         </>
       )}

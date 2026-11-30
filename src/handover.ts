@@ -148,6 +148,8 @@ function settings(round: Round): Map<string, string> {
   out.set('vegasFlip', String(o.vegasFlip ?? true));
   out.set('skinsCarry', String(o.skinsCarry ?? true));
   out.set('skinsParOrBetter', String(o.skinsParOrBetter ?? false));
+  out.set('stakeMode', o.stakeMode ?? 'cash');
+  out.set('incompleteMatch', o.incompleteMatch ?? 'standing');
   for (const [g, v] of Object.entries(o.stakes ?? {})) if (v) out.set(`stake:${g}`, String(v));
   for (const [g, v] of Object.entries(o.netByGame ?? {})) out.set(`net:${g}`, String(v));
   for (const [g, v] of Object.entries(o.allowanceByGame ?? {})) out.set(`allow:${g}`, String(v));

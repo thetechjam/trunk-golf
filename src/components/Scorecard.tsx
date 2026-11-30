@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import type { Round } from '../types';
 import { buildScorecard, formatToPar } from '../scorecardModel';
 import { LEAGUE_MAX_SCORE, pickedUp } from '../games/league';
+import { isScramble } from '../games/scramble';
 import { playerColor } from '../player';
 import { formatHandicap } from '../games/handicap';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -22,6 +23,7 @@ interface Props {
  */
 export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup }: Props) {
   const model = buildScorecard(round);
+  const scramble = isScramble(round);
   const [editing, setEditing] = useState<{ playerId: string; holeNumber: number } | null>(null);
 
   /**
@@ -203,7 +205,7 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
                       : cell.toPar > 0
                         ? ' over'
                         : ' even';
-                const x = league && pickedUp(round, cell.holeNumber, row.playerId);
+                const x = !scramble && pickedUp(round, cell.holeNumber, row.playerId);
                 const nine = nineAfter(cellIndex);
                 const nineTotal =
                   nine == null
@@ -376,11 +378,11 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
         holeNumber={editCell.holeNumber}
         par={editHole.par}
         score={editCell.score}
-        pickedUp={league && pickedUp(round, editCell.holeNumber, editRow.playerId)}
+        pickedUp={!scramble && pickedUp(round, editCell.holeNumber, editRow.playerId)}
         max={league ? LEAGUE_MAX_SCORE : undefined}
         onScore={(v) => onScore(editCell.holeNumber, editRow.playerId, v)}
         onPickup={
-          league && onPickup
+          !scramble && onPickup
             ? () => onPickup(editCell.holeNumber, editRow.playerId)
             : undefined
         }

@@ -591,7 +591,7 @@ export function Setup({
         <SetupRow
           label="Games"
           summary={gamesSummary(games)}
-          tail={gamesStakes(games, options.stakes) || undefined}
+          tail={gamesStakes(games, options.stakes, options.stakeMode) || undefined}
           open={!!openRows.games}
           onToggle={() => toggleRow('games')}
         >

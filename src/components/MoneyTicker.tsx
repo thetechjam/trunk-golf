@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Round, Hole } from '../types';
 import { computeSettlement, formatSignedMoney } from '../games/settlement';
 import { completedHoleCount } from '../games/util';
@@ -78,6 +78,7 @@ export function MoneyTicker({
     setLine({ seen: snap, gens, flipping });
   }
   if (!settlement.active) return null;
+  const mode = round.options.stakeMode ?? 'cash';
 
   return (
     <div
@@ -85,7 +86,7 @@ export function MoneyTicker({
       ref={ref}
       data-fade={edge}
       role="group"
-      aria-label="Money so far"
+      aria-label={mode === 'cash' ? 'Money so far' : mode === 'points' ? 'Points so far' : 'Tab so far'}
     >
       {round.players.map((p) => {
         const net = settlement.totals[p.id] ?? 0;
@@ -98,7 +99,7 @@ export function MoneyTicker({
               key={line.gens[p.id] ?? 0}
               className={`tick-net${flip ? ' flap' : ''}`}
             >
-              {net === 0 ? '—' : formatSignedMoney(net)}
+              {net === 0 ? '—' : formatSignedMoney(net, mode)}
             </span>
           </span>
         );
@@ -108,10 +109,9 @@ export function MoneyTicker({
 }
 
 /**
- * Replaces MoneyTicker for exactly one hole: the one that was just completed.
- * Renders in the same slot, using the same .money-ticker box (so it costs the
- * same ~31px and never grows into the steppers below), so switching between
- * the running total and this costs no layout height either way.
+ * Compact single-hole swing pill rendered directly beneath the pinned
+ * cumulative totals strip so players never mistake a one-hole swing for their
+ * round balance.
  *
  * `swing` must already be gated by `visibleSwing` (games/money.ts) — this
  * component only renders what it's given, it re-derives nothing.
@@ -127,22 +127,24 @@ export function SwingTicker({
 }) {
   const { ref, edge } = useEdgeFade<HTMLDivElement>();
   const colors = colorMap(round);
+  const mode = round.options.stakeMode ?? 'cash';
   return (
     <div
-      className="money-ticker"
+      className="money-ticker swing-pill"
       ref={ref}
       data-fade={edge}
       role="group"
-      aria-label={`Money swing on hole ${hole.number}`}
+      aria-label={`Swing on hole ${hole.number}`}
     >
-      <span className="swing-label">Hole {hole.number}</span>
+      <span className="swing-label">Hole {hole.number} swing</span>
       {round.players.map((p) => {
         const n = swing[p.id] ?? 0;
+        if (n === 0) return null;
         return (
-          <span key={p.id} className={`tick${n > 0 ? ' up' : n < 0 ? ' down' : ''}`}>
-            <PlayerAvatar name={p.name} color={colors[p.id]} size={22} />
+          <span key={p.id} className={`tick${n > 0 ? ' up' : ' down'}`}>
+            <PlayerAvatar name={p.name} color={colors[p.id]} size={18} />
             <span className="sr-only">{p.name}</span>
-            <span className="tick-net">{n === 0 ? '—' : formatSignedMoney(n)}</span>
+            <span className="tick-net">{formatSignedMoney(n, mode)}</span>
           </span>
         );
       })}
@@ -151,18 +153,9 @@ export function SwingTicker({
 }
 
 /**
- * The Hole tab's money line, and the crossfade between its two faces.
- *
- * MoneyTicker and SwingTicker are mutually exclusive per hole and share one
- * box by design, but swapping them was a hard cut between two entirely
- * different sets of text in the same rectangle — the eye read two lists rather
- * than one line updating. Both faces are kept mounted in a single grid cell so
- * the swap can be a blur-masked crossfade instead.
- *
- * The last swing is held in a ref because the outgoing face needs content: by
- * the frame `swing` goes null, the numbers that produced it are gone, and a
- * face with nothing in it fades out as an empty box rather than as the hole
- * the user just finished.
+ * The Hole tab's money header: cumulative round totals remain permanently
+ * visible at top, with the latest completed hole's swing tucked in a distinct
+ * pill directly beneath it so the two figures can never be confused.
  */
 export function HoleTicker({
   round,
@@ -176,27 +169,12 @@ export function HoleTicker({
   /** Opens the Money breakdown on the Board tab when tapped. */
   onOpenMoney?: () => void;
 }) {
-  const last = useRef<{ hole: Hole; swing: Record<string, number> } | null>(null);
-  if (swing) last.current = { hole, swing };
-  const shown = last.current;
-
-  // Same "no stake, no dead $0 bar" rule MoneyTicker applies to itself — but
-  // it has to be decided here too, because an empty stack is still a flex
-  // child of .screen and would hold that row's 8px gap open on a friendly
-  // round. visibleSwing already implies an active settlement, so this cannot
-  // suppress a face that had something to show.
   if (!computeSettlement(round).active) return null;
 
-  const faces = (
+  const content = (
     <>
-      <div className={`ticker-face${swing ? ' out' : ''}`} aria-hidden={!!swing}>
-        <MoneyTicker round={round} hole={hole} visible={!swing} />
-      </div>
-      {shown && (
-        <div className={`ticker-face${swing ? '' : ' out'}`} aria-hidden={!swing}>
-          <SwingTicker round={round} hole={shown.hole} swing={shown.swing} />
-        </div>
-      )}
+      <MoneyTicker round={round} hole={hole} visible />
+      {swing && <SwingTicker round={round} hole={hole} swing={swing} />}
     </>
   );
 
@@ -206,12 +184,12 @@ export function HoleTicker({
         type="button"
         className="ticker-stack ticker-btn"
         onClick={onOpenMoney}
-        aria-label="Open money breakdown on Board"
+        aria-label="Open breakdown on Board"
       >
-        {faces}
+        {content}
       </button>
     );
   }
 
-  return <div className="ticker-stack">{faces}</div>;
+  return <div className="ticker-stack">{content}</div>;
 }

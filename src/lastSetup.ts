@@ -20,6 +20,7 @@ export interface LastSetup {
   options: Pick<
     GameOptions,
     | 'stakes'
+    | 'stakeMode'
     | 'stablefordMode'
     | 'loneWolfMultiplier'
     | 'blindWolfMultiplier'
@@ -50,6 +51,7 @@ export function lastSetup(rounds: Round[]): LastSetup | null {
     games: [...last.games],
     options: {
       stakes,
+      ...(o.stakeMode === undefined ? {} : { stakeMode: o.stakeMode }),
       stablefordMode: o.stablefordMode,
       loneWolfMultiplier: o.loneWolfMultiplier,
       blindWolfMultiplier: o.blindWolfMultiplier,

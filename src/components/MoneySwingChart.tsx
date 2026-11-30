@@ -54,18 +54,21 @@ export function MoneySwingChart({ round }: Props) {
     new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])
   );
 
+  const mode = round.options.stakeMode ?? 'cash';
+
   return (
-    <section className="board swing-chart" aria-label="Hole-by-hole money swing">
+    <section className="board swing-chart" aria-label="Hole-by-hole swing">
       <div className="board-head">
         <span className="board-title">
-          <ChartIcon size={16} /> Money Swing
+          <ChartIcon size={16} />{' '}
+          {mode === 'cash' ? 'Money Swing' : mode === 'points' ? 'Points Swing' : 'Tab Swing'}
         </span>
         <span className="swing-hole-pill">Hole {active.hole}</span>
       </div>
 
       {turningPoint && turningName && (
         <p className="swing-turning">
-          Turning point: <strong>{turningName}</strong> +{formatMoney(turningPoint.delta)} on hole{' '}
+          Turning point: <strong>{turningName}</strong> +{formatMoney(turningPoint.delta, mode)} on hole{' '}
           {turningPoint.hole}
         </p>
       )}
@@ -75,7 +78,7 @@ export function MoneySwingChart({ round }: Props) {
           className="swing-svg"
           viewBox={`0 0 ${W} ${H}`}
           role="img"
-          aria-label={`Cumulative net money across ${points.length} holes`}
+          aria-label={`Cumulative net across ${points.length} holes`}
         >
           <line
             x1={PAD_L}
@@ -86,13 +89,13 @@ export function MoneySwingChart({ round }: Props) {
             strokeDasharray="4 4"
           />
           <text x={PAD_L - 6} y={yOf(bound) + 3} textAnchor="end" className="swing-axis">
-            +{formatMoney(bound)}
+            +{formatMoney(bound, mode)}
           </text>
           <text x={PAD_L - 6} y={zeroY + 3} textAnchor="end" className="swing-axis">
-            $0
+            {mode === 'cash' ? '$0' : '0'}
           </text>
           <text x={PAD_L - 6} y={yOf(-bound) + 3} textAnchor="end" className="swing-axis">
-            −{formatMoney(bound)}
+            −{formatMoney(bound, mode)}
           </text>
 
           <line
@@ -178,11 +181,11 @@ export function MoneySwingChart({ round }: Props) {
               <span
                 className={`swing-legend-val${val > 0 ? ' up' : val < 0 ? ' down' : ''}`}
               >
-                {val === 0 ? '$0' : formatSignedMoney(val)}
+                {val === 0 ? (mode === 'cash' ? '$0' : '0') : formatSignedMoney(val, mode)}
                 {delta !== 0 && (
                   <span className="swing-legend-delta">
                     {' '}
-                    ({formatSignedMoney(delta)})
+                    ({formatSignedMoney(delta, mode)})
                   </span>
                 )}
               </span>
