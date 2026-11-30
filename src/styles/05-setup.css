@@ -1038,30 +1038,90 @@
 .save-crew-wrap {
   margin-top: 8px;
 }
-.save-crew-trigger {
-  padding: 4px 2px;
-  border: none;
-  background: none;
+.players-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.players-head h2 {
+  margin: 0;
+}
+.save-crew-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid color-mix(in srgb, var(--green-600) 45%, var(--line));
+  background: color-mix(in srgb, var(--green-600) 9%, var(--card));
   color: var(--green-ink);
   font-size: var(--fs-xs);
   font-weight: 700;
+  letter-spacing: 0.02em;
   cursor: pointer;
+}
+.save-crew-pill.active {
+  background: var(--green-600);
+  border-color: var(--green-ink);
+  color: #fff;
 }
 .save-crew-form {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--bg);
 }
 .save-crew-input {
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  min-height: 38px;
   padding: 6px 10px;
   border-radius: var(--r-md);
   border: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--card);
   color: var(--ink);
   font-size: var(--fs-sm);
+}
+.player-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform var(--press) var(--ease-out);
+}
+.player-action-btn:active {
+  transform: scale(0.97);
+}
+.add-row .player-action-btn.add-player-btn {
+  padding: 6px 14px;
+  border: 1.5px solid color-mix(in srgb, var(--green-600) 55%, var(--line));
+  background: color-mix(in srgb, var(--green-600) 11%, var(--card));
+  color: var(--green-ink);
+}
+.est-hcp-btn {
+  border: 1.5px solid color-mix(in srgb, var(--gold) 55%, var(--line));
+  background: color-mix(in srgb, var(--gold) 11%, var(--card));
+  color: var(--gold-ink);
+}
+:root.dark .est-hcp-btn {
+  color: var(--gold);
+}
+.est-hcp-btn.active {
+  background: color-mix(in srgb, var(--gold) 24%, var(--card));
+  border-color: var(--gold);
 }
 .assign-row,
 .score-mode-row {

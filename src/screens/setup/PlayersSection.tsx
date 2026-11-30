@@ -74,7 +74,48 @@ export function PlayersSection({
 
   return (
     <section className="card">
-      <h2>Players</h2>
+      <div className="players-head">
+        <h2>Players</h2>
+        {onSaveCrew && namedCount >= 2 && (
+          <button
+            type="button"
+            className={`save-crew-pill${savingCrew ? ' active' : ''}`}
+            aria-expanded={savingCrew}
+            onClick={() => {
+              setSavingCrew((v) => !v);
+              setCrewName('');
+            }}
+          >
+            {savingCrew ? 'Close' : 'Save crew'}
+          </button>
+        )}
+      </div>
+      {savingCrew && onSaveCrew && (
+        <form
+          className="save-crew-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!crewName.trim()) return;
+            onSaveCrew(crewName.trim());
+            setCrewName('');
+            setSavingCrew(false);
+          }}
+        >
+          <input
+            type="text"
+            className="save-crew-input"
+            value={crewName}
+            onChange={(e) => setCrewName(e.target.value)}
+            placeholder="Crew name (e.g. Saturday 4)"
+            maxLength={32}
+            aria-label="Crew name"
+            autoFocus
+          />
+          <button type="submit" className="btn-secondary small" disabled={!crewName.trim()}>
+            Save
+          </button>
+        </form>
+      )}
       <CrewChip crew={crew} onUseCrew={onUseCrew} />
       {savedCrews.length > 0 && onLoadSavedCrew && (
         <div className="saved-crews" role="group" aria-label="Saved crews">
@@ -209,91 +250,47 @@ export function PlayersSection({
           they spent 50px of a screen that was already scrolling with every
           row collapsed. */}
       <div className="add-row">
-        <button className="btn-ghost add" onClick={onAdd}>
+        <button type="button" className="add player-action-btn add-player-btn" onClick={onAdd}>
           + Add player
         </button>
-        <RecentChips recent={recent} onAdd={onAddFromRoster} />
-      </div>
-      {onSaveCrew && namedCount >= 2 && (
-        <div className="save-crew-wrap">
-          {savingCrew ? (
-            <form
-              className="save-crew-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!crewName.trim()) return;
-                onSaveCrew(crewName.trim());
-                setCrewName('');
-                setSavingCrew(false);
-              }}
-            >
-              <input
-                type="text"
-                className="save-crew-input"
-                value={crewName}
-                onChange={(e) => setCrewName(e.target.value)}
-                placeholder="Crew name (e.g. Saturday 4)"
-                maxLength={32}
-                aria-label="Crew name"
-                autoFocus
-              />
-              <button type="submit" className="btn-secondary small" disabled={!crewName.trim()}>
-                Save
-              </button>
-              <button
-                type="button"
-                className="btn-ghost small"
-                onClick={() => {
-                  setSavingCrew(false);
-                  setCrewName('');
-                }}
-              >
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              className="save-crew-trigger"
-              onClick={() => setSavingCrew(true)}
-            >
-              + Save as crew
-            </button>
-          )}
-        </div>
-      )}
-      {indexWaiting && <IndexWarning />}
-      {showNet && !rated && estimateTarget && (
-        <div className="hcp-est-wrap">
+        {showNet && !rated && estimateTarget && (
           <button
             type="button"
-            className="hcp-est-toggle"
+            className={`player-action-btn est-hcp-btn${showEstimator ? ' active' : ''}`}
             aria-expanded={showEstimator}
             onClick={() => setShowEstimator((v) => !v)}
           >
-            <span>Don’t know a handicap? Estimate from score</span>
-            <span aria-hidden="true">{showEstimator ? '▾' : '▸'}</span>
+            Estimate HCP {showEstimator ? '▾' : '▸'}
           </button>
-          {showEstimator && (
-            <div className="hcp-est-body">
-              <div className="hcp-est-note">
-                Tap typical 18-hole score for{' '}
-                <strong>{estimateTarget.name.trim() || `Player ${players.indexOf(estimateTarget) + 1}`}</strong>:
-              </div>
-              <div className="hcp-est-chips" role="group" aria-label="Estimate handicap from typical score">
-                {SCORE_ESTIMATES.map((est) => (
-                  <button
-                    key={est.hcp}
-                    type="button"
-                    className="chip hcp-est-chip"
-                    onClick={() => onUpdate(estimateTarget.id, { handicap: est.hcp })}
-                  >
-                    {est.label} → {est.hcp}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+        )}
+        <RecentChips recent={recent} onAdd={onAddFromRoster} />
+      </div>
+      {indexWaiting && <IndexWarning />}
+      {showNet && !rated && estimateTarget && showEstimator && (
+        <div className="hcp-est-body">
+          <div className="hcp-est-note">
+            Tap typical 18-hole score for{' '}
+            <strong>
+              {estimateTarget.name.trim() || `Player ${players.indexOf(estimateTarget) + 1}`}
+            </strong>
+            :
+          </div>
+          <div
+            className="hcp-est-chips"
+            role="group"
+            aria-label="Estimate handicap from typical score"
+          >
+            {SCORE_ESTIMATES.map((est) => (
+              <button
+                key={est.hcp}
+                type="button"
+                className="chip hcp-est-chip"
+                onClick={() => onUpdate(estimateTarget.id, { handicap: est.hcp })}
+              >
+                {est.label} → {est.hcp}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {showNet && (
