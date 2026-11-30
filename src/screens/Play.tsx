@@ -72,9 +72,14 @@ interface Props {
   onChange: (round: Round) => void;
   onFinish: () => void;
   onExit: () => void;
+  /**
+   * Opens the board of the event this round is a group in — or, while the
+   * round is not on it yet, tries again to put it there.
+   */
+  onEvent?: () => void;
 }
 
-export function Play({ round, onChange, onFinish, onExit }: Props) {
+export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
   // Resume where scoring left off, not on hole 1.
   const [idx, setIdx] = useState(() => resumeHole(round));
   // A finished round opens on the scorecard — you're reviewing, not scoring.
@@ -461,6 +466,20 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           </button>
         ) : (
           <div className="play-bar-actions">
+            {round.event && onEvent && (
+              <button
+                type="button"
+                className={`live-pill event-pill${round.event.code ? ' active' : ' offline'}`}
+                onClick={onEvent}
+                aria-label={
+                  round.event.code
+                    ? `${round.event.name} event board`
+                    : `${round.event.name}: not on the event board yet. Try again`
+                }
+              >
+                Event
+              </button>
+            )}
             <button
               type="button"
               className={`live-pill${

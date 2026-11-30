@@ -48,6 +48,9 @@ const CLAIMS = [
   'rounds it to roughly 110 metres',
   'trunk.golf/api/live-room',
   'temporary 24-hour room',
+  // Events: a second room listing the groups' live rooms.
+  'trunk.golf/api/live-event',
+  'Anyone with the event link can see',
   'never records or uploads audio',
   // Installing exempts the home screen app, not the Safari tab's copy.
   'exempts it from that limit',

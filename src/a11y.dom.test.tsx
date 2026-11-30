@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/react';
 import type { Round, SavedCourse } from './types';
 import { Home } from './screens/Home';
+import { EventSetup } from './screens/EventSetup';
 import { Setup } from './screens/Setup';
 import { LeagueSetup } from './screens/LeagueSetup';
 import { ScrambleSetup } from './screens/ScrambleSetup';
@@ -119,8 +120,16 @@ describe('every control says what it is', () => {
         onViewResults={noop}
         onStats={noop}
         onHistory={noop}
+        onNewEvent={noop}
+        onSample={noop}
       />
     );
+    expect(unnamed()).toEqual([]);
+    expect(vaguelyNamed()).toEqual([]);
+  });
+
+  it('on New Event', () => {
+    render(<EventSetup onCancel={noop} onNext={noop} onOpenCode={noop} />);
     expect(unnamed()).toEqual([]);
     expect(vaguelyNamed()).toEqual([]);
   });

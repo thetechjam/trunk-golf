@@ -1,0 +1,167 @@
+import type { EventPots, Hole, Round, RoundEvent } from './types';
+import type { EventInfo } from './event';
+import { groupLabel } from './event';
+import { createLiveRoom, initialScoreTimestamps } from './liveSync';
+
+/** Parses `#event=CODE` from a URL hash. */
+export function eventFromHash(hash: string): string | null {
+  const clean = hash.trim().replace(/^#/, '');
+  if (!clean) return null;
+  const raw = new URLSearchParams(clean).get('event');
+  const code = raw?.trim().toUpperCase();
+  return code && /^[A-Z0-9]{6,12}$/.test(code) ? code : null;
+}
+
+/** The link that opens an event's board, and from there a group's own card. */
+export function eventShareUrl(base: string, code: string): string {
+  return `${base.split('#')[0]}#event=${code.trim().toUpperCase()}`;
+}
+
+export type FetchEventResult =
+  | { status: 'ok'; event: EventInfo }
+  | { status: 'expired' }
+  | { status: 'offline' };
+
+export async function fetchEvent(code: string): Promise<FetchEventResult> {
+  try {
+    const res = await fetch(`/api/live-event/${encodeURIComponent(code)}`, { cache: 'no-store' });
+    if (res.status === 404 || res.status === 400) return { status: 'expired' };
+    if (!res.ok) return { status: 'offline' };
+    const event = (await res.json()) as EventInfo;
+    // The SPA shell answers this path with HTML where the function is not
+    // deployed (plain `npm run dev`); a body that is not an event is not one.
+    if (!event || typeof event.code !== 'string' || !Array.isArray(event.groups)) {
+      return { status: 'offline' };
+    }
+    return { status: 'ok', event };
+  } catch {
+    return { status: 'offline' };
+  }
+}
+
+interface NewEvent {
+  name: string;
+  course?: string;
+  holes: Hole[];
+  slope?: number;
+  rating?: number;
+  ratingHoles?: number;
+  pots: EventPots;
+}
+
+async function createEvent(event: NewEvent): Promise<string | null> {
+  try {
+    const res = await fetch('/api/live-event', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(event),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { code?: unknown };
+    return typeof data.code === 'string' ? data.code : null;
+  } catch {
+    return null;
+  }
+}
+
+async function joinEvent(code: string, room: string, label: string): Promise<'ok' | 'expired' | 'offline'> {
+  try {
+    const res = await fetch(`/api/live-event/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ room, label }),
+    });
+    if (res.ok) return 'ok';
+    return res.status === 404 || res.status === 409 ? 'expired' : 'offline';
+  } catch {
+    return 'offline';
+  }
+}
+
+/** The parts of a round that linking it to an event sets. */
+export type EventLink = Pick<Round, 'live' | 'event'>;
+
+export type LinkResult =
+  | { ok: true; link: EventLink }
+  /** `link` holds whatever was made before it failed, so a retry does not redo it. */
+  | { ok: false; error: string; link: EventLink };
+
+/**
+ * Puts a round on its event's board.
+ *
+ * Three things have to exist, each needing signal: the round's own live room
+ * (the board reads scores from it), the event (made by the first group, joined
+ * by the rest), and the round's entry in the event. Each is made only if it is
+ * missing, and what was made is handed back even on failure, so a group that
+ * tees off in a dead spot can tap again by the second green and carry on from
+ * where it stopped rather than making a second event.
+ */
+export async function linkRoundToEvent(round: Round): Promise<LinkResult> {
+  const event = round.event;
+  if (!event) return { ok: false, error: 'This round is not part of an event.', link: {} };
+
+  let live = round.live;
+  if (!live?.code || !live.token) {
+    const made = await createLiveRoom(round);
+    if (!made.ok) return { ok: false, error: made.error, link: { live, event } };
+    live = { code: made.code, token: made.writeToken, scoreTs: initialScoreTimestamps(round) };
+  }
+
+  let linked: RoundEvent = event;
+  if (!linked.code) {
+    const code = await createEvent({
+      name: event.name,
+      course: round.course,
+      holes: round.holes,
+      slope: round.slope,
+      rating: round.rating,
+      ratingHoles: round.ratingHoles,
+      pots: event.pots,
+    });
+    if (!code) {
+      return {
+        ok: false,
+        error: 'Could not create the event. Check your signal and try again.',
+        link: { live, event },
+      };
+    }
+    linked = { ...event, code };
+  }
+
+  const joined = await joinEvent(linked.code as string, live.code, groupLabel(round));
+  if (joined !== 'ok') {
+    return {
+      ok: false,
+      error:
+        joined === 'expired'
+          ? 'This event has ended or is full.'
+          : 'Could not reach the event. Check your signal and try again.',
+      link: { live, event: linked },
+    };
+  }
+  return { ok: true, link: { live, event: linked } };
+}
+
+/**
+ * A round to open New Round on when joining an event: the event's course and
+ * card, and nobody on it. Never saved — it only seeds the course fields.
+ */
+export function eventTemplate(info: EventInfo): Round {
+  return {
+    id: `event-template-${info.code}`,
+    course: info.course,
+    date: '',
+    createdAt: 0,
+    updatedAt: 0,
+    players: [],
+    holes: info.holes,
+    games: [],
+    options: { useNet: false, stablefordMode: 'standard', loneWolfMultiplier: 2, blindWolfMultiplier: 3, stakes: {} },
+    slope: info.slope,
+    rating: info.rating,
+    ratingHoles: info.ratingHoles,
+    scores: {},
+    wolf: {},
+    status: 'finished',
+  };
+}

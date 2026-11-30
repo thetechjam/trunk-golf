@@ -143,6 +143,14 @@ captures what's built, what's deferred, and how to expand without a rewrite.
   Venmo (`@handle`), Cash App (`$cashtag`), Apple Cash / Text, Zelle / Copy,
   and a 19th-hole **Bar Tab** split calculator.
 
+- **Event mode, Wrapped, sample round** (`src/event.ts`, `src/eventSync.ts`,
+  `netlify/functions/live-event.mts`, `src/wrapped.ts`, `src/sampleRound.ts`):
+  several groups on one board with field-wide skins and a low-score pot; the
+  year as a shareable card; and a never-saved sample round for a first visit.
+  An event is a 24-hour record of the groups' live rooms and holds no scores
+  of its own. Not in this pass: collecting buy-ins, flights, a team (scramble)
+  event, and an event board that outlives its 24 hours.
+
 ## Where data lives today
 
 Everything is in **localStorage**, per browser, per device:
@@ -153,11 +161,12 @@ Everything is in **localStorage**, per browser, per device:
 - `press.settings.v1` — appearance, preferences, and local Venmo / Cash App handles
 
 Nothing is synced across accounts, and permanent history never leaves the
-browser unless you export a backup or share a link. Three optional serverless
+browser unless you export a backup or share a link. Four optional serverless
 functions exist on Netlify — `/api/scan-card` (stateless scorecard OCR),
-`/api/nearby-courses` (stateless GPS course lookup), and `/api/live-room`
+`/api/nearby-courses` (stateless GPS course lookup), `/api/live-room`
 (optional 24-hour ephemeral live-round rooms in Netlify Blobs that expire
-automatically). Keeping cross-device history synced permanently is what
+automatically), and `/api/live-event` (a 24-hour record listing the live rooms
+of the groups in an event). Keeping cross-device history synced permanently is what
 accounts and cloud sync are for, below.
 
 ## Deferred features

@@ -86,3 +86,32 @@ export async function sendLink(url: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Sent beside a shared picture, so there is something in the chat to tap. */
+export const SHARE_LINE = 'Scored with Trunk · https://trunk.golf';
+
+/**
+ * Shares a rendered card as a picture, with the Trunk line beside it where the
+ * share target takes text, and falls back to a download where the browser
+ * cannot share files. Resolves false only when nothing could be done with it.
+ */
+export async function sharePicture(blob: Blob, filename: string): Promise<boolean> {
+  const file = new File([blob], filename, { type: 'image/png' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      const withLink = { files: [file], text: SHARE_LINE };
+      await navigator.share(navigator.canShare(withLink) ? withLink : { files: [file] });
+      return true;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch (err) {
+    // Closing the share sheet is an answer, not a failure.
+    return (err as Error)?.name === 'AbortError';
+  }
+}

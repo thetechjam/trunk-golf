@@ -1,10 +1,21 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import type { Round, RoundTrip, SavedCourse } from './types';
+import type { SetupEvent } from './screens/Setup';
+import { eventFromHash, eventTemplate, linkRoundToEvent } from './eventSync';
+import { sampleRound } from './sampleRound';
 import { Home } from './screens/Home';
 import { Setup } from './screens/Setup';
 import { Play } from './screens/Play';
 import { Results } from './screens/Results';
-import { saveRound, getRound, listCourses, saveCourse, ROUNDS_KEY, COURSES_KEY } from './storage';
+import {
+  saveRound,
+  getRound,
+  listRounds,
+  listCourses,
+  saveCourse,
+  ROUNDS_KEY,
+  COURSES_KEY,
+} from './storage';
 import { kv } from './kv';
 import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
@@ -20,6 +31,8 @@ import type { Resolution } from './screens/Arrival';
 import {
   Arrival,
   ArrivingCourse,
+  EventBoard,
+  EventSetup,
   History,
   LeagueSetup,
   LeagueStandings,
@@ -42,6 +55,8 @@ const VIEWS = [
   'standings',
   'trip',
   'live',
+  'eventSetup',
+  'event',
 ] as const;
 type View = (typeof VIEWS)[number];
 
@@ -64,6 +79,15 @@ export default function App() {
   // which the history stack keeps as a fixed set of screens.
   const [tripId, setTripId] = useState<string | null>(null);
   const [liveCode, setLiveCode] = useState<string | null>(null);
+  /** Which event the Event board shows. */
+  const [eventCode, setEventCode] = useState<string | null>(null);
+  /**
+   * The event New Round is setting a group up for: one just named on New
+   * Event, or one being joined from its board. App state, never stored.
+   */
+  const [setupEvent, setSetupEvent] = useState<SetupEvent | null>(null);
+  /** Why a round could not be put on its event's board, until it is. */
+  const [eventError, setEventError] = useState<string | null>(null);
   const [round, setRound] = useState<Round | null>(null);
   /**
    * The finished round New Round fills itself in from, after Home's "Play
@@ -81,7 +105,9 @@ export default function App() {
   // Read synchronously so the first paint is the shared round opening rather
   // than the Home screen flashing up and being replaced a frame later.
   const [incoming, setIncoming] = useState<Incoming>(() =>
-    sharedFromHash(window.location.hash) || liveFromHash(window.location.hash)
+    sharedFromHash(window.location.hash) ||
+    liveFromHash(window.location.hash) ||
+    eventFromHash(window.location.hash)
       ? { state: 'opening' }
       : null
   );
@@ -211,6 +237,7 @@ export default function App() {
   const missing =
     (view === 'trip' && !tripId) ||
     (view === 'live' && !liveCode) ||
+    (view === 'event' && !eventCode) ||
     ((view === 'play' || view === 'results') && !round);
   useEffect(() => {
     if (missing) nav.replace('home');
@@ -256,6 +283,17 @@ export default function App() {
     let live = true;
 
     const open = () => {
+      // An event's board (`#event=CODE`). Nothing to fetch here: the board
+      // reads the event itself, and says so when it has ended.
+      const event = eventFromHash(window.location.hash);
+      if (event) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        setEventCode(event);
+        setIncoming(null);
+        nav.goTo('event');
+        return;
+      }
+
       // Live Link (`#live=CODE` for spectators, `#live=CODE&edit=TOKEN` for Cart 2).
       const liveTarget = liveFromHash(window.location.hash) ?? pendingLive.current;
       if (liveTarget) {
@@ -375,6 +413,8 @@ export default function App() {
 
   const update = (next: Round) => {
     setRound(next);
+    // The sample round is never written: nobody played it.
+    if (next.sample) return;
     // An unkept round is edited on Results but not written down — correcting a
     // score before deciding whether to keep it is reasonable; being given a
     // round in the history because you fixed somebody's typo is not. The card
@@ -446,9 +486,54 @@ export default function App() {
     if (finished.live?.code && finished.live.token) {
       void pushLiveRoom(finished);
     }
+    // A sample round has nothing to back up and no storage to ask for.
+    if (finished.sample) return nav.replace('results');
     setJustFinishedId(round.id);
     if (!isNative()) void requestPersistentStorage();
     nav.replace('results');
+  };
+
+  /** New Round with nothing carried over, from any screen that offers it. */
+  const startNew = (event: SetupEvent | null = null) => {
+    setAgain(null);
+    setStartTrip(false);
+    setInitialTrip(null);
+    setSetupEvent(event);
+    load(null);
+    goTo('setup');
+  };
+
+  /**
+   * Puts a round on its event's board: its live room, the event, and its
+   * place in it. Run when the round starts and again from the card's Event
+   * button while it is not linked.
+   *
+   * It takes a moment and the group is already scoring, so what comes back is
+   * laid over the round as storage holds it then, not as it was when this
+   * began — a score entered meanwhile must not be undone by the answer.
+   */
+  const linkEvent = async (started: Round): Promise<Round> => {
+    const res = await linkRoundToEvent(started);
+    const latest = getRound(started.id) ?? started;
+    const linked: Round = { ...latest, ...res.link };
+    setUnsaved(!saveRound(linked));
+    setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
+    setEventError(res.ok ? null : res.error);
+    return linked;
+  };
+
+  const openEvent = (code: string) => {
+    setEventCode(code);
+    goTo('event');
+  };
+
+  /** The card's Event button: the board, or another go at getting onto it. */
+  const eventFromCard = () => {
+    if (!round?.event) return;
+    if (round.event.code && round.live?.code) return openEvent(round.event.code);
+    void linkEvent(round).then((linked) => {
+      if (linked.event?.code && linked.live?.code) openEvent(linked.event.code);
+    });
   };
 
   /** Applies what the user chose about a round that this device already had. */
@@ -504,6 +589,13 @@ export default function App() {
     setCourseUnsaved(false);
     setIncoming(null);
   };
+
+  // This phone's own round in the event on screen, so the board can offer the
+  // way back to it rather than a second "Score my group".
+  const myEventRound =
+    view === 'event' && eventCode
+      ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
+      : null;
 
   if (incoming?.state === 'course') {
     return (
@@ -561,6 +653,28 @@ export default function App() {
 
       {unsaved && <NotSavedBanner />}
 
+      {eventError && view === 'play' && round?.event && (
+        <div className="unsaved event-unlinked" role="alert">
+          <strong>Not on the event board yet.</strong> {eventError} Your scores are safe on this
+          phone. Tap Event at the top to try again.
+        </div>
+      )}
+
+      {round?.sample && (view === 'play' || view === 'results') && (
+        <div className="sample-banner" role="status">
+          <span>
+            <strong>Sample round.</strong>{' '}
+            {view === 'results'
+              ? 'This is the settle-up every round ends on.'
+              : 'Tap in the last three holes, then Finish.'}{' '}
+            Nothing here is saved.
+          </span>
+          <button type="button" className="btn-secondary" onClick={() => startNew()}>
+            Start a real round
+          </button>
+        </div>
+      )}
+
       {/* No fallback: the chunks are preloaded at idle, so the wait is a frame
           or two at most, and a spinner flashing for that long is worse than
           nothing. */}
@@ -568,17 +682,17 @@ export default function App() {
 
       {view === 'home' && (
         <Home
-          onNew={() => {
-            setAgain(null);
-            setStartTrip(false);
-            setInitialTrip(null);
-            load(null);
-            goTo('setup');
+          onNew={() => startNew()}
+          onNewEvent={() => goTo('eventSetup')}
+          onSample={() => {
+            load(sampleRound());
+            goTo('play');
           }}
           onPlayAgain={(r) => {
             setAgain(r);
             setStartTrip(false);
             setInitialTrip(null);
+            setSetupEvent(null);
             load(null);
             goTo('setup');
           }}
@@ -586,6 +700,7 @@ export default function App() {
             setAgain(null);
             setStartTrip(true);
             setInitialTrip(null);
+            setSetupEvent(null);
             load(null);
             goTo('setup');
           }}
@@ -656,6 +771,7 @@ export default function App() {
             setAgain(lastRound);
             setStartTrip(false);
             setInitialTrip(t);
+            setSetupEvent(null);
             load(null);
             goTo('setup');
           }}
@@ -667,10 +783,15 @@ export default function App() {
           again={again}
           startTrip={startTrip}
           initialTrip={initialTrip}
+          event={setupEvent}
           onCancel={() => goTo('home')}
           onStart={(r) => {
             load(r);
             persistRound(r);
+            setSetupEvent(null);
+            setEventError(null);
+            // The card opens at once; the event's rooms are made behind it.
+            if (r.event) void linkEvent(r);
             // In place of Setup: Back from a round just started goes Home.
             // Popping to a blank Setup over a saved round invited starting it
             // twice. A failed save still opens the card — the round is in
@@ -704,13 +825,53 @@ export default function App() {
       )}
 
       {view === 'play' && round && (
-        <Play round={round} onChange={updateFromCard} onFinish={finish} onExit={() => goTo('home')} />
+        <Play
+          round={round}
+          onChange={updateFromCard}
+          onFinish={finish}
+          onExit={() => goTo('home')}
+          onEvent={eventFromCard}
+        />
+      )}
+
+      {view === 'eventSetup' && (
+        <EventSetup
+          onCancel={() => goTo('home')}
+          onNext={(event) => startNew(event)}
+          onOpenCode={openEvent}
+        />
+      )}
+
+      {view === 'event' && eventCode && (
+        <EventBoard
+          code={eventCode}
+          onExit={() => goTo('home')}
+          mine={myEventRound}
+          onOpenMine={() => {
+            if (!myEventRound) return;
+            load(myEventRound);
+            goTo(myEventRound.status === 'finished' ? 'results' : 'play');
+          }}
+          onJoin={(info) =>
+            startNew({
+              name: info.name,
+              pots: info.pots,
+              code: info.code,
+              template: eventTemplate(info),
+            })
+          }
+          onStartOwn={() => startNew()}
+          onLinkMine={() => {
+            if (myEventRound) void linkEvent(myEventRound);
+          }}
+        />
       )}
 
       {view === 'live' && liveCode && (
         <LiveViewer
           code={liveCode}
           onExit={() => goTo('home')}
+          onStartOwn={() => startNew()}
           onKeepCopy={(r) => {
             const copy: Round = { ...r, updatedAt: Date.now() };
             persistRound(copy);
@@ -733,6 +894,8 @@ export default function App() {
           onKeep={keep}
           onTrip={openTrip}
           justFinished={round.id === justFinishedId}
+          onStartOwn={() => startNew()}
+          onEvent={() => round.event?.code && openEvent(round.event.code)}
         />
       )}
       </Suspense>

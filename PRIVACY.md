@@ -59,6 +59,13 @@ Nothing leaves your device unless you do one of these things:
   scores and games so buddies with the link can follow along or co-score from
   Cart 2. Rooms expire automatically after 24 hours of inactivity, or right
   away when you tap End live link.
+- **Events (optional, several groups on one board).** Starting or joining an
+  event from Home turns on a Live Link for your group's round, as above, and
+  lists that room in a temporary 24-hour event record (via
+  trunk.golf/api/live-event) holding the event's name, course, pars and
+  buy-in amounts. Anyone with the event link can see every group's names and
+  scores on the board. The event record expires 24 hours after the last group
+  joins.
 - **Voice quick setup (optional).** Tapping the mic button in Quick fill uses
   your browser's built-in speech recognition to transcribe text into the box.
   Trunk never records or uploads audio, and parsing the text runs locally on

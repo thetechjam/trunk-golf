@@ -1,0 +1,61 @@
+import type { LiveRoomRecord } from '../liveRoom/types';
+
+/** One foursome in an event: its live room, and what the board calls it. */
+export interface EventGroupRef {
+  /** The code of the group's own live room (`/api/live-room/:code`). */
+  room: string;
+  label: string;
+}
+
+/** Buy-ins per player, in dollars. Mirrors `EventPots` in `src/types.ts`. */
+export interface EventPotsRecord {
+  skins?: number;
+  low?: number;
+  net?: boolean;
+}
+
+export interface EventHoleRecord {
+  number: number;
+  par: number;
+  strokeIndex?: number;
+}
+
+/**
+ * An event: a name, the card everybody plays, what the field plays for, and
+ * the live rooms of the groups in it. It holds no scores of its own — those
+ * stay in each group's room, and the board reads them from there.
+ */
+export interface LiveEventRecord {
+  code: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  name: string;
+  course?: string;
+  holes: EventHoleRecord[];
+  slope?: number;
+  rating?: number;
+  ratingHoles?: number;
+  pots: EventPotsRecord;
+  groups: EventGroupRef[];
+}
+
+/** What a board is sent: the event, with each group's round read in beside it. */
+export interface PublicLiveEvent extends Omit<LiveEventRecord, 'groups'> {
+  groups: (EventGroupRef & {
+    /** The group's round as its room holds it, or null once that room is gone. */
+    round: Record<string, unknown> | null;
+  })[];
+}
+
+export interface LiveEventStore {
+  get(code: string): Promise<LiveEventRecord | null>;
+  set(code: string, record: LiveEventRecord): Promise<void>;
+  delete(code: string): Promise<void>;
+}
+
+/** The one thing the event handler needs of the live-room store: reading a room. */
+export interface RoomReader {
+  get(code: string): Promise<LiveRoomRecord | null>;
+}

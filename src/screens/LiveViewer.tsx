@@ -12,12 +12,15 @@ import { Leaderboard } from '../components/Leaderboard';
 import { Scorecard } from '../components/Scorecard';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { CoinIcon } from '../icons';
+import { StartOwnCard } from '../components/StartOwnCard';
 
 interface Props {
   code: string;
   onExit: () => void;
   /** Saves a snapshot of the live round onto this phone. */
   onKeepCopy: (round: Round) => void;
+  /** Opens New Round. Absent, the screen offers no way to start one. */
+  onStartOwn?: () => void;
 }
 
 const POLL_MS = 4000;
@@ -26,7 +29,7 @@ const POLL_MS = 4000;
  * Zero-app read-only spectator screen opened via `#live=CODE`.
  * Polls the ephemeral Netlify Blobs room every 4s while visible.
  */
-export function LiveViewer({ code, onExit, onKeepCopy }: Props) {
+export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
   const [room, setRoom] = useState<PublicLiveRoom | null>(null);
   const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired'>('loading');
   const [tab, setTab] = useState<'board' | 'card'>('board');
@@ -98,7 +101,14 @@ export function LiveViewer({ code, onExit, onKeepCopy }: Props) {
               ? `Room ${code} has ended or expired (live links last 24 hours).`
               : 'Check your connection — Trunk will keep trying when signal returns.'}
           </p>
-          <button type="button" className="btn-secondary" onClick={onExit}>
+          {/* A room that has ended is the last thing a spectator sees of
+              Trunk, so the way on is a round of their own, not only Back. */}
+          {onStartOwn && (
+            <button type="button" className="btn-primary" onClick={onStartOwn}>
+              Start your own round
+            </button>
+          )}
+          <button type="button" className={onStartOwn ? 'btn-ghost' : 'btn-secondary'} onClick={onExit}>
             Back to Trunk
           </button>
         </div>
@@ -203,6 +213,8 @@ export function LiveViewer({ code, onExit, onKeepCopy }: Props) {
       ) : (
         <Scorecard round={round} />
       )}
+
+      {onStartOwn && <StartOwnCard onStart={onStartOwn} />}
     </div>
   );
 }

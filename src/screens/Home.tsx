@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import type { Round } from '../types';
 import { listRounds } from '../storage';
 import { count } from '../plural';
@@ -11,13 +11,25 @@ import { SeasonPulse } from '../components/SeasonPulse';
 import { playAgainRound } from '../playAgain';
 import { activeTrip } from '../trips';
 import { liveRound } from '../roundSummary';
-import { EmptyFlagArt, TrunkMark, ModeLeagueArt, GearIcon, ChartIcon, ModeScrambleArt, ModeTripArt } from '../icons';
+import {
+  EmptyFlagArt,
+  TrunkMark,
+  ModeLeagueArt,
+  GearIcon,
+  ChartIcon,
+  ModeScrambleArt,
+  ModeTripArt,
+  TrophyIcon,
+} from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { Walkthrough } from '../components/Walkthrough';
 import { KeepRoundsPrompt, keepRoundsPromptDue } from '../components/KeepRoundsPrompt';
 import { MovedNotice } from '../components/MovedNotice';
 import { BringRoundsOver } from '../components/BringRoundsOver';
 import { countsForStats } from '../stats';
+import { computeWrapped, wrappedYearDue } from '../wrapped';
+import { WrappedSheet } from '../lazyScreens';
+import { formatMoney } from '../games/settlement';
 
 /**
  * How many rounds Home shows before handing over to the history.
@@ -64,6 +76,10 @@ interface Props {
   onTrip?: (tripId: string) => void;
   /** Opens New Round filled in from this round. Absent, Home offers no Play again. */
   onPlayAgain?: (round: Round) => void;
+  /** Opens New Event. Absent, Home offers no Event row. */
+  onNewEvent?: () => void;
+  /** Opens the sample round. Absent, an empty Home does not offer one. */
+  onSample?: () => void;
 }
 
 export function Home({
@@ -77,6 +93,8 @@ export function Home({
   onHistory,
   onTrip,
   onPlayAgain,
+  onNewEvent,
+  onSample,
 }: Props) {
   const [rounds, setRounds] = useState<Round[]>(listRounds);
   // Bumped when Settings backs up or restores, so the backup reminder
@@ -86,6 +104,13 @@ export function Home({
   const [showSettings, setShowSettings] = useState(false);
   const [settingsView, setSettingsView] = useState<'settings' | 'help'>('settings');
   const [showWalk, setShowWalk] = useState(false);
+  const [showWrapped, setShowWrapped] = useState(false);
+  // The year's Wrapped, from mid-November to the end of January. Worked out
+  // once per visit: it reads every round, and the date does not move.
+  const [wrapped] = useState(() => {
+    const y = wrappedYearDue(rounds);
+    return y == null ? null : computeWrapped(rounds, y);
+  });
 
   const openHelp = () => {
     setSettingsView('help');
@@ -129,7 +154,18 @@ export function Home({
       {/* Only on the old pressgolf.netlify.app address; nothing anywhere else. */}
       <MovedNotice />
 
-      {!live && <SeasonPulse rounds={rounds} onOpenStats={onStats} />}
+      {/* In its season the Wrapped stands in for the pulse strip: the same
+          figures, with something to send. Never over a round being played. */}
+      {!live && wrapped && (
+        <button type="button" className="wrapped-open" onClick={() => setShowWrapped(true)}>
+          <span className="wrapped-open-eyebrow">
+            {wrapped.rounds} rounds
+            {wrapped.moneyMoved > 0 ? ` · ${formatMoney(wrapped.moneyMoved)} moved` : ''}
+          </span>
+          <span className="wrapped-open-title">Your {wrapped.year} Wrapped ›</span>
+        </button>
+      )}
+      {!live && !wrapped && <SeasonPulse rounds={rounds} onOpenStats={onStats} />}
 
       {live && <ResumeCard round={live} onResume={() => onResume(live)} />}
 
@@ -151,6 +187,7 @@ export function Home({
         onNewTrip={onNewTrip}
         onNewScramble={onNewScramble}
         onNewLeague={onNewLeague}
+        onNewEvent={onNewEvent}
       />
 
       <InstallPrompt />
@@ -165,6 +202,13 @@ export function Home({
           </div>
           <p className="empty-title">No rounds yet</p>
           <p className="empty-sub">Start your first round and Trunk keeps score for you.</p>
+          {/* The app only explains itself with scores in it, so a newcomer
+              gets some: nine holes, six already played, nothing saved. */}
+          {onSample && (
+            <button className="btn-secondary empty-sample" onClick={onSample}>
+              Try a sample round
+            </button>
+          )}
           <button className="btn-ghost empty-help" onClick={() => setShowWalk(true)}>
             New here? See how it works ›
           </button>
@@ -222,6 +266,12 @@ export function Home({
         />
       )}
 
+      {showWrapped && wrapped && (
+        <Suspense fallback={null}>
+          <WrappedSheet wrapped={wrapped} onClose={() => setShowWrapped(false)} />
+        </Suspense>
+      )}
+
       {showSettings && (
         <SettingsSheet
           onClose={() => setShowSettings(false)}
@@ -245,6 +295,7 @@ interface MoreProps {
   onNewTrip?: () => void;
   onNewScramble?: () => void;
   onNewLeague: () => void;
+  onNewEvent?: () => void;
 }
 
 /**
@@ -261,7 +312,7 @@ interface MoreProps {
  * old name, which contains it), so voice control finds it; the line under it
  * is the description, not part of the name.
  */
-function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague }: MoreProps) {
+function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague, onNewEvent }: MoreProps) {
   const [open, setOpen] = useState(false);
   const shown = !live || open;
   return (
@@ -317,6 +368,16 @@ function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague }: Mor
             }
             onClick={onNewLeague}
           />
+          {onNewEvent && (
+            <MoreRow
+              id="home-event-sub"
+              label="Event"
+              icon={<TrophyIcon size={30} />}
+              name="Event"
+              sub="Several groups, one leaderboard and one skins pot."
+              onClick={onNewEvent}
+            />
+          )}
         </div>
       )}
     </section>

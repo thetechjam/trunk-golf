@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Event mode** (`netlify/functions/live-event.mts`, `netlify/lib/liveEvent/`,
+  `src/event.ts`, `src/eventSync.ts`, `src/screens/EventSetup.tsx`,
+  `src/screens/EventBoard.tsx`): a big game across up to sixteen groups. Each
+  group scores its own round on its own phone; an event link (`#event=CODE`)
+  opens one board for the field — leaderboard, skins across everyone, and what
+  a skins pot and a low-score pot are paying. Groups join from the link with
+  the course filled in. The event is a 24-hour record listing the groups' live
+  rooms; scores stay in those rooms.
+- **Wrapped** (`src/wrapped.ts`, `src/wrappedCard.ts`,
+  `src/components/WrappedSheet.tsx`): the year as one shareable card — rounds,
+  holes, money moved, The Bank, ATM of the Year, Round of the Year, Skin
+  Collector and The Rivalry. On Stats for any year with three counted rounds,
+  and on Home from mid-November to the end of January.
+- **Sample round** (`src/sampleRound.ts`): "Try a sample round" on an empty
+  Home opens nine holes with six already scored and skins riding. Never saved.
+- **"Just keep score" quick pick**: Stroke Play and Stableford for points, no
+  money, first in New Round's Quick picks.
+- **"Start your own round"** (`src/components/StartOwnCard.tsx`) under a live
+  round being watched, an ended live room, a round sent by link, and an event
+  board.
+
+### Changed
+- A shared scoreboard, receipt, scorecard or Wrapped picture now goes out with
+  one line of text beside it, "Scored with Trunk · https://trunk.golf", where
+  the share target accepts text with a file. Previously the picture went alone.
+
 ## [2.0.0] - 2026-11-30
 
 Trunk v2: a daylight-ready Clubhouse redesign, three new side games (**Nine Point**, **Sixes**, **Bingo Bango Bongo**), **Zero-App Live Links** for spectators and Cart 2 co-scoring, **First-Tee Intelligence** (GPS nearby courses, tee presets, quick-type and voice setup, smart spread recommendations), **Saved Crews**, **Running Tab** unpaid balances, **Ryder Cup** multi-round trips, **Thermal Trunk Receipt** share cards, **Money Swing** charts, **Cash / Points / Drinks** stake modes, **Bar Tab** splitting, and **Cash App / Venmo / Apple Cash / Zelle** settlement rails — all still local-first with zero accounts.

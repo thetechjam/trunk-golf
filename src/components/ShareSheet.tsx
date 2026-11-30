@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Round } from '../types';
 import { Sheet } from './Sheet';
 import { ShareQr } from './ShareQr';
-import { useShareLink, sendLink } from '../shareTarget';
+import { useShareLink, sendLink, SHARE_LINE } from '../shareTarget';
 import { ShareIcon } from '../icons';
 import { renderShareCard } from '../shareCard';
 import { renderScorecardCard } from '../scorecardCard';
@@ -168,9 +168,12 @@ export function ShareSheet({ round, summary, onClose }: Props) {
     const file = new File([blob], activeMeta.filename, { type: 'image/png' });
     try {
       if (navigator.canShare?.({ files: [file] })) {
-        // Send only the image file — passing `title` causes iOS to paste it as
-        // an extra text message next to the picture.
-        await navigator.share({ files: [file] });
+        // No `title`: iOS pastes it as an extra message beside the picture.
+        // `text` is sent on purpose where the target takes it. The picture's
+        // own "TRUNK.GOLF" line cannot be tapped, and the group chat is where
+        // the other three find out what kept the score.
+        const withLink = { files: [file], text: SHARE_LINE };
+        await navigator.share(navigator.canShare(withLink) ? withLink : { files: [file] });
       } else {
         const a = document.createElement('a');
         a.href = blobUrl;

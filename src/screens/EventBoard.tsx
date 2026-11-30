@@ -1,0 +1,350 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { Round } from '../types';
+import { fetchEvent, eventShareUrl } from '../eventSync';
+import { computeEventBoard, eventSummary, groupProgress, type EventInfo } from '../event';
+import { formatMoney, formatSignedMoney } from '../games/settlement';
+import { formatToPar } from '../stats';
+import { count } from '../plural';
+import { encodeQR, qrPath } from '../qr';
+import { shareBase } from '../oldHost';
+import { sendLink } from '../shareTarget';
+import { ShareQr } from '../components/ShareQr';
+import { StartOwnCard } from '../components/StartOwnCard';
+import { ShareIcon } from '../icons';
+
+interface Props {
+  code: string;
+  onExit: () => void;
+  /** This phone's own round in the event, if it is scoring one. */
+  mine?: Round | null;
+  /** Back to this phone's card. */
+  onOpenMine?: () => void;
+  /** Opens New Round on the event's course, to score a group in it. */
+  onJoin: (event: EventInfo) => void;
+  /** Opens an ordinary New Round — for somebody only watching. */
+  onStartOwn?: () => void;
+  /** Tries again to put this phone's round on the board. */
+  onLinkMine?: () => void;
+}
+
+/** Slower than a single live round: one read here fetches every group's room. */
+const POLL_MS = 8000;
+
+/**
+ * An event's board, opened from `#event=CODE` or from a round that is in one.
+ *
+ * One screen for three people: the organizer, who wants the invite link and
+ * the payouts; a group about to tee off, who wants "Score my group"; and
+ * somebody at home, who wants the leaderboard. So the board leads, and what
+ * each of them might press sits under it.
+ */
+export function EventBoard({
+  code,
+  onExit,
+  mine,
+  onOpenMine,
+  onJoin,
+  onStartOwn,
+  onLinkMine,
+}: Props) {
+  const [event, setEvent] = useState<EventInfo | null>(null);
+  const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired'>('loading');
+  const [showQr, setShowQr] = useState(false);
+  const [copied, setCopied] = useState<'link' | 'text' | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const res = await fetchEvent(code);
+      if (!alive) return;
+      if (res.status === 'ok') {
+        setEvent(res.event);
+        setState('live');
+      } else {
+        setState(res.status);
+      }
+    };
+    void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, POLL_MS);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [code]);
+
+  const board = useMemo(() => (event ? computeEventBoard(event) : null), [event]);
+  const url = eventShareUrl(shareBase(window.location.href), code);
+  const qr = useMemo(() => {
+    if (!showQr) return null;
+    const m = encodeQR(url);
+    return m ? qrPath(m) : null;
+  }, [showQr, url]);
+
+  const flash = (what: 'link' | 'text') => {
+    setCopied(what);
+    setTimeout(() => setCopied(null), 2000);
+  };
+
+  const bar = (title: string) => (
+    <header className="bar">
+      <button className="btn-ghost icon back" onClick={onExit} aria-label="Back to Home">
+        ‹
+      </button>
+      <h1 tabIndex={-1}>{title}</h1>
+      <span className="bar-spacer" aria-hidden="true" />
+    </header>
+  );
+
+  if (!event || !board) {
+    return (
+      <div className="screen event-board">
+        {bar('Event')}
+        {state === 'loading' ? (
+          <p className="history-empty">Opening event {code}…</p>
+        ) : (
+          <div className="card live-ended-card">
+            <h2>{state === 'expired' ? 'Event ended' : 'Can’t reach the event'}</h2>
+            <p className="hint">
+              {state === 'expired'
+                ? `Event ${code} has ended. Event boards last 24 hours after the last group joins.`
+                : 'Check your connection. Trunk keeps trying while this screen is open.'}
+            </p>
+            {mine && onOpenMine && (
+              <button type="button" className="btn-primary" onClick={onOpenMine}>
+                Back to my card
+              </button>
+            )}
+            <button type="button" className="btn-secondary" onClick={onExit}>
+              Back to Trunk
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // This phone is scoring a group the board does not list: the join was cut
+  // off (no signal on the first tee), or its live link was ended.
+  const mineMissing = !!mine && !event.groups.some((g) => g.room === mine.live?.code);
+  const ranked = board.rows.filter((r) => r.thru > 0);
+  const waiting = board.rows.filter((r) => r.thru === 0);
+  const skinWinners = board.rows.filter((r) => r.skins > 0).sort((a, b) => b.skins - a.skins);
+  const money = board.lowPot > 0 || board.skinsPot > 0;
+  const projected = board.final ? '' : ' if it ended now';
+
+  return (
+    <div className="screen event-board">
+      {bar(event.name)}
+
+      <div className="live-viewer-banner" role="status">
+        <span className={`live-badge ${state === 'offline' ? 'offline' : 'synced'}`}>
+          <span className="live-dot" aria-hidden="true" />
+          {board.final ? 'Final' : state === 'offline' ? 'Reconnecting…' : 'Live'}
+        </span>
+        <span className="live-viewer-meta">
+          {[event.course, count(board.players, 'player'), count(event.groups.length, 'group')]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+      </div>
+
+      {mine && onOpenMine ? (
+        <button type="button" className="btn-primary big" onClick={onOpenMine}>
+          Back to my card
+        </button>
+      ) : (
+        <button type="button" className="btn-primary big" onClick={() => onJoin(event)}>
+          Score my group
+        </button>
+      )}
+
+      {mineMissing && onLinkMine && (
+        <div className="unkept" role="status">
+          <div className="unkept-text">
+            <strong>Your group isn’t on the board yet</strong>
+            <span>It needs signal once to join.</span>
+          </div>
+          <button type="button" className="btn-secondary" onClick={onLinkMine}>
+            Add my group
+          </button>
+        </div>
+      )}
+
+      <section className="board event-leaders" aria-labelledby="event-leaders-h">
+        <div className="board-head">
+          <h2 className="board-title" id="event-leaders-h">
+            Leaderboard{board.net ? ' · net' : ''}
+          </h2>
+          {board.lowPot > 0 && <span className="event-pot">{formatMoney(board.lowPot)} pot</span>}
+        </div>
+        {ranked.length === 0 ? (
+          <p className="hint">
+            {board.players === 0
+              ? 'No groups yet. Share the link below and each group adds itself.'
+              : 'Nobody has scored a hole yet.'}
+          </p>
+        ) : (
+          <ol className="event-rows">
+            {ranked.map((r) => (
+              <li key={r.id} className="event-row">
+                <span className="event-pos">{r.pos}</span>
+                <span className="event-who">
+                  <span className="event-name">{r.name}</span>
+                  <span className="event-group">{r.group}</span>
+                </span>
+                <span className="event-thru">
+                  {r.thru === board.holes ? r.gross : `thru ${r.thru}`}
+                </span>
+                <span className="event-score">{formatToPar(r.toPar)}</span>
+                {board.lowPot > 0 && (
+                  <span className="event-pay">{r.lowPay > 0 ? formatMoney(r.lowPay) : ''}</span>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+        {waiting.length > 0 && ranked.length > 0 && (
+          <p className="hint">Yet to start: {waiting.map((r) => r.name).join(', ')}.</p>
+        )}
+        {board.lowPot > 0 && ranked.length > 0 && (
+          <p className="hint">
+            Pays {board.places.map((p) => `${p}%`).join(' / ')}
+            {projected}. Ties split.
+          </p>
+        )}
+      </section>
+
+      <section className="board event-skins" aria-labelledby="event-skins-h">
+        <div className="board-head">
+          <h2 className="board-title" id="event-skins-h">
+            Skins{board.net ? ' · net' : ''}
+          </h2>
+          {board.skinsPot > 0 && <span className="event-pot">{formatMoney(board.skinsPot)} pot</span>}
+        </div>
+        {skinWinners.length === 0 ? (
+          <p className="hint">
+            No skins yet. A hole pays once every group has played it and one player has it alone.
+          </p>
+        ) : (
+          <>
+            <ol className="event-rows">
+              {skinWinners.map((r) => (
+                <li key={r.id} className="event-row">
+                  <span className="event-who">
+                    <span className="event-name">{r.name}</span>
+                    <span className="event-group">{r.group}</span>
+                  </span>
+                  <span className="event-thru">{count(r.skins, 'skin')}</span>
+                  {board.skinsPot > 0 && <span className="event-pay">{formatMoney(r.skinsPay)}</span>}
+                </li>
+              ))}
+            </ol>
+            <p className="hint">
+              {board.skinsStatus}. A hole counts once every group has played it.
+            </p>
+          </>
+        )}
+      </section>
+
+      {money && ranked.length > 0 && (
+        <section className="board event-net" aria-labelledby="event-net-h">
+          <div className="board-head">
+            <h2 className="board-title" id="event-net-h">
+              After buy-ins
+            </h2>
+          </div>
+          <ol className="event-rows">
+            {[...board.rows]
+              .sort((a, b) => b.net - a.net)
+              .map((r) => (
+                <li key={r.id} className="event-row">
+                  <span className="event-who">
+                    <span className="event-name">{r.name}</span>
+                  </span>
+                  <span className={`net-amount${r.net > 0 ? ' up' : r.net < 0 ? ' down' : ''}`}>
+                    {r.net === 0 ? 'Even' : formatSignedMoney(r.net)}
+                  </span>
+                </li>
+              ))}
+          </ol>
+          <p className="hint">
+            {board.final ? 'Final.' : 'As it stands.'} Each group’s own games are settled on its own
+            card and are not in these figures.
+          </p>
+        </section>
+      )}
+
+      <section className="card event-groups" aria-labelledby="event-groups-h">
+        <h2 id="event-groups-h">Groups</h2>
+        {event.groups.length === 0 ? (
+          <p className="hint">None yet.</p>
+        ) : (
+          <ul className="event-group-list">
+            {event.groups.map((g) => (
+              <li key={g.room}>
+                <span className="event-name">{g.label}</span>
+                <span className="event-group">
+                  {g.round ? g.round.players.map((p) => p.name).join(', ') : ''}
+                </span>
+                <span className="event-thru">{groupProgress(g.round, event.holes)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <h3>Invite a group</h3>
+        <p className="hint">
+          Send this link to one person in each group. They tap “Score my group” and their card
+          joins this board. Anyone else with it can watch. Code {code}.
+        </p>
+        <div className="live-actions">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() =>
+              void sendLink(url).then((c) => c && flash('link'))
+            }
+          >
+            <ShareIcon size={16} /> {copied === 'link' ? 'Copied!' : 'Share link'}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-expanded={showQr}
+            onClick={() => setShowQr((v) => !v)}
+          >
+            {showQr ? 'Hide QR' : 'Show QR'}
+          </button>
+        </div>
+        {qr && <ShareQr path={qr.path} side={qr.side} />}
+
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() =>
+            void navigator.clipboard
+              ?.writeText(eventSummary(event, board))
+              .then(() => flash('text'))
+              .catch(() => {})
+          }
+        >
+          {copied === 'text' ? 'Copied results' : 'Copy results as text'}
+        </button>
+      </section>
+
+      {!mine && onStartOwn && (
+        <StartOwnCard
+          onStart={onStartOwn}
+          text="Trunk keeps score and settles the money for one group or a whole field. Free, with no account and nothing to install."
+        />
+      )}
+    </div>
+  );
+}

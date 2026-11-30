@@ -308,6 +308,34 @@ export interface RoundLiveRoom {
   scoreTs?: Record<number, Record<string, number>>;
 }
 
+/**
+ * What an event plays for across the whole field. Each figure is a buy-in per
+ * player in dollars; absent or 0 means that pot is not being played.
+ */
+export interface EventPots {
+  /** Skins across the field: the pot is split by skins won. */
+  skins?: number;
+  /** Low score across the field: the pot pays the top places. */
+  low?: number;
+  /** Whether both pots are scored net of handicap. Absent = gross. */
+  net?: boolean;
+}
+
+/**
+ * The event a round is one group of: a big game over several foursomes, each
+ * scoring its own card on its own phone, with one board for the field.
+ *
+ * Carried on the round, like a trip, so nothing new is stored. `code` is the
+ * event's live room; it is absent until the room has been made, which needs
+ * signal, and a round without it is an ordinary round that knows it is waiting
+ * to be linked.
+ */
+export interface RoundEvent {
+  code?: string;
+  name: string;
+  pots: EventPots;
+}
+
 export interface RoundTrip {
   id: string;
   name: string;
@@ -377,6 +405,14 @@ export interface Round {
   live?: RoundLiveRoom;
   /** Settled transfer keys (`paymentKey`) on this round's settlement. */
   paid?: string[];
+  /** Present when this round is one group in an event. */
+  event?: RoundEvent;
+  /**
+   * The sample round offered to somebody who has never used Trunk. Never
+   * written to storage: it is not a round anyone played, so it must not reach
+   * the history, the stats or a backup.
+   */
+  sample?: boolean;
   status: 'in_progress' | 'finished';
 }
 
