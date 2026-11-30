@@ -542,8 +542,14 @@
 :root.dark .pay-check.checked .pay-check-box {
   color: var(--bg);
 }
-.payment-info {
+.payment-main {
   flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.payment-info {
   min-width: 0;
   display: flex;
   flex-wrap: nowrap;
@@ -551,6 +557,14 @@
   justify-content: space-between;
   gap: 8px;
   font-size: var(--fs-md);
+}
+.payment-handle-sub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .payment-who {
   min-width: 0;

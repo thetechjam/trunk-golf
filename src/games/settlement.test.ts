@@ -951,8 +951,11 @@ describe('payment tracking, Venmo links, and copy text', () => {
     expect(togglePaid(backToOne, txCents)).toBeUndefined();
   });
 
-  it('builds pre-filled Venmo universal links and copy text', () => {
-    const url = new URL(venmoUrl(tx, 'Pebble Beach'));
+  it('builds pre-filled Venmo universal links with %20 spaces (no literal +) and copy text', () => {
+    const raw = venmoUrl(tx, 'Pebble Beach');
+    expect(raw).not.toContain('+');
+    expect(raw).toContain('note=Trunk%20%C2%B7%20Pebble%20Beach');
+    const url = new URL(raw);
     expect(url.origin).toBe('https://venmo.com');
     expect(url.searchParams.get('txn')).toBe('pay');
     expect(url.searchParams.get('amount')).toBe('25');

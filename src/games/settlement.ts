@@ -391,13 +391,16 @@ export function paymentNote(label?: string): string {
 export function venmoUrl(tx: Transaction, label?: string, recipientHandle?: string): string {
   const amount = Number.isInteger(tx.amount) ? String(tx.amount) : tx.amount.toFixed(2);
   const handle = recipientHandle?.trim().replace(/^@+/, '').replace(/\s+/g, '');
-  const params = new URLSearchParams({
-    txn: 'pay',
-    ...(handle ? { recipients: handle } : {}),
-    amount,
-    note: paymentNote(label),
-  });
-  return `https://venmo.com/?${params.toString()}`;
+  // Encode with encodeURIComponent (%20 for spaces) rather than URLSearchParams
+  // (+ for spaces): Venmo's native app deep-link parser leaves literal '+' signs
+  // in the note field instead of converting them to spaces.
+  const pairs: [string, string][] = [
+    ['txn', 'pay'],
+    ...(handle ? ([['recipients', handle]] as [string, string][]) : []),
+    ['amount', amount],
+    ['note', paymentNote(label)],
+  ];
+  return `https://venmo.com/?${pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
 
 /**

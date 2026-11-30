@@ -42,7 +42,8 @@ describe('Settlement payment actions', () => {
     const venmoLinks = screen.getAllByRole('link', { name: /Open Venmo/i });
     expect(venmoLinks).toHaveLength(2);
     expect(venmoLinks[0].getAttribute('href')).toContain('https://venmo.com/?txn=pay&amount=10');
-    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk+%C2%B7+Torrey+Pines');
+    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk%20%C2%B7%20Torrey%20Pines');
+    expect(venmoLinks[0].getAttribute('href')).not.toContain('+');
     expect(screen.queryByText('All settled')).toBeNull();
 
     // Mark first payment paid.
@@ -133,10 +134,11 @@ describe('TripScreen payment actions', () => {
 
     const links = screen.getAllByRole('link', { name: /Open Venmo/i });
     expect(links).toHaveLength(2);
-    expect(links[0].textContent).toBe('@al-golf ›');
+    expect(links[0].textContent).toBe('Venmo ›');
     expect(links[0].getAttribute('href')).toContain('recipients=al-golf');
+    expect(screen.getAllByText('@al-golf')).toHaveLength(2);
 
-    // Switch to Cash App rail: shows Cash App handles and pre-fills cash.app/$tag/amount.
+    // Switch to Cash App rail: shows Cash App handles as a clean subtitle and pre-fills cash.app/$tag/amount.
     await user.click(screen.getByRole('radio', { name: 'Cash App' }));
     await user.click(screen.getByRole('button', { name: /Cash App \$cashtags/i }));
     const cashInput = screen.getByLabelText('Cash App tag for Al');
@@ -145,8 +147,9 @@ describe('TripScreen payment actions', () => {
 
     const cashLinks = screen.getAllByRole('link', { name: /Open Cash App/i });
     expect(cashLinks).toHaveLength(2);
-    expect(cashLinks[0].textContent).toBe('$algolf ›');
+    expect(cashLinks[0].textContent).toBe('Cash App ›');
     expect(cashLinks[0].getAttribute('href')).toBe('https://cash.app/$algolf/10');
+    expect(screen.getAllByText('$algolf')).toHaveLength(2);
   });
 
   it('splits a Bar Tab using round winnings and shows free-tab coverage', async () => {

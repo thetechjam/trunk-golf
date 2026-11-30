@@ -266,6 +266,15 @@ export function PaymentList({
               const handle = handles[k];
               const cashTag = cashTags[k];
 
+              const activeHandle =
+                isCash && !settled
+                  ? rail === 'venmo' && handle
+                    ? `@${handle}`
+                    : rail === 'cashapp' && cashTag
+                      ? `$${cashTag}`
+                      : null
+                  : null;
+
               return (
                 <div key={key} className={`payment-row${settled ? ' paid' : ''}`}>
                   {onTogglePaid && (
@@ -286,11 +295,14 @@ export function PaymentList({
                     </button>
                   )}
 
-                  <div className="payment payment-info">
-                    <span className="payment-who">
-                      <strong>{t.from}</strong> {verb} <strong>{t.to}</strong>
-                    </span>
-                    <span className="pay-amount">{amount}</span>
+                  <div className="payment-main">
+                    <div className="payment payment-info">
+                      <span className="payment-who">
+                        <strong>{t.from}</strong> {verb} <strong>{t.to}</strong>
+                      </span>
+                      <span className="pay-amount">{amount}</span>
+                    </div>
+                    {activeHandle && <span className="payment-handle-sub">{activeHandle}</span>}
                   </div>
 
                   <div className="payment-cta-wrap">
@@ -317,7 +329,7 @@ export function PaymentList({
                             : `Open Venmo for ${t.from} pays ${t.to} ${amount}`
                         }
                       >
-                        {handle ? `@${handle} ›` : 'Venmo ›'}
+                        Venmo ›
                       </a>
                     ) : rail === 'cashapp' ? (
                       <a
@@ -331,7 +343,7 @@ export function PaymentList({
                             : `Open Cash App for ${t.from} pays ${t.to} ${amount}`
                         }
                       >
-                        {cashTag ? `$${cashTag} ›` : 'Cash App ›'}
+                        Cash App ›
                       </a>
                     ) : rail === 'apple' ? (
                       <a
