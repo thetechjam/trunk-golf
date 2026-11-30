@@ -1430,9 +1430,9 @@
   cursor: pointer;
 }
 .quick-setup-mic.listening {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, var(--card));
-  color: var(--danger);
+  border-color: var(--over-strong);
+  background: color-mix(in srgb, var(--over-strong) 12%, var(--card));
+  color: var(--over-strong);
 }
 .quick-setup-preview {
   display: flex;
@@ -1481,7 +1481,7 @@
   margin: 0;
   font-size: var(--fs-xs);
   font-weight: 700;
-  color: var(--danger);
+  color: var(--over-strong);
 }
 
 /* ---------- GPS Nearby Course Auto-Detect ---------- */
