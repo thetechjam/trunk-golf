@@ -7,10 +7,11 @@ import { RoundCard } from '../components/RoundCard';
 import { ResumeCard } from '../components/ResumeCard';
 import { TripCard } from '../components/TripCard';
 import { PlayAgainCard } from '../components/PlayAgainCard';
+import { SeasonPulse } from '../components/SeasonPulse';
 import { playAgainRound } from '../playAgain';
 import { activeTrip } from '../trips';
 import { liveRound } from '../roundSummary';
-import { FlagIcon, TrunkMark, TrophyIcon, GearIcon, ChartIcon, ScrambleIcon, TripIcon } from '../icons';
+import { EmptyFlagArt, TrunkMark, ModeLeagueArt, GearIcon, ChartIcon, ModeScrambleArt, ModeTripArt } from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { Walkthrough } from '../components/Walkthrough';
 import { KeepRoundsPrompt, keepRoundsPromptDue } from '../components/KeepRoundsPrompt';
@@ -128,6 +129,8 @@ export function Home({
       {/* Only on the old pressgolf.netlify.app address; nothing anywhere else. */}
       <MovedNotice />
 
+      {!live && <SeasonPulse rounds={rounds} onOpenStats={onStats} />}
+
       {live && <ResumeCard round={live} onResume={() => onResume(live)} />}
 
       {trip && onTrip && <TripCard trip={trip} onOpen={() => onTrip(trip.id)} />}
@@ -158,7 +161,7 @@ export function Home({
       {rounds.length === 0 && (
         <div className="empty-state">
           <div className="empty-icon">
-            <FlagIcon size={40} />
+            <EmptyFlagArt size={76} className="art-lift" />
           </div>
           <p className="empty-title">No rounds yet</p>
           <p className="empty-sub">Start your first round and Trunk keeps score for you.</p>
@@ -286,7 +289,7 @@ function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague }: Mor
             <MoreRow
               id="home-trip-sub"
               label="Trip"
-              icon={<TripIcon size={20} />}
+              icon={<ModeTripArt size={36} className="art-lift" />}
               name="Trip"
               sub="Several rounds this weekend. Keep score each day, settle the money once at the end."
               onClick={onNewTrip}
@@ -296,7 +299,7 @@ function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague }: Mor
             <MoreRow
               id="home-scramble-sub"
               label="Scramble"
-              icon={<ScrambleIcon size={20} />}
+              icon={<ModeScrambleArt size={36} className="art-lift" />}
               name="Scramble"
               sub="Everyone hits, best shot"
               onClick={onNewScramble}
@@ -305,7 +308,7 @@ function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague }: Mor
           <MoreRow
             id="home-golf-league-sub"
             label="Golf League"
-            icon={<TrophyIcon size={20} />}
+            icon={<ModeLeagueArt size={36} className="art-lift" />}
             name="League"
             sub={
               <>

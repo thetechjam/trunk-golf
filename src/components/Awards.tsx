@@ -1,11 +1,20 @@
 import type { Round } from '../types';
 import { computeAwards } from '../games/awards';
 import { colorMap } from '../player';
-import { StarIcon } from '../icons';
+import { AwardMoneyArt, AwardShotArt, AwardTroubleArt, StarIcon } from '../icons';
 import { PlayerAvatar } from './PlayerAvatar';
 
 interface Props {
   round: Round;
+}
+
+const SHOT_AWARDS = new Set(['shot-of-the-day', 'bounce-back', 'five-spot']);
+const MONEY_AWARDS = new Set(['atm', 'highway-robbery', 'skin-thief', 'press-king', 'magpie']);
+
+function AwardEmblem({ id }: { id: string }) {
+  if (SHOT_AWARDS.has(id)) return <AwardShotArt size={36} className="award-art" />;
+  if (MONEY_AWARDS.has(id)) return <AwardMoneyArt size={36} className="award-art" />;
+  return <AwardTroubleArt size={36} className="award-art" />;
 }
 
 /** The round's superlatives. Renders nothing when the round earned none. */
@@ -39,6 +48,7 @@ export function Awards({ round }: Props) {
               </span>
               <span className="award-line">{a.line}</span>
             </span>
+            <AwardEmblem id={a.id} />
           </li>
         ))}
       </ul>

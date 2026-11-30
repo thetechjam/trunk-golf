@@ -100,7 +100,7 @@ export function computeWolf(round: Round): GameResult {
   const standings: GameStanding[] = round.players.map((p) => ({
     playerId: p.id,
     label: p.name,
-    detail: `${points[p.id]} pts`,
+    detail: `${points[p.id]} ${Math.abs(points[p.id]) === 1 ? 'pt' : 'pts'}`,
     value: points[p.id],
     rank: 0,
     isLeader: false,

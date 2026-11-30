@@ -1,7 +1,7 @@
 import type { Round } from './types';
 import { activeResults } from './games';
 import { computeLeague } from './games/league';
-import { computeSettlement, formatMoney } from './games/settlement';
+import { computeSettlement, formatMoney, formatSignedMoney } from './games/settlement';
 import { formatRoundDateAbsolute } from './roundDate';
 import { count } from './plural';
 import { computeAwards } from './games/awards';
@@ -24,7 +24,291 @@ const MAXW = W - PAD * 2;
 
 const fmtPts = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(1));
 
-export async function renderShareCard(round: Round): Promise<Blob> {
+export type ShareCardStyle = 'scoreboard' | 'receipt';
+
+const RECEIPT_BG = '#faf8f2';
+const RECEIPT_INK = '#13201a';
+const RECEIPT_MUTED = '#52635a';
+const RECEIPT_PINE = '#0f5c43';
+const RECEIPT_RED = '#bd392c';
+const RECEIPT_RULE = 'rgba(19, 32, 26, 0.24)';
+
+function receiptRule(ctx: CanvasRenderingContext2D, y: number, x0: number, x1: number) {
+  ctx.save();
+  ctx.strokeStyle = RECEIPT_RULE;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 8]);
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x1, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function finishReceiptCard(work: HTMLCanvasElement, width: number, height: number): Promise<Blob> {
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const octx = out.getContext('2d')!;
+  octx.drawImage(work, 0, 0);
+
+  // Subtle thermal-paper serrated edge marks top and bottom.
+  octx.fillStyle = 'rgba(19, 32, 26, 0.08)';
+  const tooth = 24;
+  for (let x = 0; x < width; x += tooth) {
+    octx.beginPath();
+    octx.moveTo(x, 0);
+    octx.lineTo(x + tooth / 2, 10);
+    octx.lineTo(x + tooth, 0);
+    octx.closePath();
+    octx.fill();
+
+    octx.beginPath();
+    octx.moveTo(x, height);
+    octx.lineTo(x + tooth / 2, height - 10);
+    octx.lineTo(x + tooth, height);
+    octx.closePath();
+    octx.fill();
+  }
+
+  return new Promise<Blob>((resolve, reject) => {
+    out.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('canvas toBlob failed'))),
+      'image/png'
+    );
+  });
+}
+
+async function renderReceiptCard(round: Round): Promise<Blob> {
+  await loadDisplayFonts();
+
+  const work = document.createElement('canvas');
+  work.width = W;
+  work.height = 3600;
+  const ctx = work.getContext('2d')!;
+  ctx.fillStyle = RECEIPT_BG;
+  ctx.fillRect(0, 0, work.width, work.height);
+  ctx.textBaseline = 'alphabetic';
+
+  let y = PAD + 36;
+
+  // Header
+  ctx.fillStyle = RECEIPT_PINE;
+  ctx.font = disp(600, 42);
+  setLS(ctx, 10);
+  ctx.textAlign = 'center';
+  ctx.fillText('TRUNK', W / 2, y);
+  setLS(ctx, 0);
+  y += 44;
+
+  ctx.fillStyle = RECEIPT_MUTED;
+  ctx.font = mono(24);
+  ctx.fillText('CLUBHOUSE RECEIPT', W / 2, y);
+  y += 52;
+
+  const courseTitle = up(round.course || 'Golf round');
+  let titleSize = 54;
+  ctx.font = disp(600, titleSize);
+  setLS(ctx, 2);
+  while (titleSize > 34 && ctx.measureText(courseTitle).width > MAXW) {
+    titleSize -= 4;
+    ctx.font = disp(600, titleSize);
+  }
+  ctx.fillStyle = RECEIPT_INK;
+  ctx.fillText(courseTitle, W / 2, y);
+  setLS(ctx, 0);
+  y += 42;
+
+  ctx.fillStyle = RECEIPT_MUTED;
+  ctx.font = mono(26);
+  const meta = up(
+    `${formatRoundDateAbsolute(round.date)} · ${count(round.players.length, entrantWord(round))} · ${count(round.holes.length, 'hole')}`
+  );
+  ctx.fillText(fit(ctx, meta, MAXW), W / 2, y);
+  ctx.textAlign = 'left';
+  y += 40;
+
+  receiptRule(ctx, y, PAD, W - PAD);
+  y += 46;
+
+  if (round.options.league) {
+    const league = computeLeague(round);
+    for (const t of league.teams) {
+      ctx.font = mono(34);
+      ctx.fillStyle = RECEIPT_INK;
+      ctx.textAlign = 'right';
+      const pts = `${fmtPts(t.points)} PTS`;
+      const ptsW = ctx.measureText(pts).width;
+      ctx.fillText(pts, W - PAD, y);
+      ctx.textAlign = 'left';
+      ctx.font = disp(600, 42);
+      ctx.fillText(fit(ctx, up(t.name), MAXW - ptsW - 36), PAD, y);
+      y += 58;
+    }
+    y += 10;
+    receiptRule(ctx, y, PAD, W - PAD);
+    y += 42;
+    for (const m of league.matches) {
+      ctx.font = mono(28);
+      ctx.fillStyle = RECEIPT_INK;
+      ctx.fillText(fit(ctx, `${up(m.label)} · ${up(m.matchup)}`, MAXW), PAD, y);
+      y += 38;
+      ctx.fillStyle = RECEIPT_PINE;
+      ctx.fillText(fit(ctx, up(m.status), MAXW), PAD, y);
+      y += 52;
+    }
+  } else {
+    const hero = winnerHero(round);
+    if (hero) {
+      ctx.fillStyle = 'rgba(15, 92, 67, 0.08)';
+      ctx.beginPath();
+      ctx.roundRect(PAD - 16, y - 42, MAXW + 32, 86, 12);
+      ctx.fill();
+
+      ctx.font = disp(600, 46);
+      ctx.fillStyle = RECEIPT_PINE;
+      setLS(ctx, 2);
+      ctx.textAlign = 'center';
+      ctx.fillText(fit(ctx, up(hero.line), MAXW), W / 2, y + 14);
+      setLS(ctx, 0);
+      ctx.textAlign = 'left';
+      y += 76;
+    }
+
+    const settlement = computeSettlement(round);
+    if (settlement.active) {
+      ctx.font = mono(26);
+      ctx.fillStyle = RECEIPT_MUTED;
+      ctx.fillText('LEDGER', PAD, y);
+      y += 44;
+
+      const sortedPlayers = [...round.players].sort(
+        (a, b) => (settlement.totals[b.id] ?? 0) - (settlement.totals[a.id] ?? 0)
+      );
+      for (const p of sortedPlayers) {
+        const net = settlement.totals[p.id] ?? 0;
+        const amtText = net === 0 ? '$0' : formatSignedMoney(net);
+        ctx.font = mono(34);
+        ctx.textAlign = 'right';
+        const amtW = ctx.measureText(amtText).width;
+        ctx.fillStyle = net > 0 ? RECEIPT_PINE : net < 0 ? RECEIPT_RED : RECEIPT_MUTED;
+        ctx.fillText(amtText, W - PAD, y);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = RECEIPT_INK;
+        ctx.fillText(fit(ctx, up(p.name), MAXW - amtW - 32), PAD, y);
+        y += 52;
+      }
+
+      y += 12;
+      receiptRule(ctx, y, PAD, W - PAD);
+      y += 44;
+
+      ctx.font = mono(26);
+      ctx.fillStyle = RECEIPT_MUTED;
+      ctx.fillText('SETTLEMENT', PAD, y);
+      y += 46;
+
+      if (settlement.transactions.length === 0) {
+        ctx.font = mono(32);
+        ctx.fillStyle = RECEIPT_PINE;
+        ctx.textAlign = 'center';
+        ctx.fillText('ALL SQUARE — EVERYONE EVEN', W / 2, y);
+        ctx.textAlign = 'left';
+        y += 54;
+      } else {
+        for (const t of settlement.transactions) {
+          const amtText = formatMoney(t.amount);
+          ctx.font = mono(36);
+          ctx.textAlign = 'right';
+          const amtW = ctx.measureText(amtText).width;
+          ctx.fillStyle = RECEIPT_INK;
+          ctx.fillText(amtText, W - PAD, y);
+          ctx.textAlign = 'left';
+          ctx.fillText(fit(ctx, up(`${t.from} pays ${t.to}`), MAXW - amtW - 32), PAD, y);
+          y += 56;
+        }
+      }
+      y += 8;
+    }
+
+    const results = activeResults(round);
+    if (results.length) {
+      receiptRule(ctx, y, PAD, W - PAD);
+      y += 42;
+      for (const r of results) {
+        ctx.font = disp(600, 34);
+        ctx.fillStyle = RECEIPT_PINE;
+        setLS(ctx, 2);
+        ctx.fillText(up(r.title), PAD, y);
+        setLS(ctx, 0);
+        ctx.font = mono(24);
+        ctx.fillStyle = RECEIPT_MUTED;
+        ctx.textAlign = 'right';
+        ctx.fillText(fit(ctx, up(r.status), MAXW * 0.52), W - PAD, y);
+        ctx.textAlign = 'left';
+        y += 44;
+
+        for (const s of r.standings) {
+          ctx.font = mono(28);
+          ctx.textAlign = 'right';
+          const detW = ctx.measureText(s.detail).width;
+          ctx.fillStyle = s.isLeader ? RECEIPT_PINE : RECEIPT_INK;
+          ctx.fillText(s.detail, W - PAD, y);
+          ctx.textAlign = 'left';
+          ctx.fillStyle = RECEIPT_INK;
+          const prefix = s.playerId ? `${s.rank}. ` : '· ';
+          ctx.fillText(fit(ctx, `${prefix}${up(s.label)}`, MAXW - detW - 36), PAD, y);
+          y += 44;
+        }
+        y += 22;
+      }
+    }
+  }
+
+  const awards = computeAwards(round);
+  if (awards.length) {
+    receiptRule(ctx, y, PAD, W - PAD);
+    y += 44;
+    ctx.font = mono(26);
+    ctx.fillStyle = RECEIPT_MUTED;
+    ctx.fillText('AWARDS', PAD, y);
+    y += 44;
+    for (const a of awards) {
+      ctx.font = disp(600, 30);
+      ctx.fillStyle = RECEIPT_PINE;
+      ctx.fillText(up(a.title), PAD, y);
+      ctx.font = mono(24);
+      ctx.fillStyle = RECEIPT_MUTED;
+      ctx.textAlign = 'right';
+      ctx.fillText(fit(ctx, a.detail, MAXW * 0.48), W - PAD, y);
+      ctx.textAlign = 'left';
+      y += 38;
+      ctx.font = mono(28);
+      ctx.fillStyle = RECEIPT_INK;
+      ctx.fillText(fit(ctx, a.line, MAXW), PAD, y);
+      y += 50;
+    }
+  }
+
+  y += 14;
+  receiptRule(ctx, y, PAD, W - PAD);
+  y += 52;
+  ctx.font = disp(600, 26);
+  ctx.fillStyle = RECEIPT_PINE;
+  setLS(ctx, 6);
+  ctx.textAlign = 'center';
+  ctx.fillText('SCORED WITH TRUNK · TRUNK.GOLF', W / 2, y);
+  setLS(ctx, 0);
+  y += PAD - 16;
+
+  return finishReceiptCard(work, W, y);
+}
+
+export async function renderShareCard(
+  round: Round,
+  style: ShareCardStyle = 'scoreboard'
+): Promise<Blob> {
+  if (style === 'receipt') return renderReceiptCard(round);
   await loadDisplayFonts();
 
   const work = document.createElement('canvas');

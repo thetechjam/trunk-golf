@@ -45,6 +45,67 @@ export function holeSwing(round: Round, holeNumber: number): Record<string, numb
 }
 
 /**
+ * Hole-by-hole cumulative money trajectory across the round, plus the biggest
+ * single-hole turning point. Computes exact settlement on holes 1..n so
+ * carried skins and presses land on the hole they actually moved money.
+ */
+export interface MoneyTrajectoryPoint {
+  hole: number;
+  totals: Record<string, number>;
+  deltas: Record<string, number>;
+}
+
+export interface MoneyTrajectory {
+  points: MoneyTrajectoryPoint[];
+  turningPoint: { hole: number; playerId: string; delta: number } | null;
+  maxAbs: number;
+}
+
+export function moneyTrajectory(round: Round): MoneyTrajectory {
+  if (round.options.league || !computeSettlement(round).active) {
+    return { points: [], turningPoint: null, maxAbs: 0 };
+  }
+
+  const last = lastCompletedHole(round);
+  if (last == null) return { points: [], turningPoint: null, maxAbs: 0 };
+
+  const points: MoneyTrajectoryPoint[] = [];
+  let prev: Record<string, number> = {};
+  let turningPoint: { hole: number; playerId: string; delta: number } | null = null;
+  let maxAbs = 0;
+
+  for (const h of round.holes) {
+    if (h.number > last) break;
+    const upTo = round.holes.filter((x) => x.number <= h.number).map((x) => x.number);
+    const onHoles = <T,>(byHole: Record<number, T> | undefined) =>
+      byHole && Object.fromEntries(Object.entries(byHole).filter(([n]) => upTo.includes(Number(n))));
+
+    const totals = computeSettlement({
+      ...round,
+      scores: onHoles(round.scores) as Round['scores'],
+      junk: onHoles(round.junk),
+      pickups: onHoles(round.pickups),
+    }).totals;
+
+    const deltas: Record<string, number> = {};
+    for (const p of round.players) {
+      const cur = Math.round((totals[p.id] ?? 0) * 100) / 100;
+      const d = Math.round((cur - (prev[p.id] ?? 0)) * 100) / 100;
+      deltas[p.id] = d;
+      if (Math.abs(cur) > maxAbs) maxAbs = Math.abs(cur);
+      if (d > 0 && (!turningPoint || d > turningPoint.delta)) {
+        turningPoint = { hole: h.number, playerId: p.id, delta: d };
+      }
+    }
+
+    points.push({ hole: h.number, totals, deltas });
+    prev = totals;
+  }
+
+  return { points, turningPoint, maxAbs };
+}
+
+/**
  * The swing to show in the Hole tab's ticker slot for `hole`, or null when it
  * shouldn't be shown there and the running-total ticker should render instead.
  *

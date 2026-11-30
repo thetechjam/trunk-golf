@@ -598,6 +598,10 @@ export function Setup({
           <GamesSection
             games={games}
             onToggleGame={toggleGame}
+            onApplyPack={(packGames, packStakes) => {
+              setGames(packGames);
+              setOptions((o) => ({ ...o, stakes: packStakes }));
+            }}
             namedPlayers={namedPlayers}
             canTeams={canTeams}
             showScoring={showScoring}

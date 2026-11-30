@@ -14,6 +14,7 @@ import { strokeIndexesUsable } from '../games/strokeIndex';
 import { dotHandicapFor } from '../games/strokeDisplay';
 import { LEAGUE_MAX_SCORE, awaitingHandicap, leagueStrokesOnHole, pickedUp } from '../games/league';
 import { skinsOnHole } from '../games/skins';
+import { formatMoney } from '../games/settlement';
 import { playerColor } from '../player';
 import { useEdgeFade } from '../useEdgeFade';
 
@@ -51,6 +52,14 @@ export function HoleView({
   // body but not this, so it is closed on every hole change below.
   const [pickingPar, setPickingPar] = useState(false);
   useEffect(() => setPickingPar(false), [hole.number]);
+  useEffect(() => {
+    if (!pickingPar) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPickingPar(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pickingPar]);
   // One ref serves both jobs: keeping the current dot centred, and measuring
   // which edge still hides holes.
   const { ref: dotsRef, edge: dotsEdge } = useEdgeFade<HTMLDivElement>();
@@ -197,7 +206,12 @@ export function HoleView({
           <div className="vegas-strip skins-strip collapsed" role="status">
             <CoinIcon size={14} />
             <span className="collapsed-text">
-              <strong>{riding} skins</strong> on the line
+              <strong>
+                {round.options.stakes?.skins
+                  ? `${formatMoney(riding * round.options.stakes.skins)} · ${riding} skins`
+                  : `${riding} skins`}
+              </strong>{' '}
+              on the line
             </span>
             <span className="collapsed-hint">{riding - 1} carried</span>
           </div>

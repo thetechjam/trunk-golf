@@ -119,6 +119,13 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
                   >
                     {handle ? `Venmo @${handle}` : 'Venmo'}
                   </a>
+                  <a
+                    className="pay-chip"
+                    href={`sms:?&body=${encodeURIComponent(paymentCopyText(t, label))}`}
+                    aria-label={`Text ${t.from} pays ${t.to} ${amount}`}
+                  >
+                    Text / Cash
+                  </a>
                   <button
                     type="button"
                     className="pay-chip"

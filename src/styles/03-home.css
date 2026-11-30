@@ -80,6 +80,7 @@
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
   margin-bottom: 10px;
   overflow: hidden;
 }
@@ -350,10 +351,13 @@
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
   padding: 28px 20px;
   margin-top: 4px;
 }
 .empty-icon {
+  display: grid;
+  place-items: center;
   line-height: 1;
   color: var(--green-ink);
 }
@@ -387,13 +391,17 @@
   align-items: center;
 }
 .walk-icon {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
+  width: 80px;
+  height: 80px;
   display: grid;
   place-items: center;
-  color: var(--green-ink);
-  background: color-mix(in srgb, var(--green-500) 10%, var(--card));
+}
+.art-lift {
+  display: block;
+  filter: drop-shadow(0 4px 10px rgba(11, 61, 46, 0.18));
+}
+:root.dark .art-lift {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
 }
 .walk-step {
   color: var(--muted);
@@ -460,6 +468,7 @@
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
   overflow: hidden;
 }
 .home-more-title {
@@ -536,11 +545,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  color: var(--green-ink);
-  background: color-mix(in srgb, var(--fairway) 10%, var(--card));
+  width: 40px;
+  height: 40px;
 }
 .home-more-text {
   display: flex;
@@ -609,7 +615,108 @@
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
   transition: transform var(--press) var(--ease-out);
+}
+.play-again-avatars {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+.play-again-avatars .avatar {
+  border: 2px solid var(--card);
+}
+.play-again-avatars .avatar + .avatar {
+  margin-left: -6px;
+}
+.play-again-extra {
+  margin-left: 6px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* ---------- Season pulse strip (Home) ---------- */
+.season-pulse {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+  transition: transform var(--press) var(--ease-out);
+}
+.season-pulse:active {
+  transform: scale(0.98);
+}
+.season-pulse-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  color: var(--green-ink);
+  background: color-mix(in srgb, var(--fairway) 12%, var(--card));
+}
+.season-pulse-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.season-pulse-eyebrow {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.season-pulse-meta {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.season-pulse-pill {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--fairway) 15%, var(--card));
+  color: var(--under-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.season-pulse-chev {
+  flex: none;
+  font-size: var(--fs-2xl);
+  line-height: 1;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .season-pulse:hover {
+    background: color-mix(in srgb, var(--fairway) 7%, var(--card));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-pulse {
+    transition: none;
+  }
+  .season-pulse:active {
+    transform: none;
+  }
 }
 .play-again:active {
   transform: scale(0.98);

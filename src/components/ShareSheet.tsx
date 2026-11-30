@@ -4,7 +4,7 @@ import { Sheet } from './Sheet';
 import { ShareQr } from './ShareQr';
 import { useShareLink, sendLink } from '../shareTarget';
 import { ShareIcon } from '../icons';
-import { renderShareCard } from '../shareCard';
+import { renderShareCard, type ShareCardStyle } from '../shareCard';
 import { renderScorecardCard } from '../scorecardCard';
 
 interface Props {
@@ -31,6 +31,7 @@ interface Props {
 export function ShareSheet({ round, summary, onClose }: Props) {
   const state = useShareLink(round);
   const [busy, setBusy] = useState<'results' | 'scorecard' | null>(null);
+  const [cardStyle, setCardStyle] = useState<ShareCardStyle>('scoreboard');
   const [copied, setCopied] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 
@@ -111,12 +112,36 @@ export function ShareSheet({ round, summary, onClose }: Props) {
 
   return (
     <Sheet title="Share" onClose={onClose}>
+      <div className="seg share-style-seg" role="group" aria-label="Results image style">
+        <button
+          type="button"
+          className={`seg-btn${cardStyle === 'scoreboard' ? ' active' : ''}`}
+          aria-pressed={cardStyle === 'scoreboard'}
+          onClick={() => setCardStyle('scoreboard')}
+        >
+          Scoreboard
+        </button>
+        <button
+          type="button"
+          className={`seg-btn${cardStyle === 'receipt' ? ' active' : ''}`}
+          aria-pressed={cardStyle === 'receipt'}
+          onClick={() => setCardStyle('receipt')}
+        >
+          Receipt
+        </button>
+      </div>
       <PictureButton
         label="Results"
-        hint="The scoreboard, as an image"
+        hint={cardStyle === 'receipt' ? 'Clubhouse receipt, as an image' : 'The scoreboard, as an image'}
         busy={busy === 'results'}
         primary
-        onShare={() => void shareImage(() => renderShareCard(round), 'trunk-results.png', 'results')}
+        onShare={() =>
+          void shareImage(
+            () => renderShareCard(round, cardStyle),
+            cardStyle === 'receipt' ? 'trunk-receipt.png' : 'trunk-results.png',
+            'results'
+          )
+        }
       />
       <PictureButton
         label="Scorecard"

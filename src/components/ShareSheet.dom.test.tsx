@@ -92,4 +92,25 @@ describe('ShareSheet navigator.share payloads', () => {
     expect(writeText).toHaveBeenCalledWith('Pebble Beach — Al won');
     expect(screen.getByRole('button', { name: 'Copied text summary' })).toBeTruthy();
   });
+
+  it('toggles between Scoreboard and Receipt image styles', async () => {
+    const user = userEvent.setup();
+    vi.mocked(renderShareCard).mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }));
+    const share = vi.fn().mockResolvedValue(undefined);
+    const canShare = vi.fn().mockReturnValue(true);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: canShare });
+
+    render(
+      <ShareSheet
+        round={{ ...makeRound(), course: 'Pebble Beach', status: 'finished' }}
+        summary="Al won"
+        onClose={() => {}}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Receipt' }));
+    await user.click(screen.getByRole('button', { name: 'Share results' }));
+    expect(renderShareCard).toHaveBeenCalledWith(expect.anything(), 'receipt');
+  });
 });

@@ -12,18 +12,19 @@
   --font-display: 'Oswald', 'Avenir Next Condensed', 'Arial Narrow', sans-serif;
   --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
   --green-900: #0b3d2e;
-  --green-700: #14694e;
-  --green-600: #1a7d5e;
-  --green-500: #21a179;
+  --green-700: #0f5c43;
+  --green-600: #157455;
+  --green-500: #1e9670;
   --fairway: #2fbf86;
-  --cream: #f4f7f2;
-  --ink: #10231b;
-  /* 4.72:1 on --card (#fff) — .board-hcp and .winner-sub are 11–14px, so
-     they need the 4.5:1 small-text ratio, which #5f7068 missed at 3.99. */
-  --muted: #56675e;
+  --cream: #faf8f2;
+  --ink: #11231b;
+  /* 5.39:1 on --card (#fff) and 4.80:1 on --bg (#f5f1e6) — clears 4.5:1 AA
+     on every small label in the warm Clubhouse Daylight palette. */
+  --muted: #52635a;
   --card: #ffffff;
-  --line: #e3ebe5;
-  --bg: #eef3ee;
+  --line: #e2dccb;
+  --bg: #f5f1e6;
+  --card-shadow: 0 2px 10px rgba(17, 35, 27, 0.055);
   --over: #d2483b;
   /* Text-safe error red: ≥4.5:1 both as text on --bg and under #fff text. --over stays accent-only. */
   --over-strong: #bd392c;
@@ -32,11 +33,11 @@
      a light theme, so darker ink is the default text color. Measures 5.46:1
      on #ffffff (WCAG AA wants 4.5:1). Bright green is restored only in dark
      mode where surfaces are dark. */
-  --under-ink: #167940;
+  --under-ink: #14743d;
   --gold: #e7b53c;
   /* Foreground-only gold. The base :root is a light theme, so dark ink is the
      default. Bright gold is restored only in dark mode where surfaces are dark. */
-  --gold-ink: #7d5a0c;
+  --gold-ink: #7a570a;
   /* Foreground-only green — the one accent ramp that never got an ink token,
      and the only reason dark mode had a contrast problem at all.
      --green-600 and --green-700 are surface colours: they are mid-dark greens
@@ -47,9 +48,9 @@
      wearing many hats. Four elements had already been patched one at a time
      with :root.dark overrides to --fairway; this is that patch, applied once
      at the source, and those four are gone.
-     Light: 5.46:1 on --card and 5.19:1 on --bg. Dark: --fairway, 7.90 on --bg
-     and 6.84 on --card, the same swap --focus already makes. */
-  --green-ink: #14694e;
+     Light: 7.72:1 on --card and 6.87:1 on --bg. Dark: --fairway, 8.15 on --bg
+     and 6.95 on --card, the same swap --focus already makes. */
+  --green-ink: #0f5c43;
   /* Highlight tint — the wash behind the current hole and the leading row.
      Written as a raw 18% at both sites, which in dark mode put --muted at
      4.16:1 and an over-par red at 4.16:1 against a 4.5 floor: a tint is a
@@ -153,22 +154,23 @@
   --mix-bogeys: #df8577;
   --mix-others: #c23b2e;
   /* Yardage-book contour lines, tiled behind everything. */
-  --topo: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><g fill='none' stroke='rgba(20,105,78,0.11)' stroke-width='1.2'><path d='M60 90c40-30 110-28 140 8s10 84-30 100-96 8-124-24-26-54 14-84z'/><path d='M80 105c30-22 82-20 104 6s8 62-22 74-72 6-92-18-20-40 10-62z'/><path d='M100 120c20-14 52-12 66 4s5 40-14 47-46 4-59-11-13-26 7-40z'/><path d='M300 280c30-20 80-16 96 12s0 60-32 70-70 0-84-26-10-36 20-56z'/><path d='M316 294c20-13 54-10 65 8s0 40-22 47-47 0-56-17-7-25 13-38z'/><path d='M250 40c25 5 45 25 40 45'/><path d='M40 300c10 30 40 50 70 45'/><path d='M380 120c-5 25-25 45-50 45'/></g></svg>");
+  --topo: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><g fill='none' stroke='rgba(15,92,67,0.085)' stroke-width='1.2'><path d='M60 90c40-30 110-28 140 8s10 84-30 100-96 8-124-24-26-54 14-84z'/><path d='M80 105c30-22 82-20 104 6s8 62-22 74-72 6-92-18-20-40 10-62z'/><path d='M100 120c20-14 52-12 66 4s5 40-14 47-46 4-59-11-13-26 7-40z'/><path d='M300 280c30-20 80-16 96 12s0 60-32 70-70 0-84-26-10-36 20-56z'/><path d='M316 294c20-13 54-10 65 8s0 40-22 47-47 0-56-17-7-25 13-38z'/><path d='M250 40c25 5 45 25 40 45'/><path d='M40 300c10 30 40 50 70 45'/><path d='M380 120c-5 25-25 45-50 45'/></g></svg>");
 }
 
-/* Dark palette. Applied by theme.ts as a class, not a media query, so an
-   explicit Dark choice works on a light phone. */
+/* Dark palette (Twilight Dark). Applied by theme.ts as a class, not a media
+   query, so an explicit Dark choice works on a light phone. */
 :root.dark {
-  /* Dark surfaces: --green-600 loses its headroom, --fairway gains it (7.90 on
-     --bg, 6.84 on --card). Same ring, opposite end of the ramp. */
+  /* Dark surfaces: --green-600 loses its headroom, --fairway gains it (8.15 on
+     --bg, 6.95 on --card). Same ring, opposite end of the ramp. */
   --focus: var(--fairway);
   --topo: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><g fill='none' stroke='rgba(234,243,238,0.045)' stroke-width='1.2'><path d='M60 90c40-30 110-28 140 8s10 84-30 100-96 8-124-24-26-54 14-84z'/><path d='M80 105c30-22 82-20 104 6s8 62-22 74-72 6-92-18-20-40 10-62z'/><path d='M100 120c20-14 52-12 66 4s5 40-14 47-46 4-59-11-13-26 7-40z'/><path d='M300 280c30-20 80-16 96 12s0 60-32 70-70 0-84-26-10-36 20-56z'/><path d='M316 294c20-13 54-10 65 8s0 40-22 47-47 0-56-17-7-25 13-38z'/><path d='M250 40c25 5 45 25 40 45'/><path d='M40 300c10 30 40 50 70 45'/><path d='M380 120c-5 25-25 45-50 45'/></g></svg>");
-  --cream: #0f1d18;
-  --ink: #eaf3ee;
-  --muted: #9fb4aa;
-  --card: #15241e;
-  --line: #243a31;
-  --bg: #0a1511;
+  --cream: #0e1c17;
+  --ink: #eef5f1;
+  --muted: #9cb2a7;
+  --card: #12211b;
+  --line: #22392f;
+  --bg: #08120e;
+  --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   --over: #ff6b5e;
   --over-strong: #ff6b5e;
   --under: #43d281;
@@ -192,6 +194,7 @@
   --ink: #04110b;
   --muted: #3d4d45;
   --card: #ffffff;
+  --card-shadow: none;
   /* 3.40:1 on white (WCAG 1.4.11's 3:1 for a control's boundary). In glare
      the score chip's face is white on a white card, so this border is the
      only thing drawing the chip at all — #b9c8bd measured 1.74:1 and the

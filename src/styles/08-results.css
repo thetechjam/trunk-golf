@@ -396,3 +396,116 @@ a.btn-secondary.moved-open {
   justify-content: center;
   gap: 8px;
 }
+
+/* ---------- Hole-by-hole Money Swing chart (Results) ---------- */
+.swing-hole-pill {
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gold-ink);
+  background: color-mix(in srgb, var(--gold) 20%, var(--card));
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+}
+.swing-turning {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.swing-turning strong {
+  color: var(--ink);
+}
+.swing-svg-wrap {
+  width: 100%;
+  margin: 2px 0 6px;
+}
+.swing-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.swing-zero {
+  stroke: var(--line);
+  stroke-width: 1.25;
+}
+.swing-cursor {
+  stroke: var(--gold-ink);
+  stroke-width: 1.25;
+  opacity: 0.7;
+}
+:root.dark .swing-cursor {
+  stroke: var(--gold);
+}
+.swing-axis {
+  fill: var(--muted);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+.swing-dot {
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+.swing-scrub {
+  padding: 0 2px 8px;
+}
+.swing-range {
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  accent-color: var(--green-600);
+  cursor: pointer;
+}
+:root.dark .swing-range {
+  accent-color: var(--fairway);
+}
+.swing-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+}
+.swing-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-size: var(--fs-xs);
+}
+.swing-legend-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.swing-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.swing-legend-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.swing-legend-val.up {
+  color: var(--under-ink);
+}
+.swing-legend-val.down {
+  color: var(--over-strong);
+}
+.swing-legend-delta {
+  font-weight: 500;
+  color: var(--muted);
+}
