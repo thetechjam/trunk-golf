@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
-import type { Round, RoundTrip, SavedCourse } from './types';
+import type { GameType, Round, RoundTrip, SavedCourse } from './types';
 import type { SetupEvent } from './screens/Setup';
 import { eventFromHash, eventTemplate, linkRoundToEvent } from './eventSync';
 import { sampleRound } from './sampleRound';
+import { gameFromSearch, withoutGame } from './deepLink';
 import { Home } from './screens/Home';
 import { Setup } from './screens/Setup';
 import { Play } from './screens/Play';
@@ -110,6 +111,21 @@ export default function App() {
     eventFromHash(window.location.hash)
       ? { state: 'opening' }
       : null
+  );
+  /**
+   * The format a `?game=` link asked for (deepLink.ts), read once at load.
+   * A round, live room or event arriving in the fragment of the same address
+   * wins outright — that is somebody's actual round — so with one present
+   * the parameter is only cleared, never acted on.
+   */
+  const [linkedGame] = useState(() => (incoming ? null : gameFromSearch(window.location.search)));
+  /**
+   * The one game New Round opens on, from that link. App state, never stored,
+   * like `again`: it stands in for last time's games on this visit only, and
+   * every other way into New Round clears it.
+   */
+  const [setupGame, setSetupGame] = useState<GameType | null>(() =>
+    linkedGame && linkedGame !== 'scramble' ? linkedGame : null
   );
   /**
    * True while the round on screen came from a link and has not been kept.
@@ -242,6 +258,27 @@ export default function App() {
   useEffect(() => {
     if (missing) nav.replace('home');
   }, [missing, nav]);
+
+  /**
+   * A rules page's "Start a Wolf game": `?game=wolf` opens New Round with Wolf
+   * picked, `?game=scramble` the scramble setup.
+   *
+   * The parameter comes out of the address bar first, so a reload, or Back to
+   * this entry, opens Trunk as usual rather than starting another Wolf game
+   * over whatever the user went on to do. Everything else in the address is
+   * kept: the state the navigator has just seeded (so this entry stays Home),
+   * any other parameter, and the fragment, which the effect below has yet to
+   * read. That effect strips the fragment with `pathname + search`, and runs
+   * after this one, so it keeps the search this one has already cleaned —
+   * the other way round, the Home entry under an arriving round would keep
+   * `?game=` and a later reload there would act on it.
+   */
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const clean = withoutGame(search);
+    if (clean !== search) window.history.replaceState(window.history.state, '', pathname + clean + hash);
+    if (linkedGame) nav.goTo(linkedGame === 'scramble' ? 'scrambleSetup' : 'setup');
+  }, [nav, linkedGame]);
 
   /**
    * The round on screen, read again from storage on leaving the Trip screen.
@@ -498,6 +535,7 @@ export default function App() {
     setAgain(null);
     setStartTrip(false);
     setInitialTrip(null);
+    setSetupGame(null);
     setSetupEvent(event);
     load(null);
     goTo('setup');
@@ -692,6 +730,7 @@ export default function App() {
             setAgain(r);
             setStartTrip(false);
             setInitialTrip(null);
+            setSetupGame(null);
             setSetupEvent(null);
             load(null);
             goTo('setup');
@@ -700,6 +739,7 @@ export default function App() {
             setAgain(null);
             setStartTrip(true);
             setInitialTrip(null);
+            setSetupGame(null);
             setSetupEvent(null);
             load(null);
             goTo('setup');
@@ -771,6 +811,7 @@ export default function App() {
             setAgain(lastRound);
             setStartTrip(false);
             setInitialTrip(t);
+            setSetupGame(null);
             setSetupEvent(null);
             load(null);
             goTo('setup');
@@ -784,11 +825,13 @@ export default function App() {
           startTrip={startTrip}
           initialTrip={initialTrip}
           event={setupEvent}
+          game={setupGame}
           onCancel={() => goTo('home')}
           onStart={(r) => {
             load(r);
             persistRound(r);
             setSetupEvent(null);
+            setSetupGame(null);
             setEventError(null);
             // The card opens at once; the event's rooms are made behind it.
             if (r.event) void linkEvent(r);

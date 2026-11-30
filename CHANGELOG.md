@@ -28,11 +28,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Start your own round"** (`src/components/StartOwnCard.tsx`) under a live
   round being watched, an ended live room, a round sent by link, and an event
   board.
+- **Rules pages** (`src/site/`): `/games/` and a page for each of the twelve
+  registry games and the scramble — `/games/wolf/`, `/games/nassau/` and so on
+  — with the app's own rules text, how the money works, questions people ask,
+  and a worked example scored by the real engines. Generated at build time by
+  a plugin in `vite.config.ts`, script-free, kept out of the service worker's
+  precache and its app-shell fallback. Each page's "Start a Wolf game" opens
+  the app on that game.
+- **Settle-up calculator** at `/calculator/` (`calculator/index.html`,
+  `src/site/calculator.ts`): type each player's name and what they won or lost,
+  get the fewest payments that settle it, copy them. Runs in the browser and
+  stores and sends nothing. A second Vite page with a five-kilobyte script, not
+  part of the app.
+- **`/?game=<id>` links** (`src/deepLink.ts`): open New Round with that one
+  game picked — keeping its stake and options if it was played last time — or
+  the scramble setup for `?game=scramble`. Read once and cleared from the
+  address bar; a round, live room or event arriving in the same address wins.
+- **`sitemap.xml`**, named in `robots.txt`; "Rules for every game" in How to
+  Play; the welcome page links each game to its page, adds Rules and Calculator
+  to its nav and footer, and a card for events, Wrapped and the sample round.
 
 ### Changed
 - A shared scoreboard, receipt, scorecard or Wrapped picture now goes out with
   one line of text beside it, "Scored with Trunk · https://trunk.golf", where
   the share target accepts text with a file. Previously the picture went alone.
+- The Wolf rules text now says what a blind wolf is, the default multipliers,
+  and that a losing wolf's opponents take one point each — which is what the
+  engine has always scored. The scramble's rules moved into `rules.ts` so the
+  Help sheet and its rules page share one text.
+- The payments half of `settlement.ts` (`settleBalances`, `formatMoney`) moved
+  to `src/games/payments.ts` so the calculator can load it without the game
+  engines; `settlement.ts` re-exports it unchanged.
+- The welcome page's privacy note counts four optional server features, not
+  three: Events was missing.
 
 ## [2.0.0] - 2026-11-30
 

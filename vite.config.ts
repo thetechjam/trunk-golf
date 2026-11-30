@@ -1,8 +1,9 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite'
+import { defineConfig, runnerImport, type Plugin, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 // Read rather than `import pkg from './package.json'`: tsconfig.node.json does
 // not enable resolveJsonModule, and import attributes would tie this config to
@@ -10,6 +11,95 @@ import { readFileSync } from 'node:fs'
 const pkg = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
 ) as { version: string }
+
+/**
+ * What the site plugin takes from src/site/build.ts.
+ *
+ * Typed here rather than imported. Importing src/ into this file would have
+ * Node load every game engine with Node's module rules — which the app's
+ * extensionless imports do not follow, and Vite warns about on every run —
+ * and would put those files under this config's tsconfig too. So the plugin
+ * loads the module through Vite instead (below), and src/site/build.test.ts
+ * keeps this shape and the module's exports in step.
+ */
+interface SiteBuild {
+  renderSite(): Map<string, string>
+  fillCalculatorHtml(html: string): string
+  sitemapXml(): string
+}
+
+const SITE_BUILD = fileURLToPath(new URL('./src/site/build.ts', import.meta.url))
+
+/**
+ * The rules pages (/games/…) and the sitemap, written into the build.
+ *
+ * They are made from the app's own rules text and scored by its own engines
+ * (src/site/), so they are generated rather than committed: a page cannot
+ * drift from the game it explains, and nothing under public/ has to be kept
+ * in step by hand. This plugin only moves strings — every page is built by
+ * `renderSite()`, which the tests call too.
+ *
+ * Emitted as plain assets, so dist/games/wolf/index.html is a real file:
+ * Netlify serves it ahead of the SPA catch-all in netlify.toml, which is not
+ * forced, and `vite preview` serves it as it is. The service worker is told
+ * to leave them alone below. The calculator is a real Vite entry instead
+ * (calculator/index.html, it has a script to bundle); this only fills in the
+ * head, header and footer it shares with the rules pages.
+ *
+ * The dev server answers the same paths, loading src/site/ through itself so
+ * an edit to the copy or an engine shows on the next reload.
+ */
+function sitePages(): Plugin {
+  let server: ViteDevServer | undefined
+  let built: Promise<SiteBuild> | undefined
+  const site = (): Promise<SiteBuild> =>
+    server
+      ? (server.ssrLoadModule(SITE_BUILD) as Promise<unknown> as Promise<SiteBuild>)
+      : (built ??= runnerImport<SiteBuild>(SITE_BUILD, { logLevel: 'error' }).then((r) => r.module))
+  const css = () => readFileSync(new URL('./src/site/site.css', import.meta.url), 'utf8')
+  const files = (s: SiteBuild): Map<string, string> => {
+    const out = new Map<string, string>()
+    // `/games/wolf/` is served from `games/wolf/index.html`.
+    for (const [path, html] of s.renderSite()) out.set(`${path.slice(1)}index.html`, html)
+    out.set('games/site.css', css())
+    out.set('sitemap.xml', s.sitemapXml())
+    return out
+  }
+  return {
+    name: 'trunk-site-pages',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: async (html) =>
+        html.includes('<!-- site:head -->') ? (await site()).fillCalculatorHtml(html) : html,
+    },
+    configureServer(devServer) {
+      server = devServer
+      devServer.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '/').split(/[?#]/)[0]
+        if (path !== '/sitemap.xml' && !path.startsWith('/games')) return next()
+        site()
+          .then((s) => {
+            const pages = files(s)
+            if (pages.has(`${path.slice(1)}/index.html`)) {
+              res.writeHead(301, { Location: `${path}/` }).end()
+              return
+            }
+            const file = path.endsWith('/') ? `${path.slice(1)}index.html` : path.slice(1)
+            const body = pages.get(file)
+            if (body === undefined) return next()
+            const type = file.endsWith('.css') ? 'text/css' : file.endsWith('.xml') ? 'application/xml' : 'text/html'
+            res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` }).end(body)
+          })
+          .catch(next)
+      })
+    },
+    async generateBundle() {
+      for (const [fileName, source] of files(await site())) {
+        this.emitFile({ type: 'asset', fileName, source })
+      }
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -24,6 +114,13 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
+      // Two pages: the app, and the settle-up calculator at /calculator/,
+      // which is a page of its own with a small script of its own rather than
+      // a screen in the app — see calculator/index.html.
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        calculator: fileURLToPath(new URL('./calculator/index.html', import.meta.url)),
+      },
       output: {
         // The lazy screens (src/lazyScreens.ts) share most of the app with the
         // main bundle — storage, the game engines, settlement — and left to
@@ -32,8 +129,24 @@ export default defineConfig({
         // than one chunk goes into a single `app` chunk instead, so a launch is
         // the entry, that chunk, and React; a lazy chunk holds only what is
         // its own.
+        //
+        // What the app shares with the calculator page is the exception:
+        // games/payments.ts, and Vite's modulepreload polyfill, which it adds
+        // to every HTML entry. In `app` they would make the calculator
+        // download the whole app for the hundred-odd lines it uses, so they
+        // are one small `shared` chunk of their own that both pages load. It
+        // is listed first because the first group to match a module gets it,
+        // and `app` would otherwise take payments.ts along with settlement.ts,
+        // which imports it. With two entries the bundler also moves its own
+        // 96-byte runtime helper out of the React chunk into one of its own.
+        // Both are modulepreloaded beside the rest and precached, so a launch
+        // is two more tiny parallel requests and no more waiting.
         codeSplitting: {
           groups: [
+            {
+              name: 'shared',
+              test: /[\\/]src[\\/]games[\\/]payments\.ts$|modulepreload-polyfill/,
+            },
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'app', test: /[\\/]src[\\/]/, minShareCount: 2 },
           ],
@@ -55,6 +168,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    sitePages(),
     VitePWA({
       // 'prompt', not 'autoUpdate'. autoUpdate bakes skipWaiting() into the
       // generated worker, so a new build takes over the moment it installs —
@@ -85,8 +199,22 @@ export default defineConfig({
         // URL is denied below: otherwise an installed worker would answer
         // /welcome/ with the app shell instead of the page. `search` is part
         // of what the denylist sees, hence the `?` (a link with a UTM tag).
-        globIgnores: ['**/__forms.html', '**/og.png', '**/welcome/**'],
-        navigateFallbackDenylist: [/^\/welcome(?:[/?]|$)/],
+        //
+        // The rules pages (/games/…, with their stylesheet), the settle-up
+        // calculator (/calculator/ and its script and stylesheet, which Vite
+        // names after the entry: assets/calculator-*) and the sitemap are the
+        // same kind of page, for the same people, and are left out the same
+        // way: not precached, and their URLs denied to the app shell. One
+        // pattern for all three page paths, so /games is not /gamesomething.
+        globIgnores: [
+          '**/__forms.html',
+          '**/og.png',
+          '**/welcome/**',
+          '**/games/**',
+          '**/calculator/**',
+          '**/assets/calculator-*',
+        ],
+        navigateFallbackDenylist: [/^\/(?:welcome|games|calculator)(?:[/?]|$)/],
         // The offline course list (public/courses/, ~1 MB raw, ~280 KB
         // gzipped) is deliberately not in the precache above — `json` is not
         // in globPatterns — so installing or updating the app never downloads

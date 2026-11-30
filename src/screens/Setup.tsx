@@ -28,7 +28,7 @@ import { SendRound } from '../lazyScreens';
 import { GearIcon } from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { nameKey, nearMatches, resolveName, peopleOn } from '../people';
-import { lastSetup } from '../lastSetup';
+import { lastSetup, lastSetupFor } from '../lastSetup';
 import { isWolfMultiplier, wholeStrokes, MAX_WOLF_MULTIPLIER } from '../numberInput';
 import { useCourse } from './setup/useCourse';
 import { courseStateFromRound } from './setup/courseState';
@@ -67,6 +67,13 @@ interface Props {
    * course the screen opens on. Read on mount only.
    */
   event?: SetupEvent | null;
+  /**
+   * Opened from a rules page's "Start a Wolf game" (`/?game=wolf`): New Round
+   * opens with that one game picked in place of last time's, for this visit
+   * only. Its stake and options come from last time if it was played last
+   * time — see `lastSetupFor`. Read on mount only.
+   */
+  game?: GameType | null;
 }
 
 export interface SetupEvent extends RoundEvent {
@@ -89,6 +96,7 @@ export function Setup({
   startTrip = false,
   initialTrip = null,
   event = null,
+  game = null,
 }: Props) {
   // What the group played last time: the games, the stakes and the options
   // start where they were left, the way the players already did, and so does
@@ -97,9 +105,10 @@ export function Setup({
   // once, on mount, like the saved rounds below.
   const [start0] = useState(() => {
     const rounds = again ? [] : listRounds();
+    const last = lastSetup(again ? [again] : rounds);
     return {
       seed: again ? seedFrom(again) : null,
-      remembered: lastSetup(again ? [again] : rounds),
+      remembered: game ? lastSetupFor(last, game) : last,
       course: courseStateFromRound(again ?? event?.template ?? lastCourseRound(rounds), listCourses()),
     };
   });
@@ -124,7 +133,7 @@ export function Setup({
   const [allowanceByGame, setAllowanceByGame] = useState<Partial<Record<GameType, number>>>(
     () => remembered?.allowanceByGame ?? {}
   );
-  const [games, setGames] = useState<GameType[]>(() => remembered?.games ?? ['skins']);
+  const [games, setGames] = useState<GameType[]>(() => (game ? [game] : remembered?.games ?? ['skins']));
   const [options, setOptions] = useState(() => {
     const o = { ...DEFAULT_OPTIONS, ...(remembered?.options ?? {}) };
     // A round saved before the multiplier fields were checked can carry a 0,
@@ -198,8 +207,10 @@ export function Setup({
   // exist — and this buys that back for the only person who needs it, at no
   // cost to every round after. Off the mount snapshot; a round saved later in
   // this session must not reshuffle the screen underneath the user.
+  // Open too when a rules page sent the user here for one game: the stake is
+  // the next thing they will want, and it lives in that row.
   const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
-    games: isFirstEverRound(savedRounds),
+    games: isFirstEverRound(savedRounds) || game != null,
   }));
 
   const toggleRow = (key: string) =>
@@ -662,6 +673,12 @@ export function Setup({
           {rememberedCourse
             ? 'Same players, course and games as last time. Change anything, then start.'
             : 'Same players and games as last time. Change anything, then start.'}
+        </p>
+      )}
+
+      {game && (
+        <p className="hint-inline">
+          {GAMES.find((g) => g.id === game)?.label} is picked. Add the players, then start.
         </p>
       )}
 

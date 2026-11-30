@@ -70,6 +70,9 @@ Nothing leaves your device unless you do one of these things:
   your browser's built-in speech recognition to transcribe text into the box.
   Trunk never records or uploads audio, and parsing the text runs locally on
   your device.
+- **The settle-up calculator.** The calculator at trunk.golf/calculator/
+  runs in your browser and sends nothing: the names and amounts you type are
+  not stored or sent anywhere, and closing the page forgets them.
 - **Scanning a scorecard.** On New Round, Scan the card sends one photo you
   pick to Trunk's server (a Netlify function at trunk.golf/api/scan-card) and
   on to Anthropic's API, where an AI model reads the pars and stroke indexes

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  The settle-up calculator at trunk.golf/calculator/: Vite's second HTML
+  entry (vite.config.ts), beside the app rather than in it. The three
+  site: comments are filled at build time with the same head, header and
+  footer as the rules pages (src/site/render.ts, fillCalculatorHtml). Its
+  one script is a bundled same-origin file — the CSP blocks inline ones —
+  and the service worker neither precaches this page nor answers it with
+  the app shell. Tested by src/site/calculatorPage.dom.test.ts.
+-->
+<!-- site:head -->
+<script type="module" src="/src/site/calculatorEntry.ts"></script>
+</head>
+<body>
+<!-- site:header -->
+<main class="wrap page">
+  <p class="eyebrow">Settle-up calculator</p>
+  <h1>Who pays whom after the round</h1>
+  <p class="lede">Scored the round on paper? Type in what each player won or lost and get the fewest payments that settle the whole group.</p>
+
+  <noscript>
+    <p class="engine-note">The calculator needs JavaScript, which is off in this browser. <a href="/">Trunk</a> works out the same settle-up at the end of every round it scores.</p>
+  </noscript>
+
+  <form id="calc" class="calc" hidden novalidate>
+    <div class="calc-head" aria-hidden="true"><span>Player</span><span>Won (+) or lost (−), $</span><span></span></div>
+    <div class="calc-rows" id="calc-rows"></div>
+    <div class="calc-actions">
+      <button type="button" id="calc-add">Add a player</button>
+      <button type="submit" class="primary">Settle up</button>
+    </div>
+    <div class="calc-out" id="calc-out" aria-live="polite"></div>
+    <div class="calc-actions">
+      <button type="button" id="calc-copy" hidden>Copy the payments</button>
+    </div>
+    <p id="calc-copied" class="fine" role="status"></p>
+  </form>
+
+  <p class="fine">Nothing you type here is stored or sent anywhere. The sums are done in this browser, and closing the page forgets them.</p>
+
+  <section aria-labelledby="why">
+    <h2 id="why">Why the fewest payments</h2>
+    <p>Three games between four players leaves money owed in every direction: Al owes Bo for the skins, Bo owes Cy for the Nassau, Cy owes Al for the junk. Paid bet by bet, that is a transfer for every debt, and somebody always forgets one.</p>
+    <p>Every one of those debts nets into one figure per player: up or down on the day. Settling the figures instead of the bets takes at most one payment fewer than there are players, and often fewer still — whenever part of the group comes out even among themselves, they never have to pay anyone outside it. The calculator finds the smallest number of payments that does it, for up to twelve players.</p>
+    <p>Add up each player’s games first. Winnings are positive, losses negative, and the whole group has to come to $0: every dollar somebody won, somebody else lost.</p>
+  </section>
+
+  <section class="cta-final" aria-labelledby="next">
+    <h2 id="next">Skip the paper next time</h2>
+    <p>Trunk keeps the score and every bet on one phone, shows who is up after every hole, and settles the round the same way at the end. Free, no account, no app store.</p>
+    <p class="cta-row"><a class="btn btn-green" href="/">Open Trunk</a></p>
+    <p>New to the games? <a href="/games/">The rules for every format</a>, with a worked example of each.</p>
+  </section>
+</main>
+<!-- site:footer -->
+</body>
+</html>

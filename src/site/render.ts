@@ -1,0 +1,427 @@
+import type { GameResult, Round } from '../types';
+import { GAMES, activeResults } from '../games';
+import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
+import { computeSettlement, formatMoney, formatSignedMoney, STAKE_UNIT } from '../games/settlement';
+import { MAX_MEMBERS, MAX_TEAMS, MIN_MEMBERS } from '../games/scramble';
+import { COPY } from './content';
+import { EXAMPLES, type Example } from './examples';
+import {
+  CALCULATOR_PATH,
+  GAMES_INDEX_PATH,
+  GAME_PAGES,
+  SITE_ORIGIN,
+  deepLink,
+  gamePath,
+  pageFor,
+  type GamePage,
+  type PageGame,
+} from './pages';
+
+/**
+ * The rules pages and their index, as HTML strings.
+ *
+ * Pure: no DOM, no file system, nothing but the app's own data in and a page
+ * out, so the suite can check every page with plain string matching and the
+ * build can write them without a browser. The Vite plugin in vite.config.ts
+ * is the only caller that writes them anywhere.
+ *
+ * The pages carry no script at all. The site CSP is `script-src 'self'`, so an
+ * inline one would be blocked, and nothing on a rules page needs one.
+ */
+
+/** Text into HTML, for element content and double-quoted attributes alike. */
+export const esc = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export interface PageMeta {
+  /** Site path, with its trailing slash: `/games/wolf/`. */
+  path: string;
+  title: string;
+  description: string;
+}
+
+/** The card a shared link unfurls into: the app's own, as /welcome/ uses. */
+const OG_IMAGE = `${SITE_ORIGIN}/og.png`;
+const OG_ALT = 'Trunk — golf side games. Settle it at the trunk.';
+
+/**
+ * Everything in the head after the charset and viewport: the title, the
+ * description, the canonical address and the link-unfurl tags.
+ *
+ * `stylesheet` is off for the calculator, whose stylesheet arrives through its
+ * script's bundle (Vite puts the link in at build time) — a link here would be
+ * a file Vite cannot find while building that page.
+ */
+export function headTags(meta: PageMeta, { stylesheet = true } = {}): string {
+  const url = `${SITE_ORIGIN}${meta.path}`;
+  const title = esc(meta.title);
+  const description = esc(meta.description);
+  return [
+    `<title>${title}</title>`,
+    `<meta name="description" content="${description}">`,
+    `<meta name="theme-color" content="#14694e">`,
+    `<link rel="canonical" href="${url}">`,
+    `<link rel="icon" type="image/svg+xml" href="/favicon.svg">`,
+    `<link rel="preload" href="/fonts/oswald-latin.woff2" as="font" type="font/woff2" crossorigin>`,
+    ...(stylesheet ? [`<link rel="stylesheet" href="/games/site.css">`] : []),
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="Trunk">`,
+    `<meta property="og:url" content="${url}">`,
+    `<meta property="og:title" content="${title}">`,
+    `<meta property="og:description" content="${description}">`,
+    `<meta property="og:image" content="${OG_IMAGE}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta property="og:image:alt" content="${esc(OG_ALT)}">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${title}">`,
+    `<meta name="twitter:description" content="${description}">`,
+    `<meta name="twitter:image" content="${OG_IMAGE}">`,
+  ].join('\n');
+}
+
+/** The bar across the top: the wordmark home to the app, and the two site pages. */
+export function siteHeader(): string {
+  return `<header class="site-head">
+  <div class="wrap">
+    <a class="lockup" href="/"><img src="/mark-3d.png" width="143" height="144" alt="">Trunk</a>
+    <nav aria-label="Site">
+      <a href="${GAMES_INDEX_PATH}">Rules</a>
+      <a href="${CALCULATOR_PATH}">Calculator</a>
+      <a class="btn btn-gold" href="/">Open Trunk</a>
+    </nav>
+  </div>
+</header>`;
+}
+
+/**
+ * The welcome page's footer, less its course-data credit: these pages show no
+ * course data, so there is nothing of OpenStreetMap's on them to credit.
+ */
+export function siteFooter(): string {
+  return `<footer class="site-foot">
+  <div class="wrap">
+    <span class="sign">Scored with Trunk &middot; trunk.golf</span>
+    <nav aria-label="Footer">
+      <a href="/">Open the app</a>
+      <a href="${GAMES_INDEX_PATH}">Rules</a>
+      <a href="${CALCULATOR_PATH}">Calculator</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="https://github.com/thetechjam/trunk-golf" rel="noopener">Source</a>
+    </nav>
+  </div>
+</footer>`;
+}
+
+function page(meta: PageMeta, main: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Generated at build time from the app's own rules and scoring engines
+  (src/site/). Do not edit the output: change src/site/ or the engine.
+-->
+${headTags(meta)}
+</head>
+<body>
+${siteHeader()}
+<main class="wrap page">
+${main}
+</main>
+${siteFooter()}
+</body>
+</html>
+`;
+}
+
+// --- One format's facts ---------------------------------------------------
+
+interface Format {
+  id: PageGame;
+  label: string;
+  blurb: string;
+  players: string;
+  rules: string;
+  /** What one stake buys, as the app says it: "per skin". */
+  unit: string;
+}
+
+/**
+ * A format's facts, from the registry — or, for the scramble, from the
+ * scramble module's own limits, since it is not a registry game.
+ */
+export function formatOf(id: PageGame): Format {
+  if (id === 'scramble') {
+    return {
+      id,
+      label: 'Scramble',
+      blurb: `Teams of ${MIN_MEMBERS} to ${MAX_MEMBERS} playing one ball, with a tee-shot minimum and a shotgun start.`,
+      players: `Teams of ${MIN_MEMBERS} to ${MAX_MEMBERS}, up to ${MAX_TEAMS} teams on one phone`,
+      rules: SCRAMBLE_RULES,
+      unit: 'team',
+    };
+  }
+  const g = GAMES.find((m) => m.id === id)!;
+  const count =
+    g.maxPlayers != null && g.maxPlayers === g.minPlayers
+      ? `Exactly ${g.minPlayers}`
+      : g.minPlayers === 1
+        ? '1 or more (2 or more to play for money)'
+        : `${g.minPlayers} or more`;
+  const note = COPY[id].playersNote;
+  return {
+    id,
+    label: g.label,
+    blurb: g.blurb,
+    players: note ? `${count} (${note})` : count,
+    rules: GAME_RULES[id],
+    unit: STAKE_UNIT[id],
+  };
+}
+
+/**
+ * Rules text in paragraphs of two sentences, which reads better on a page
+ * than the single block the app shows in a sheet. Split only between
+ * sentences, so the words are exactly the app's: "e.g." is not a sentence end.
+ */
+export function rulesParagraphs(text: string): string[] {
+  const sentences = text.split(/(?<!\be\.g\.)(?<=[.!?]["”]?)\s+(?=["“A-Z])/);
+  const out: string[] = [];
+  for (let i = 0; i < sentences.length; i += 2) out.push(sentences.slice(i, i + 2).join(' '));
+  return out;
+}
+
+const startLabel = (f: Format): string =>
+  f.id === 'scramble' ? 'Start a scramble' : `Start a ${f.label} game`;
+
+// --- The worked example ---------------------------------------------------
+
+/** The result the page shows: the registry's, titled as the app titles it. */
+export function exampleResult(ex: Example): GameResult {
+  return activeResults(ex.round)[0];
+}
+
+function scoreTable(ex: Example, label: string): string {
+  const r = ex.round;
+  const notes = ex.notes?.(r);
+  const head = [
+    '<th scope="col">Hole</th>',
+    '<th scope="col">Par</th>',
+    ...r.players.map((p) => `<th scope="col">${esc(p.name)}</th>`),
+    ...(notes ? [`<th scope="col">${esc(ex.notesLabel ?? 'Notes')}</th>`] : []),
+  ].join('');
+  const rows = r.holes
+    .map((h) => {
+      const cells = [
+        `<th scope="row">${h.number}</th>`,
+        `<td>${h.par}</td>`,
+        ...r.players.map((p) => `<td>${r.scores[h.number]?.[p.id] ?? '—'}</td>`),
+        ...(notes ? [`<td class="note">${esc(notes[h.number] ?? '')}</td>`] : []),
+      ];
+      return `<tr>${cells.join('')}</tr>`;
+    })
+    .join('\n');
+  return `<div class="table-wrap">
+<table class="card">
+<caption>${esc(label)} example: the card, hole by hole</caption>
+<thead><tr>${head}</tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+</div>`;
+}
+
+function standingsTable(result: GameResult, head: string): string {
+  const byPlayer = result.standings.every((s) => s.playerId);
+  const th = byPlayer
+    ? `<th scope="col">Place</th><th scope="col">${esc(head)}</th><th scope="col">Result</th>`
+    : `<th scope="col">${esc(head)}</th><th scope="col">Result</th>`;
+  const rows = result.standings
+    .map((s) =>
+      byPlayer
+        ? `<tr><td>${s.rank}</td><th scope="row">${esc(s.label)}</th><td>${esc(s.detail)}</td></tr>`
+        : `<tr><th scope="row">${esc(s.label)}</th><td>${esc(s.detail)}</td></tr>`
+    )
+    .join('\n');
+  return `<div class="table-wrap">
+<table class="standings">
+<caption>${esc(result.title)}: ${esc(result.status)}</caption>
+<thead><tr>${th}</tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+</div>`;
+}
+
+function moneyBlock(ex: Example): string {
+  const r: Round = ex.round;
+  const s = computeSettlement(r);
+  const game = s.perGame[0];
+  const verb = ex.payVerb ?? 'pays';
+  const nets = r.players
+    .map((p) => `<tr><th scope="row">${esc(p.name)}</th><td>${esc(formatSignedMoney(s.totals[p.id]))}</td></tr>`)
+    .join('\n');
+  const payments = s.transactions.length
+    ? `<ul class="payments">\n${s.transactions
+        .map((t) => `<li>${esc(t.from)} ${verb} ${esc(t.to)} <b>${esc(formatMoney(t.amount))}</b></li>`)
+        .join('\n')}\n</ul>`
+    : '<p>Nobody owes anybody anything.</p>';
+  return `<h3>Who pays whom</h3>
+<p>At ${esc(formatMoney(game.stake))} per ${esc(game.unit)}:</p>
+<div class="table-wrap">
+<table class="nets">
+<caption>Each ${r.options.scramble ? 'team' : 'player'}’s net</caption>
+<thead><tr><th scope="col">${r.options.scramble ? 'Team' : 'Player'}</th><th scope="col">Net</th></tr></thead>
+<tbody>
+${nets}
+</tbody>
+</table>
+</div>
+${payments}`;
+}
+
+const STANDINGS_HEAD: Partial<Record<PageGame, string>> = {
+  matchPlay: 'Side',
+  vegas: 'Side',
+  nassau: 'Bet',
+  sixes: 'Segment',
+  scramble: 'Team',
+};
+
+function exampleSection(f: Format): string {
+  const ex = EXAMPLES[f.id];
+  const result = exampleResult(ex);
+  const extra = ex.extra?.(ex.round) ?? [];
+  return `<section aria-labelledby="example">
+<h2 id="example">A worked example</h2>
+<p>${esc(ex.setup)}</p>
+${scoreTable(ex, f.label)}
+<h3>The result</h3>
+${standingsTable(result, STANDINGS_HEAD[f.id] ?? 'Player')}
+${result.note ? `<p class="engine-note">${esc(result.note)}</p>` : ''}
+${extra.map((line) => `<p class="engine-note">${esc(line)}</p>`).join('\n')}
+${moneyBlock(ex)}
+<p class="fine">Scored by the same code that scores the game in the app, every time this page is built.</p>
+</section>`;
+}
+
+// --- The pages ------------------------------------------------------------
+
+export function renderGamePage(p: GamePage): string {
+  const f = formatOf(p.id);
+  const copy = COPY[p.id];
+  const h1 = copy.h1 ?? `How to play ${copy.name} in golf`;
+  const cta = `<a class="btn btn-green" href="${deepLink(p.id)}">${esc(startLabel(f))}</a>`;
+  const related = copy.related
+    .map((id) => {
+      const rp = pageFor(id)!;
+      const rf = formatOf(id);
+      return `<li><a href="${gamePath(rp.slug)}">${esc(rf.label)}</a> — ${esc(rf.blurb)}</li>`;
+    })
+    .join('\n');
+
+  const main = `<p class="eyebrow"><a href="${GAMES_INDEX_PATH}">Golf side games</a></p>
+<h1>${esc(h1)}</h1>
+<p class="lede">${esc(f.blurb)}</p>
+<dl class="facts">
+  <div><dt>Players</dt><dd>${esc(f.players)}</dd></div>
+  <div><dt>Stake</dt><dd>Per ${esc(f.unit)}</dd></div>
+</dl>
+<p class="cta-row">${cta}</p>
+
+<section aria-labelledby="rules">
+<h2 id="rules">The rules</h2>
+${rulesParagraphs(f.rules).map((t) => `<p>${esc(t)}</p>`).join('\n')}
+</section>
+
+<section aria-labelledby="money">
+<h2 id="money">How the money works</h2>
+${copy.money.map((t) => `<p>${esc(t)}</p>`).join('\n')}
+<p>However many games a group plays at once, Trunk adds each player’s games together and settles the round in the fewest payments. Scored on paper? The <a href="${CALCULATOR_PATH}">settle-up calculator</a> does that part.</p>
+</section>
+
+${exampleSection(f)}
+
+<section aria-labelledby="questions">
+<h2 id="questions">Questions</h2>
+${copy.faq.map((q) => `<h3>${esc(q.q)}</h3>\n<p>${esc(q.a)}</p>`).join('\n')}
+</section>
+
+<section aria-labelledby="related">
+<h2 id="related">Played with it</h2>
+<ul class="related">
+${related}
+</ul>
+</section>
+
+<section class="cta-final" aria-labelledby="play">
+<h2 id="play">Play it on your next round</h2>
+<p>Trunk keeps the score and the money on one phone, then works out who pays whom. Free, no account, no app store.</p>
+<p class="cta-row">${cta}</p>
+</section>`;
+
+  return page({ path: gamePath(p.slug), title: copy.title, description: copy.description }, main);
+}
+
+export const INDEX_META: PageMeta = {
+  path: GAMES_INDEX_PATH,
+  title: 'Golf side games: rules and payouts for every format — Trunk',
+  description: `Rules for ${GAME_PAGES.length} golf side games — Nassau, skins, Wolf, Vegas and more — with how the money works and a worked example of each.`,
+};
+
+export function renderGamesIndex(): string {
+  const cards = GAME_PAGES.map((p) => {
+    const f = formatOf(p.id);
+    return `<li class="format">
+  <h2><a href="${gamePath(p.slug)}">${esc(f.label)}</a></h2>
+  <p>${esc(f.blurb)}</p>
+  <p class="players">Players: ${esc(f.players)}</p>
+</li>`;
+  }).join('\n');
+
+  const main = `<p class="eyebrow">Golf side games</p>
+<h1>Golf side games and how the money works</h1>
+<p class="lede">The rules for every format Trunk scores, how each one pays, and a worked example of each — scored by the app itself.</p>
+<ul class="formats">
+${cards}
+</ul>
+<section class="cta-final" aria-labelledby="paper">
+<h2 id="paper">Scored it on paper?</h2>
+<p>Type in what everyone won or lost and the <a href="${CALCULATOR_PATH}">settle-up calculator</a> works out the fewest payments. Or <a href="/">open Trunk</a> and let it keep the score next time.</p>
+</section>`;
+
+  return page(INDEX_META, main);
+}
+
+/** Every generated page by its path, for the plugin, the dev server and the tests. */
+export function renderSite(): Map<string, string> {
+  const out = new Map<string, string>();
+  out.set(GAMES_INDEX_PATH, renderGamesIndex());
+  for (const p of GAME_PAGES) out.set(gamePath(p.slug), renderGamePage(p));
+  return out;
+}
+
+// --- The calculator's shell ----------------------------------------------
+
+export const CALCULATOR_META: PageMeta = {
+  path: CALCULATOR_PATH,
+  title: 'Golf bet settle-up calculator: fewest payments — Trunk',
+  description:
+    'Type in what each player won or lost on the round and get the fewest payments that settle the group. Runs in your browser; nothing is sent anywhere.',
+};
+
+/**
+ * Fills the calculator's hand-written page (calculator/index.html) with the
+ * shared head, header and footer. Run by the plugin's transformIndexHtml, and
+ * by the tests on the same file, so both see the page the build serves.
+ */
+export function fillCalculatorHtml(html: string): string {
+  return html
+    .replace('<!-- site:head -->', headTags(CALCULATOR_META, { stylesheet: false }))
+    .replace('<!-- site:header -->', siteHeader())
+    .replace('<!-- site:footer -->', siteFooter());
+}

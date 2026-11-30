@@ -87,7 +87,7 @@ a { color: inherit; }
 .nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
 .lockup { display: inline-flex; align-items: flex-end; gap: 10px; text-decoration: none; font-family: var(--display); font-weight: 600; font-size: 30px; letter-spacing: 0.06em; line-height: 1; text-transform: uppercase; color: var(--cream); text-shadow: 0 2px 8px rgba(0,0,0,0.28); }
 .lockup img { height: 38px; width: auto; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
-.nav-links { display: flex; align-items: center; gap: 30px; font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em; font-size: 14px; }
+.nav-links { display: flex; align-items: center; gap: 26px; font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em; font-size: 14px; }
 /* Small cream text on the felt is at 0.92 here and in the hero, not lower:
    the fairway glow lifts the felt under it (most on a phone, where the glow
    covers the whole hero), and 0.92 is what keeps 4.5:1 at the lightest spot. */
@@ -130,6 +130,9 @@ h2.display { font-size: clamp(38px, 4.6vw, 60px); color: var(--ink); }
 .game { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 20px 20px 22px; }
 .game h3 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 22px; margin: 0 0 6px; line-height: 1.1; }
 .game p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink-soft); }
+/* Each game's name is the link to its rules page (/games/…). */
+.game h3 a, .junk strong a { text-decoration: none; }
+.game h3 a:hover, .junk strong a:hover { text-decoration: underline; }
 .game.big { grid-column: span 2; background: var(--green-900); border-color: var(--green-900); color: var(--cream); display: flex; flex-direction: column; justify-content: space-between; min-height: 156px; }
 .game.big h3 { font-size: 34px; color: var(--gold); }
 .game.big p { color: rgba(244,247,242,0.84); font-size: 16px; max-width: 26em; }
@@ -171,7 +174,7 @@ h2.display { font-size: clamp(38px, 4.6vw, 60px); color: var(--ink); }
 
 /* Group & Trips strip */
 .group-strip { background: var(--paper); }
-.group-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.group-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
 .gcard { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 26px 24px; }
 .gcard .tag { display: inline-block; color: var(--green-700); border-color: rgba(20,105,78,0.35); margin-bottom: 12px; }
 .gcard h3 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; font-size: 24px; margin: 0 0 8px; }
@@ -260,6 +263,8 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
       <nav class="nav-links" aria-label="Page">
         <a href="#games">Games</a>
         <a href="#how">How it works</a>
+        <a href="/games/">Rules</a>
+        <a href="/calculator/">Calculator</a>
         <a href="#privacy">Privacy</a>
         <a class="btn btn-ghost" href="/">Open Trunk</a>
       </nav>
@@ -300,31 +305,31 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
     <div class="section-head">
       <p class="eyebrow">The games</p>
       <h2 class="display">Every hole's a bet.</h2>
-      <p>Pick one or stack three. Set a stake on each and Trunk keeps every one of them straight at the same time, gross or net.</p>
+      <p>Pick one or stack three. Set a stake on each and Trunk keeps every one of them straight at the same time, gross or net. Tap a game for its rules and a worked example, or see <a href="/games/">all of them</a>.</p>
     </div>
     <div class="game-grid">
       <article class="game big">
         <span class="tag">The classic</span>
-        <div><h3>Nassau</h3><p>Front, back and total. 1v1 or 2v2, with presses when somebody's down and wants out.</p></div>
+        <div><h3><a href="/games/nassau/">Nassau</a></h3><p>Front, back and total. 1v1 or 2v2, with presses when somebody's down and wants out.</p></div>
       </article>
-      <article class="game"><h3>Skins</h3><p>Win the hole outright or it carries. Gross or net.</p></article>
-      <article class="game"><h3>Wolf</h3><p>Pick a partner, go lone, or call it blind off the tee.</p></article>
-      <article class="game"><h3>Vegas</h3><p>2v2, scores written side by side. Optional birdie flip.</p></article>
-      <article class="game"><h3>Nine Point</h3><p>3-player 5-3-1. Nine points split on every hole, ties split evenly.</p></article>
-      <article class="game"><h3>Sixes (6-6-6)</h3><p>4-player round robin. Partners rotate every six holes so everyone teams up once.</p></article>
-      <article class="game"><h3>Bingo Bango Bongo</h3><p>First on the green, closest to the pin, first in the hole. Built for mixed-skill groups.</p></article>
-      <article class="game"><h3>Match play</h3><p>1v1, or 2v2 best-ball.</p></article>
-      <article class="game"><h3>Stableford</h3><p>Points per hole. Blow-ups cost you one hole, not the round.</p></article>
-      <article class="game"><h3>Quota</h3><p>Beat your own points target, set by your handicap.</p></article>
-      <article class="game"><h3>Stroke play</h3><p>Low score takes it. Gross or net.</p></article>
-      <article class="game"><h3>Scramble</h3><p>Teams of two to four, one ball, a tee-shot minimum and a shotgun start.</p></article>
+      <article class="game"><h3><a href="/games/skins/">Skins</a></h3><p>Win the hole outright or it carries. Gross or net.</p></article>
+      <article class="game"><h3><a href="/games/wolf/">Wolf</a></h3><p>Pick a partner, go lone, or call it blind off the tee.</p></article>
+      <article class="game"><h3><a href="/games/vegas/">Vegas</a></h3><p>2v2, scores written side by side. Optional birdie flip.</p></article>
+      <article class="game"><h3><a href="/games/nine-point/">Nine Point</a></h3><p>3-player 5-3-1. Nine points split on every hole, ties split evenly.</p></article>
+      <article class="game"><h3><a href="/games/sixes/">Sixes (6-6-6)</a></h3><p>4-player round robin. Partners rotate every six holes so everyone teams up once.</p></article>
+      <article class="game"><h3><a href="/games/bingo-bango-bongo/">Bingo Bango Bongo</a></h3><p>First on the green, closest to the pin, first in the hole. Built for mixed-skill groups.</p></article>
+      <article class="game"><h3><a href="/games/match-play/">Match play</a></h3><p>1v1, or 2v2 best-ball.</p></article>
+      <article class="game"><h3><a href="/games/stableford/">Stableford</a></h3><p>Points per hole. Blow-ups cost you one hole, not the round.</p></article>
+      <article class="game"><h3><a href="/games/quota/">Quota</a></h3><p>Beat your own points target, set by your handicap.</p></article>
+      <article class="game"><h3><a href="/games/stroke-play/">Stroke play</a></h3><p>Low score takes it. Gross or net.</p></article>
+      <article class="game"><h3><a href="/games/scramble/">Scramble</a></h3><p>Teams of two to four, one ball, a tee-shot minimum and a shotgun start.</p></article>
       <article class="game big" style="background:#fff;border-color:var(--line);color:var(--ink)">
         <span class="tag" style="color:var(--green-700);border-color:var(--green-700)">Thursday nights</span>
         <div><h3 style="color:var(--green-700)">Golf League</h3><p style="color:var(--ink-soft)">A and B singles plus a combined team match, scored in league points across the season.</p></div>
       </article>
     </div>
     <div class="junk">
-      <strong>Junk</strong>
+      <strong><a href="/games/junk/">Junk</a></strong>
       <span class="chip">Greenie</span><span class="chip">Sandie</span><span class="chip">Barkie</span><span class="chip">Polie</span><span class="chip">Arnie</span><span class="chip">Chip-in</span>
       <span class="note">Claim it on the hole. It's on the bill.</span>
     </div>
@@ -426,6 +431,11 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
         <h3>Saved Crews &amp; Running Tab</h3>
         <p>Save your regular foursome for one-tap setup, check head-to-head rivalries on Stats, and carry unpaid balances week to week in the Running Tab.</p>
       </article>
+      <article class="gcard">
+        <span class="tag">New</span>
+        <h3>Events, Wrapped &amp; a sample round</h3>
+        <p>Run several groups as one event, with one leaderboard and one skins pot across the field. See your year on a shareable Wrapped card. Never played with Trunk? Try a sample round first &mdash; nothing is saved.</p>
+      </article>
     </div>
   </div>
 </section>
@@ -457,7 +467,7 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
       <div class="pcard"><h3>No signal needed</h3><p>It runs in your browser and keeps working when the back nine has no bars.</p></div>
       <div class="pcard"><h3>Stays on the device</h3><p>Rounds live on the device. Even a shared round travels inside the link itself.</p></div>
     </div>
-    <p class="caveat">Three optional features talk to a server only when you tap them: <strong>Scan the card</strong> reads a scorecard photo, <strong>Nearby courses</strong> looks up courses near your GPS coordinates, and <strong>Live Link</strong> shares an expiring 24-hour round room for other carts. <a href="/privacy.html">The privacy page</a> says exactly what leaves the phone and when.</p>
+    <p class="caveat">Four optional features talk to a server only when you tap them: <strong>Scan the card</strong> reads a scorecard photo, <strong>Nearby courses</strong> looks up courses near your GPS coordinates, <strong>Live Link</strong> shares an expiring 24-hour round room for other carts, and <strong>Events</strong> lists those rooms on one 24-hour board. <a href="/privacy.html">The privacy page</a> says exactly what leaves the phone and when.</p>
   </div>
 </section>
 
@@ -481,6 +491,8 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
     <span class="sign">Scored with Trunk &middot; trunk.golf</span>
     <nav aria-label="Footer">
       <a href="/">Open the app</a>
+      <a href="/games/">Rules</a>
+      <a href="/calculator/">Calculator</a>
       <a href="/privacy.html">Privacy</a>
       <a href="https://github.com/thetechjam/trunk-golf" rel="noopener">Source</a>
     </nav>

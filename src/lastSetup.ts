@@ -66,3 +66,27 @@ export function lastSetup(rounds: Round[]): LastSetup | null {
     matchMode: o.matchPlay?.mode ?? '1v1',
   };
 }
+
+/**
+ * Last time's setup narrowed to one game, for New Round opened on that game
+ * by a rules page's link (`?game=`).
+ *
+ * The link picks the game; what last time can still offer is how that game
+ * was played — its stake, its options, its gross/net choice — and only if it
+ * was played last time. A group that played $5 Wolf with blind wolves at ×4
+ * gets that back; a Wolf link after a Nassau round gets Wolf as it comes, not
+ * the Nassau's stake carried onto a game it was never set for. Null then, as
+ * for a phone with no rounds: everything starts at its default.
+ */
+export function lastSetupFor(last: LastSetup | null, game: GameType): LastSetup | null {
+  if (!last?.games.includes(game)) return null;
+  const only = <T,>(map: Partial<Record<GameType, T>>): Partial<Record<GameType, T>> =>
+    map[game] === undefined ? {} : { [game]: map[game] };
+  return {
+    ...last,
+    games: [game],
+    options: { ...last.options, stakes: only(last.options.stakes) },
+    netByGame: only(last.netByGame),
+    allowanceByGame: only(last.allowanceByGame),
+  };
+}
