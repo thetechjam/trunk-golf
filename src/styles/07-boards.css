@@ -511,6 +511,16 @@
   gap: 8px;
   margin-top: 6px;
 }
+.venmo-handle-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.venmo-handle-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
 .venmo-handle-row {
   display: flex;
   align-items: center;
@@ -535,6 +545,7 @@
   background: var(--bg);
   min-height: 36px;
   flex: 0 1 180px;
+  min-width: 0;
 }
 .venmo-at {
   color: var(--muted);
@@ -560,6 +571,87 @@
   margin: 0;
   font-size: var(--fs-xs);
   color: var(--muted);
+}
+.bar-tab-wrap {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.bar-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.bar-tab-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bar-tab-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.bar-tab-field {
+  flex: 0 1 140px;
+}
+.bar-tab-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.bar-tab-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bar-tab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.bar-tab-amt {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.92em;
+  color: var(--ink);
+}
+.bar-tab-free {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--under-ink);
+}
+.bar-tab-side {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-xs);
+}
+.bar-tab-side-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+.bar-tab-side-line {
+  color: var(--ink);
+}
+.bar-tab-even {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--under-ink);
 }
 .pay-amount {
   margin-left: auto;

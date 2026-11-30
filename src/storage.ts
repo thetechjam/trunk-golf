@@ -60,6 +60,8 @@ export interface Settings {
   backupRemindersOff: boolean;
   /** Optional local-only Venmo handles keyed by normalized player name (stripped of leading @). */
   venmoHandles?: Record<string, string>;
+  /** Optional local-only Cash App $cashtags keyed by normalized player name (stripped of leading $). */
+  cashAppTags?: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -90,12 +92,20 @@ export function cleanVenmoHandle(raw: string): string {
   return raw.trim().replace(/^@+/, '').replace(/\s+/g, '');
 }
 
-function readHandles(v: unknown): Record<string, string> | undefined {
+/** Cleans a stored Cash App $cashtag (strips leading $ and whitespace). */
+export function cleanCashAppTag(raw: string): string {
+  return raw.trim().replace(/^\$+/, '').replace(/\s+/g, '');
+}
+
+function readHandles(
+  v: unknown,
+  cleaner: (s: string) => string = cleanVenmoHandle
+): Record<string, string> | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const out: Record<string, string> = {};
   for (const [k, val] of Object.entries(v)) {
     if (typeof val !== 'string') continue;
-    const clean = cleanVenmoHandle(val);
+    const clean = cleaner(val);
     if (k && clean) out[k] = clean;
   }
   return Object.keys(out).length ? out : undefined;
@@ -106,7 +116,8 @@ export function getSettings(): Settings {
     const raw = kv.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const p = JSON.parse(raw) as Partial<Settings> & { sunlight?: unknown };
-    const venmoHandles = readHandles(p.venmoHandles);
+    const venmoHandles = readHandles(p.venmoHandles, cleanVenmoHandle);
+    const cashAppTags = readHandles(p.cashAppTags, cleanCashAppTag);
     return {
       keepAwake: typeof p.keepAwake === 'boolean' ? p.keepAwake : DEFAULT_SETTINGS.keepAwake,
       haptics: typeof p.haptics === 'boolean' ? p.haptics : DEFAULT_SETTINGS.haptics,
@@ -132,6 +143,7 @@ export function getSettings(): Settings {
           ? p.backupRemindersOff
           : DEFAULT_SETTINGS.backupRemindersOff,
       ...(venmoHandles ? { venmoHandles } : {}),
+      ...(cashAppTags ? { cashAppTags } : {}),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -162,7 +174,14 @@ export function saveSettings(patch: Partial<Settings>): Settings | null {
   const cur = getSettings();
   // Field-by-field rather than a spread, so the legacy `sunlight` key is not
   // carried forward into the next write.
-  const handles = readHandles(patch.venmoHandles !== undefined ? patch.venmoHandles : cur.venmoHandles);
+  const handles = readHandles(
+    patch.venmoHandles !== undefined ? patch.venmoHandles : cur.venmoHandles,
+    cleanVenmoHandle
+  );
+  const cashTags = readHandles(
+    patch.cashAppTags !== undefined ? patch.cashAppTags : cur.cashAppTags,
+    cleanCashAppTag
+  );
   const next: Settings = {
     keepAwake: patch.keepAwake ?? cur.keepAwake,
     haptics: patch.haptics ?? cur.haptics,
@@ -176,6 +195,7 @@ export function saveSettings(patch: Partial<Settings>): Settings | null {
     backupNudgeSnoozeCount: patch.backupNudgeSnoozeCount ?? cur.backupNudgeSnoozeCount,
     backupRemindersOff: patch.backupRemindersOff ?? cur.backupRemindersOff,
     ...(handles ? { venmoHandles: handles } : {}),
+    ...(cashTags ? { cashAppTags: cashTags } : {}),
   };
   return tryWrite(SETTINGS_KEY, JSON.stringify(next)) ? next : null;
 }
@@ -195,6 +215,23 @@ export function saveVenmoHandle(playerName: string, rawHandle: string): Record<s
   else delete next[key];
   const saved = saveSettings({ venmoHandles: next });
   return saved ? { ...(saved.venmoHandles ?? {}) } : null;
+}
+
+/** Saved Cash App $cashtags (normalized player name -> clean tag without $). */
+export function getCashAppTags(): Record<string, string> {
+  return { ...(getSettings().cashAppTags ?? {}) };
+}
+
+/** Saves or clears a player's local Cash App $cashtag. Returns the updated map, or null on write failure. */
+export function saveCashAppTag(playerName: string, rawTag: string): Record<string, string> | null {
+  const key = nameKey(playerName);
+  if (!key) return null;
+  const next = getCashAppTags();
+  const clean = cleanCashAppTag(rawTag);
+  if (clean) next[key] = clean;
+  else delete next[key];
+  const saved = saveSettings({ cashAppTags: next });
+  return saved ? { ...(saved.cashAppTags ?? {}) } : null;
 }
 
 /**

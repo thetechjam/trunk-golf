@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { StakeMode } from '../types';
 import {
   allPaid,
+  barTabCopyText,
+  cashAppUrl,
+  computeBarTab,
   formatMoney,
   isPaid,
   paymentCopyText,
@@ -10,7 +13,14 @@ import {
   type Transaction,
 } from '../games/settlement';
 import { nameKey } from '../people';
-import { getVenmoHandles, saveVenmoHandle } from '../storage';
+import {
+  cleanCashAppTag,
+  cleanVenmoHandle,
+  getCashAppTags,
+  getVenmoHandles,
+  saveCashAppTag,
+  saveVenmoHandle,
+} from '../storage';
 
 interface Props {
   transactions: Transaction[];
@@ -19,18 +29,21 @@ interface Props {
   onTogglePaid?: (tx: Transaction) => void;
   /** Course or trip name used in the Venmo note and copied text. */
   label?: string;
-  /** Cash ($) shows Venmo/Cash rails; points & drinks show settle + text/copy. */
+  /** Cash ($) shows Venmo/Cash App/Apple Cash/Zelle/Bar Tab; points & drinks show settle + text/copy. */
   stakeMode?: StakeMode;
+  /** Optional full net-by-player map (includes break-even players) for Bar Tab splitting. */
+  netByName?: Record<string, number>;
 }
 
 const COPIED_MS = 2000;
 
 /**
- * The payout slip shared by single-round Settlement and multi-round TripScreen.
+ * The payout slip shared by single-round Settlement, multi-round TripScreen,
+ * and Stats Running Tab.
  *
  * Keeps each `.payment` line intact for narrow-phone wrapping while tucking
- * Mark paid, Venmo, and Copy underneath; once marked paid, the row collapses
- * down to its `✓ Paid` pill.
+ * Mark paid, Venmo, Cash App, Apple Cash / Text, and Copy (Zelle) underneath;
+ * once marked paid, the row collapses down to its `✓ Paid` pill.
  */
 export function PaymentList({
   transactions,
@@ -38,11 +51,15 @@ export function PaymentList({
   onTogglePaid,
   label,
   stakeMode = 'cash',
+  netByName,
 }: Props) {
   const isCash = stakeMode === 'cash';
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [handles, setHandles] = useState<Record<string, string>>(getVenmoHandles);
+  const [cashTags, setCashTags] = useState<Record<string, string>>(getCashAppTags);
   const [editingHandles, setEditingHandles] = useState(false);
+  const [barTabOpen, setBarTabOpen] = useState(false);
+  const [barTabRaw, setBarTabRaw] = useState('');
 
   useEffect(() => {
     if (!copiedKey) return;
@@ -50,14 +67,30 @@ export function PaymentList({
     return () => clearTimeout(t);
   }, [copiedKey]);
 
-  const copy = async (tx: Transaction, key: string) => {
+  const copyText = async (text: string, key: string) => {
     try {
-      await navigator.clipboard.writeText(paymentCopyText(tx, label, stakeMode));
+      await navigator.clipboard.writeText(text);
       setCopiedKey(key);
     } catch {
       // Clipboard unavailable (e.g. non-secure context or permission denied).
     }
   };
+
+  const effectiveNetByName = useMemo(() => {
+    if (netByName && Object.keys(netByName).length > 0) return netByName;
+    const derived: Record<string, number> = {};
+    for (const tx of transactions) {
+      derived[tx.to] = (derived[tx.to] ?? 0) + tx.amount;
+      derived[tx.from] = (derived[tx.from] ?? 0) - tx.amount;
+    }
+    return derived;
+  }, [netByName, transactions]);
+
+  const barTabAmount = Number.parseFloat(barTabRaw);
+  const barTabSplit = useMemo(
+    () => (barTabOpen ? computeBarTab(effectiveNetByName, barTabAmount) : null),
+    [barTabOpen, effectiveNetByName, barTabAmount]
+  );
 
   if (transactions.length === 0) {
     return (
@@ -75,8 +108,23 @@ export function PaymentList({
     if (saved) setHandles(saved);
     else {
       const k = nameKey(name);
-      const clean = raw.trim().replace(/^@+/, '').replace(/\s+/g, '');
+      const clean = cleanVenmoHandle(raw);
       setHandles((cur) => {
+        const next = { ...cur };
+        if (clean) next[k] = clean;
+        else delete next[k];
+        return next;
+      });
+    }
+  };
+
+  const updateCashTag = (name: string, raw: string) => {
+    const saved = saveCashAppTag(name, raw);
+    if (saved) setCashTags(saved);
+    else {
+      const k = nameKey(name);
+      const clean = cleanCashAppTag(raw);
+      setCashTags((cur) => {
         const next = { ...cur };
         if (clean) next[k] = clean;
         else delete next[k];
@@ -92,7 +140,9 @@ export function PaymentList({
         const settled = isPaid(paid, t);
         const amount = formatMoney(t.amount, stakeMode);
         const verb = isCash ? 'pays' : 'owes';
-        const handle = handles[nameKey(t.to)];
+        const k = nameKey(t.to);
+        const handle = handles[k];
+        const cashTag = cashTags[k];
         return (
           <div key={key} className={`payment-item${settled ? ' paid' : ''}`}>
             <div className="payment">
@@ -132,20 +182,43 @@ export function PaymentList({
                       {handle ? `Venmo @${handle}` : 'Venmo'}
                     </a>
                   )}
+                  {isCash && (
+                    <a
+                      className="pay-chip pay-cashapp"
+                      href={cashAppUrl(t, cashTag)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={
+                        cashTag
+                          ? `Open Cash App for ${t.from} pays ${t.to} ($${cashTag}) ${amount}`
+                          : `Open Cash App for ${t.from} pays ${t.to} ${amount}`
+                      }
+                    >
+                      {cashTag ? `Cash App $${cashTag}` : 'Cash App'}
+                    </a>
+                  )}
                   <a
                     className="pay-chip"
                     href={`sms:?&body=${encodeURIComponent(paymentCopyText(t, label, stakeMode))}`}
-                    aria-label={`Text ${t.from} ${verb} ${t.to} ${amount}`}
+                    aria-label={
+                      isCash
+                        ? `Text or Apple Cash ${t.from} ${verb} ${t.to} ${amount}`
+                        : `Text ${t.from} ${verb} ${t.to} ${amount}`
+                    }
                   >
-                    {isCash ? 'Text / Cash' : 'Text'}
+                    {isCash ? 'Apple Cash / Text' : 'Text'}
                   </a>
                   <button
                     type="button"
                     className="pay-chip"
-                    aria-label={`Copy ${t.from} ${verb} ${t.to} ${amount}`}
-                    onClick={() => void copy(t, key)}
+                    aria-label={
+                      isCash
+                        ? `Copy ${t.from} ${verb} ${t.to} ${amount} for Zelle or chat`
+                        : `Copy ${t.from} ${verb} ${t.to} ${amount}`
+                    }
+                    onClick={() => void copyText(paymentCopyText(t, label, stakeMode), key)}
                   >
-                    {copiedKey === key ? 'Copied' : 'Copy'}
+                    {copiedKey === key ? 'Copied' : isCash ? 'Zelle / Copy' : 'Copy'}
                   </button>
                 </>
               )}
@@ -161,7 +234,9 @@ export function PaymentList({
             aria-expanded={editingHandles}
             onClick={() => setEditingHandles((v) => !v)}
           >
-            <span>{editingHandles ? 'Done with Venmo handles' : 'Venmo handles'}</span>
+            <span>
+              {editingHandles ? 'Done with Venmo handles' : 'Venmo handles & Cash App'}
+            </span>
             <span aria-hidden="true">{editingHandles ? '▾' : '▸'}</span>
           </button>
           {editingHandles && (
@@ -169,30 +244,122 @@ export function PaymentList({
               {recipients.map((name) => {
                 const k = nameKey(name);
                 return (
-                  <label key={k} className="venmo-handle-row">
+                  <div key={k} className="venmo-handle-group">
                     <span className="venmo-handle-name">{name}</span>
-                    <span className="venmo-handle-field">
-                      <span className="venmo-at" aria-hidden="true">@</span>
-                      <input
-                        type="text"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        placeholder="username"
-                        aria-label={`Venmo handle for ${name}`}
-                        defaultValue={handles[k] ?? ''}
-                        onBlur={(e) => updateHandle(name, e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.currentTarget.blur();
-                          }
-                        }}
-                      />
-                    </span>
-                  </label>
+                    <div className="venmo-handle-fields">
+                      <label className="venmo-handle-field">
+                        <span className="venmo-at" aria-hidden="true">@</span>
+                        <input
+                          type="text"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          placeholder="venmo"
+                          aria-label={`Venmo handle for ${name}`}
+                          defaultValue={handles[k] ?? ''}
+                          onBlur={(e) => updateHandle(name, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                        />
+                      </label>
+                      <label className="venmo-handle-field">
+                        <span className="venmo-at" aria-hidden="true">$</span>
+                        <input
+                          type="text"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          placeholder="cashtag"
+                          aria-label={`Cash App tag for ${name}`}
+                          defaultValue={cashTags[k] ?? ''}
+                          onBlur={(e) => updateCashTag(name, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
                 );
               })}
-              <p className="venmo-handle-note">Saved on this phone to pre-fill Venmo.</p>
+              <p className="venmo-handle-note">
+                Saved only on this phone to pre-fill Venmo and Cash App links.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      {isCash && !everyoneSettled && (
+        <div className="bar-tab-wrap">
+          <button
+            type="button"
+            className="breakdown-toggle"
+            aria-expanded={barTabOpen}
+            onClick={() => setBarTabOpen((v) => !v)}
+          >
+            <span>{barTabOpen ? 'Hide Bar Tab split' : 'Settle on the Bar Tab'}</span>
+            <span aria-hidden="true">{barTabOpen ? '▾' : '▸'}</span>
+          </button>
+          {barTabOpen && (
+            <div className="bar-tab-body">
+              <p className="venmo-handle-note">
+                Apply winnings straight to the 19th-hole tab instead of passing cash around.
+              </p>
+              <label className="bar-tab-input-row">
+                <span className="bar-tab-label">Total bar tab</span>
+                <span className="venmo-handle-field bar-tab-field">
+                  <span className="venmo-at" aria-hidden="true">$</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="80"
+                    aria-label="Total bar tab in dollars"
+                    value={barTabRaw}
+                    onChange={(e) => setBarTabRaw(e.target.value)}
+                  />
+                </span>
+              </label>
+              {barTabSplit && (
+                <div className="bar-tab-result">
+                  <ul className="bar-tab-list">
+                    {barTabSplit.barPayments.map((b) => (
+                      <li key={b.name} className="bar-tab-row">
+                        <span>{b.name}</span>
+                        <span className="bar-tab-amt">{formatMoney(b.amount)} to tab</span>
+                      </li>
+                    ))}
+                    {barTabSplit.covered.map((name) => (
+                      <li key={name} className="bar-tab-row covered">
+                        <span>{name}</span>
+                        <span className="bar-tab-free">$0 · tab covered</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {barTabSplit.sidePayments.length > 0 ? (
+                    <div className="bar-tab-side">
+                      <span className="bar-tab-side-label">Still owed on the side:</span>
+                      {barTabSplit.sidePayments.map((tx) => (
+                        <div key={paymentKey(tx)} className="bar-tab-side-line">
+                          <strong>{tx.from}</strong> pays <strong>{tx.to}</strong>{' '}
+                          <span>{formatMoney(tx.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="bar-tab-even">Tab covers all bets — no side transfers left.</p>
+                  )}
+                  <button
+                    type="button"
+                    className="pay-chip"
+                    onClick={() => void copyText(barTabCopyText(barTabSplit, label), '__bar_tab__')}
+                  >
+                    {copiedKey === '__bar_tab__' ? 'Copied bar tab' : 'Copy bar tab split'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

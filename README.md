@@ -8,9 +8,10 @@ phone, and Trunk does the math — live leaderboards and running money totals
 while you play, then a settle-up summary at the end.
 
 No accounts, no sign-up, nothing to install from a store. It runs in your
-browser, works offline, and keeps everything on your device. The one feature
-that needs a server is optional: *Scan the card* sends a photo of a course's
-printed scorecard to a small serverless function to be read — see
+browser, works offline, and keeps your rounds on your device. Three optional
+features talk to small Netlify serverless functions when you tap them —
+*Scan the card* (scorecard OCR), *Nearby courses* (GPS course auto-detect), and
+*Live Link* (ephemeral 24-hour spectator / Cart 2 co-scoring rooms) — see
 [PRIVACY.md](./PRIVACY.md) for exactly what leaves the device and when.
 
 **▶️ Live app: [trunk.golf](https://trunk.golf)**
@@ -35,16 +36,26 @@ that it names every game.
 
 ## Games
 
-- **Stroke play** — gross or net
-- **Match play** — 1v1 and 2v2 best-ball
-- **Skins**
-- **Stableford**
-- **Wolf**
+- **Stroke play** — gross or net, with regular-round `X` pick-ups
+- **Match play** — 1v1 and 2v2 best-ball (with 1-tap auto-balanced teams)
+- **Skins** — carryovers, gross/net, validation and doubles toggles
+- **Stableford** — standard or modified
+- **Wolf** — partner, lone, or blind off the tee
 - **Vegas** — 2v2, scores written side by side, with an optional birdie flip
 - **Quota** — beat your own points target, set by your handicap
-- **Nassau** — 1v1 and 2v2, with manual presses
+- **Nassau** — 1v1 and 2v2, with manual and automatic cascading presses
+- **Junk** — greenies, sandies, barkies, polies, arnies, and chip-ins
+- **Nine Point** — 3-player 5-3-1, nine points split every hole
+- **Sixes (6-6-6)** — 4-player rotating 2v2 partners every six holes
+- **Bingo Bango Bongo** — first on green, closest to pin, first in hole
 - **Golf League** — Thursday-night format (A/B singles + combined team match, league points)
 - **Scramble** — teams of two to four playing one ball, with whose shot it was, a tee-shot minimum and a shotgun start
+
+Quick Picks, a Casual Handicap Estimator (*"Usually shoots ~85 / ~95 / ~105"*),
+smart game recommendations for mixed handicap spreads, Saved Crews, GPS nearby
+course auto-detect, Tee Box presets, and typed/voice quick setup (*"Me, Alex,
+Ben, Dan at Pebble, $5 skins, $10 Nassau"*) get a group off the first tee in
+seconds.
 
 Net scoring with per-hole handicap strokes is supported throughout — one stroke
 per hole down the stroke index, and a second on the hardest holes when a
@@ -72,11 +83,15 @@ drive left is spoken for or the minimum can no longer be met.
 
 ## Settling up
 
-Set a stake per game and Trunk tracks everyone's net result live during the
-round — a money ticker and per-game breakdown on the Hole and Board tabs —
-then resolves the final total into the fewest payments needed to settle the
-whole group (exactly, for up to twelve people with money to move; past that,
-at most one payment per person).
+Play for **Cash ($)**, **Points**, or **Drinks**. Set a stake per game and Trunk
+tracks everyone's net result live during the round — a pinned cumulative money
+strip with per-hole swings, `Strokes ⓘ` breakdowns, and a hole-by-hole **Money
+Swing** chart on Results — then resolves the final total into the fewest
+payments needed to settle the whole group (exactly, for up to twelve people with
+money to move; past that, at most one payment per person). Mark transfers paid,
+jump straight to **Venmo** (`@handle`), **Cash App** (`$cashtag`), **Apple Cash
+/ Text**, or **Zelle / Copy**, track unpaid carry-over balances in Stats'
+**Running Tab**, or apply winnings straight to a shared 19th-hole **Bar Tab**.
 
 ## Awards
 
@@ -85,14 +100,16 @@ The ATM, Sandbagger, Wolf's Gamble — ranked by how notable they are and capped
 so no one player takes the whole card. They show on the Results screen and on
 the shared scoreboard image, and each one cites the number behind it.
 
-## Sharing a round
+## Sharing & Live Links
 
-Results can go out as a scoreboard image, a scorecard image, or plain text —
-and the round itself can be handed to another phone by link or QR code. The
-whole round is packed into the link's fragment, so it is decoded by the other
-person's copy of Trunk and never touches a server: no account, nothing stored
-anywhere but the phones, and it opens with no signal. A round that arrives is held behind a "Keep it"
-button rather than being saved onto someone's device unasked.
+Results go out as an **Augusta Leaderboard** image, a **Thermal Clubhouse
+Receipt** image, a full scorecard image, or plain text — and the round itself
+can be handed to another phone by link or QR code. For live rounds, tap **Live**
+on the Play screen to open an optional 24-hour spectator link (`#live=CODE`) or
+Cart 2 co-scoring link (`#live=CODE&edit=TOKEN`) with conflict-free offline
+sync — still with zero accounts or installs. Offline snapshot links pack the
+whole round into the URL fragment so they open with no signal; an arriving round
+is held behind a "Keep it" button rather than saved unasked.
 
 Saved courses can be sent the same way — the other phone gets the pars and
 stroke indexes you checked, sees the card laid out before saving anything, and
@@ -178,11 +195,12 @@ pure-function scoring engine in [`src/games/`](./src/games), kept separate from
 the UI so the math is unit-tested independently. Deployed to Netlify on every
 push to `main`.
 
-The app itself has no backend. The exception is *Scan the card*: one Netlify
-Function, [`netlify/functions/scan-card.mts`](./netlify/functions/scan-card.mts),
-with its logic in [`netlify/lib/scanCard/`](./netlify/lib/scanCard) and the
-checks it shares with the browser in
-[`src/courses/scanGate.ts`](./src/courses/scanGate.ts).
+The app itself has no database or accounts. Three optional Netlify Functions
+support opt-in features: [`scan-card.mts`](./netlify/functions/scan-card.mts)
+(stateless scorecard photo OCR),
+[`nearby-courses.mts`](./netlify/functions/nearby-courses.mts) (stateless GPS
+course lookup), and [`live-room.mts`](./netlify/functions/live-room.mts)
+(ephemeral 24-hour Live Link rooms backed by Netlify Blobs).
 
 ## Scan setup (Netlify)
 

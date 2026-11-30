@@ -134,5 +134,30 @@ describe('TripScreen payment actions', () => {
     expect(links).toHaveLength(2);
     expect(links[0].textContent).toBe('Venmo @al-golf');
     expect(links[0].getAttribute('href')).toContain('recipients=al-golf');
+
+    // Cash App $cashtag saves right alongside Venmo and pre-fills cash.app/$tag/amount.
+    const cashInput = screen.getByLabelText('Cash App tag for Al');
+    await user.type(cashInput, '$algolf');
+    await user.tab();
+
+    const cashLinks = screen.getAllByRole('link', { name: /Open Cash App/i });
+    expect(cashLinks).toHaveLength(2);
+    expect(cashLinks[0].textContent).toBe('Cash App $algolf');
+    expect(cashLinks[0].getAttribute('href')).toBe('https://cash.app/$algolf/10');
+  });
+
+  it('splits a Bar Tab using round winnings and shows free-tab coverage', async () => {
+    const user = userEvent.setup();
+    const round = moneyRound();
+    render(<Settlement round={round} onChange={() => {}} />);
+
+    // Al +20, Bo -10, Cy -10. On a $60 tab ($20 each): Al pays $0 (covered), Bo & Cy pay $30 each.
+    await user.click(screen.getByRole('button', { name: /Settle on the Bar Tab/i }));
+    const tabInput = screen.getByLabelText('Total bar tab in dollars');
+    await user.type(tabInput, '60');
+
+    expect(screen.getByText('$0 · tab covered')).toBeTruthy();
+    expect(screen.getAllByText('$30 to tab')).toHaveLength(2);
+    expect(screen.getByText(/Tab covers all bets/)).toBeTruthy();
   });
 });

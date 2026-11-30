@@ -161,6 +161,13 @@ const chromiumPath = () => {
       // next
     }
   }
+  const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  try {
+    execFileSync('test', ['-x', macChrome], { stdio: 'ignore' });
+    return macChrome;
+  } catch {
+    // not installed
+  }
   return undefined; // Playwright's own download, if `npx playwright install chromium` ran
 };
 
@@ -250,7 +257,7 @@ try {
   await page.getByRole('button', { name: 'Share' }).click();
   await page.getByRole('dialog').waitFor();
   await settle(800);
-  await page.getByRole('button', { name: /^Share results$/i }).click();
+  await page.getByRole('button', { name: /^Share Scoreboard$/i }).click();
   await page.waitForFunction(() => Boolean(window.__lastBlob), null, { timeout: 20_000 });
   const dataUrl = await page.evaluate(
     () =>

@@ -150,6 +150,9 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
               onTogglePaid={handleTogglePaid}
               label={round.course}
               stakeMode={mode}
+              netByName={Object.fromEntries(
+                round.players.map((p) => [p.name, settlement.totals[p.id] ?? 0])
+              )}
             />
           )}
         </>

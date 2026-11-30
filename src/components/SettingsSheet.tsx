@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../storage';
 import type { Round } from '../types';
 import {
+  getCashAppTags,
   getSettings,
   getVenmoHandles,
   listRounds,
+  saveCashAppTag,
   saveSettings,
   saveVenmoHandle,
   SETTINGS_KEY,
@@ -101,8 +103,10 @@ export function SettingsSheet({
   const [queued, setQueued] = useState(() => listQueue().length);
   const [s, setS] = useState(getSettings);
   const [handles, setHandles] = useState<Record<string, string>>(getVenmoHandles);
+  const [cashTags, setCashTags] = useState<Record<string, string>>(getCashAppTags);
   const [newName, setNewName] = useState('');
   const [newHandle, setNewHandle] = useState('');
+  const [newCashTag, setNewCashTag] = useState('');
   // Read once the sheet is up, so the screen behind it is the one measured.
   const [layout, setLayout] = useState('');
   useEffect(() => setLayout(readLayout()), []);
@@ -196,7 +200,7 @@ export function SettingsSheet({
     window.location.reload();
   };
 
-  const savedHandleCount = Object.keys(handles).length;
+  const savedHandleCount = new Set([...Object.keys(handles), ...Object.keys(cashTags)]).size;
   const venmoPeople = (() => {
     if (view !== 'venmo') return [] as { key: string; name: string }[];
     const seen = new Map<string, string>();
@@ -204,7 +208,7 @@ export function SettingsSheet({
       const k = nameKey(entry.name);
       if (k && !seen.has(k)) seen.set(k, entry.name);
     }
-    for (const k of Object.keys(handles)) {
+    for (const k of [...Object.keys(handles), ...Object.keys(cashTags)]) {
       if (!seen.has(k)) seen.set(k, k);
     }
     return [...seen.entries()].map(([key, name]) => ({ key, name }));
@@ -218,6 +222,17 @@ export function SettingsSheet({
       setNotKept(null);
     } else {
       setNotKept(`That handle was not kept. ${notSavedReason(SETTINGS_KEY)}`);
+    }
+  };
+
+  const commitCashTag = (playerName: string, raw: string) => {
+    const saved = saveCashAppTag(playerName, raw);
+    if (saved) {
+      setCashTags(saved);
+      setS(getSettings());
+      setNotKept(null);
+    } else {
+      setNotKept(`That Cash App tag was not kept. ${notSavedReason(SETTINGS_KEY)}`);
     }
   };
 
@@ -253,33 +268,53 @@ export function SettingsSheet({
             </div>
           )}
           <p className="set-hint">
-            Save a buddy’s Venmo username so pay links pre-fill the recipient. Stored only on this
-            phone.
+            Save a buddy’s Venmo username or Cash App $cashtag so pay links pre-fill the recipient.
+            Stored only on this phone.
           </p>
           {venmoPeople.length > 0 && (
             <div className="venmo-settings-list">
               {venmoPeople.map((p) => (
-                <label key={p.key} className="venmo-row">
+                <div key={p.key} className="venmo-row">
                   <span className="venmo-name">{p.name}</span>
-                  <input
-                    className="venmo-input"
-                    type="text"
-                    inputMode="text"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    placeholder="@handle"
-                    defaultValue={handles[p.key] ? `@${handles[p.key]}` : ''}
-                    aria-label={`Venmo handle for ${p.name}`}
-                    onBlur={(e) => commitHandle(p.name, e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        commitHandle(p.name, (e.target as HTMLInputElement).value);
-                        (e.target as HTMLInputElement).blur();
-                      }
-                    }}
-                  />
-                </label>
+                  <div className="venmo-inputs">
+                    <input
+                      className="venmo-input"
+                      type="text"
+                      inputMode="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="@venmo"
+                      defaultValue={handles[p.key] ? `@${handles[p.key]}` : ''}
+                      aria-label={`Venmo handle for ${p.name}`}
+                      onBlur={(e) => commitHandle(p.name, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitHandle(p.name, (e.target as HTMLInputElement).value);
+                          (e.target as HTMLInputElement).blur();
+                        }
+                      }}
+                    />
+                    <input
+                      className="venmo-input"
+                      type="text"
+                      inputMode="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="$cashtag"
+                      defaultValue={cashTags[p.key] ? `$${cashTags[p.key]}` : ''}
+                      aria-label={`Cash App tag for ${p.name}`}
+                      onBlur={(e) => commitCashTag(p.name, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitCashTag(p.name, (e.target as HTMLInputElement).value);
+                          (e.target as HTMLInputElement).blur();
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
               ))}
             </div>
           )}
@@ -287,10 +322,12 @@ export function SettingsSheet({
             className="venmo-add"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!newName.trim() || !newHandle.trim()) return;
-              commitHandle(newName.trim(), newHandle);
+              if (!newName.trim() || (!newHandle.trim() && !newCashTag.trim())) return;
+              if (newHandle.trim()) commitHandle(newName.trim(), newHandle);
+              if (newCashTag.trim()) commitCashTag(newName.trim(), newCashTag);
               setNewName('');
               setNewHandle('');
+              setNewCashTag('');
             }}
           >
             <input
@@ -305,15 +342,25 @@ export function SettingsSheet({
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              placeholder="@handle"
+              placeholder="@venmo"
               aria-label="New Venmo handle"
               value={newHandle}
               onChange={(e) => setNewHandle(e.target.value)}
             />
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="$cashtag"
+              aria-label="New Cash App tag"
+              value={newCashTag}
+              onChange={(e) => setNewCashTag(e.target.value)}
+            />
             <button
               type="submit"
               className="btn-secondary"
-              disabled={!newName.trim() || !newHandle.trim()}
+              disabled={!newName.trim() || (!newHandle.trim() && !newCashTag.trim())}
             >
               Add
             </button>
@@ -422,11 +469,11 @@ export function SettingsSheet({
 
           <button className="set-row set-action" onClick={() => setView('venmo')}>
             <span>
-              <span className="set-label">Venmo handles</span>
+              <span className="set-label">Venmo handles &amp; Cash App</span>
               <span className="set-hint">
                 {savedHandleCount > 0
                   ? `${savedHandleCount} saved on this phone`
-                  : 'Pre-fill recipients on Venmo pay links'}
+                  : 'Pre-fill recipients on Venmo and Cash App links'}
               </span>
             </span>
             <span aria-hidden="true">›</span>
