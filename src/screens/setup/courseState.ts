@@ -104,6 +104,7 @@ export type CourseAction =
   | { type: 'toggleAdvanced' }
   | { type: 'slope'; value: number | undefined }
   | { type: 'rating'; value: number | undefined }
+  | { type: 'tee'; slope: number; rating: number }
   /** The course on screen was just saved as a favourite, from one of two buttons. */
   | {
       type: 'saved';
@@ -330,6 +331,9 @@ export function courseReducer(state: CourseState, action: CourseAction): CourseS
 
     case 'rating':
       return { ...state, rating: action.value, ratingHoles: state.holes.length };
+
+    case 'tee':
+      return { ...state, slope: action.slope, rating: action.rating, ratingHoles: state.holes.length };
 
     case 'saved':
       return {

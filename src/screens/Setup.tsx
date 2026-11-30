@@ -37,6 +37,9 @@ import { PlayersSection } from './setup/PlayersSection';
 import { CourseSection, HolesSection } from './setup/CourseSection';
 import { GamesSection, type SidePick } from './setup/GamesSection';
 import { CourseNudge } from './setup/CourseNudge';
+import { QuickSetupBar } from '../components/QuickSetupBar';
+import type { ParsedRoundSetup } from '../setupParser';
+import { resolveCourseByName } from '../courses/nearbyCourses';
 
 /** A side pick whose mode has not been chosen yet, and so follows the players. */
 type PendingPick = Omit<SidePick, 'mode'> & { mode?: SidePick['mode'] };
@@ -231,6 +234,69 @@ export function Setup({
 
   const crew = lastCrew(savedRounds);
   const roster = buildRoster(savedRounds);
+
+  /** Applies a parsed natural-language quick setup prompt onto the form. */
+  const applyQuickSetup = (parsed: ParsedRoundSetup) => {
+    setError('');
+    if (parsed.players.length > 0) {
+      const byKey = new Map<string, RosterEntry>();
+      for (const entry of roster) byKey.set(nameKey(entry.name), entry);
+      const nextPlayers: Player[] = parsed.players.map((rawName) => {
+        const hit = byKey.get(nameKey(rawName));
+        if (hit) {
+          return {
+            id: uid(),
+            name: hit.name,
+            ...(hit.index != null
+              ? { index: hit.index }
+              : hit.handicap != null
+                ? { handicap: hit.handicap }
+                : {}),
+          };
+        }
+        return { id: uid(), name: rawName };
+      });
+      setPlayers(nextPlayers);
+    }
+
+    if (parsed.games.length > 0) {
+      setGames(parsed.games);
+    }
+
+    if (
+      Object.keys(parsed.stakes).length > 0 ||
+      parsed.stakeMode !== undefined ||
+      parsed.useNet !== undefined ||
+      parsed.skinsCarryover !== undefined
+    ) {
+      setOptions((o) => ({
+        ...o,
+        ...(parsed.stakeMode !== undefined ? { stakeMode: parsed.stakeMode } : {}),
+        ...(parsed.useNet !== undefined ? { useNet: parsed.useNet } : {}),
+        ...(parsed.skinsCarryover !== undefined ? { skinsCarryover: parsed.skinsCarryover } : {}),
+        ...(Object.keys(parsed.stakes).length > 0
+          ? { stakes: { ...(o.stakes ?? {}), ...parsed.stakes } }
+          : {}),
+      }));
+    }
+
+    if (parsed.holeCount !== undefined) {
+      dispatch({ type: 'holeCount', count: parsed.holeCount });
+      if (parsed.holeCount === 9 && parsed.nine) {
+        dispatch({ type: 'nine', nine: parsed.nine });
+      }
+    }
+
+    if (parsed.course) {
+      const targetName = parsed.course;
+      setCardFromLast(false);
+      dispatch({ type: 'course', name: targetName });
+      // Auto-lookup the full scorecard in the background so pars & stroke indexes fill in cleanly.
+      void resolveCourseByName(targetName).then((full) => {
+        if (full) loadFromApi(full);
+      });
+    }
+  };
 
   // Every name this phone has seen, most recent spelling — for the name
   // field's suggestions and the "is this the same person?" check. Not the
@@ -586,6 +652,8 @@ export function Setup({
       )}
 
       {startTrip && tripBlock}
+
+      <QuickSetupBar onApply={applyQuickSetup} />
 
       <PlayersSection
         players={players}
