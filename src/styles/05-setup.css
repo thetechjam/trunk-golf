@@ -1477,6 +1477,12 @@
   font-weight: 600;
   color: var(--green-ink);
 }
+.quick-setup-listening {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--danger);
+}
 
 /* ---------- GPS Nearby Course Auto-Detect ---------- */
 .nearby-wrap {

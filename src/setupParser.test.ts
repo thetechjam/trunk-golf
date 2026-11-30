@@ -37,6 +37,18 @@ describe('parseQuickSetup natural-language round parser', () => {
     expect(points.stakeMode).toBe('points');
   });
 
+  it('handles spoken voice dictation without commas and with number words', () => {
+    const res = parseQuickSetup(
+      'Me Alex Ben and Dan at Pebble Beach nine holes five dollar skins ten dollar Nassau'
+    );
+    expect(res.players).toEqual(['Me', 'Alex', 'Ben', 'Dan']);
+    expect(res.course).toBe('Pebble Beach');
+    expect(res.holeCount).toBe(9);
+    expect(res.games).toEqual(['skins', 'nassau']);
+    expect(res.stakes).toEqual({ skins: 5, nassau: 10 });
+    expect(res.stakeMode).toBe('cash');
+  });
+
   it('returns empty when given blank input', () => {
     const res = parseQuickSetup('   ');
     expect(hasParsedContent(res)).toBe(false);

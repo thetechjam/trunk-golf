@@ -1,17 +1,25 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { gameMeta } from '../games';
 import { formatMoney } from '../games/settlement';
 import { hasParsedContent, parseQuickSetup, type ParsedRoundSetup } from '../setupParser';
 
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  length: number;
+  [index: number]: { transcript: string } | undefined;
+}
+
 interface SpeechRecognitionLike {
   lang: string;
+  continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onresult: ((e: { results: ArrayLike<SpeechRecognitionResultLike> }) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort: () => void;
 }
 
 type SpeechCtor = new () => SpeechRecognitionLike;
@@ -36,13 +44,32 @@ interface Props {
  */
 export function QuickSetupBar({ onApply }: Props) {
   const [text, setText] = useState('');
-  const [appliedNote, setAppliedNote] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const stoppingRef = useRef(false);
 
   const canVoice = useMemo(() => speechCtor() !== null, []);
   const parsed = useMemo(() => parseQuickSetup(text), [text]);
   const ready = hasParsedContent(parsed);
+
+  // Clean up any active speech recognition session on unmount.
+  useEffect(() => {
+    return () => {
+      const rec = recRef.current;
+      recRef.current = null;
+      if (rec) {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
 
   const previewChips = useMemo(() => {
     if (!ready) return [];
@@ -82,18 +109,35 @@ export function QuickSetupBar({ onApply }: Props) {
     return chips;
   }, [parsed, ready]);
 
+  const stopVoice = () => {
+    const rec = recRef.current;
+    stoppingRef.current = true;
+    setListening(false);
+    if (!rec) return;
+    try {
+      rec.stop();
+    } catch {
+      try {
+        rec.abort();
+      } catch {
+        // ignore
+      }
+      recRef.current = null;
+    }
+  };
+
   const apply = () => {
     if (!ready) return;
+    if (listening) stopVoice();
     const summary = previewChips.join(' · ');
     onApply(parsed);
     setText('');
-    setAppliedNote(`Filled: ${summary}`);
+    setStatusNote(`Filled: ${summary}`);
   };
 
   const toggleVoice = () => {
-    if (listening) {
-      recRef.current?.stop();
-      setListening(false);
+    if (listening || recRef.current) {
+      stopVoice();
       return;
     }
     const Ctor = speechCtor();
@@ -101,22 +145,54 @@ export function QuickSetupBar({ onApply }: Props) {
     try {
       const rec = new Ctor();
       rec.lang = 'en-US';
-      rec.interimResults = false;
+      // Keep listening across natural pauses between names/games and stream
+      // interim words live so stopping early never drops what was already said.
+      rec.continuous = true;
+      rec.interimResults = true;
       rec.maxAlternatives = 1;
+      stoppingRef.current = false;
+
       rec.onresult = (e) => {
-        const transcript = e.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          setText(transcript);
-          setAppliedNote(null);
+        const parts: string[] = [];
+        for (let i = 0; i < e.results.length; i++) {
+          const piece = e.results[i]?.[0]?.transcript?.trim();
+          if (piece) parts.push(piece);
+        }
+        const combined = parts.join(' ').trim();
+        if (combined) {
+          setText(combined);
+          setStatusNote(null);
         }
       };
-      rec.onerror = () => setListening(false);
-      rec.onend = () => setListening(false);
+
+      rec.onerror = (e) => {
+        const code = e?.error;
+        recRef.current = null;
+        setListening(false);
+        if (stoppingRef.current || code === 'aborted') return;
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setStatusNote('Microphone permission denied — type or use your keyboard mic.');
+        } else if (code === 'no-speech') {
+          setStatusNote('Didn’t catch that — tap the mic and try again.');
+        } else {
+          setStatusNote('Voice input unavailable right now — type or use your keyboard mic.');
+        }
+      };
+
+      rec.onend = () => {
+        recRef.current = null;
+        stoppingRef.current = false;
+        setListening(false);
+      };
+
       recRef.current = rec;
+      setStatusNote(null);
       setListening(true);
       rec.start();
     } catch {
+      recRef.current = null;
       setListening(false);
+      setStatusNote('Voice input couldn’t start — type or use your keyboard mic.');
     }
   };
 
@@ -129,7 +205,7 @@ export function QuickSetupBar({ onApply }: Props) {
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            if (appliedNote) setAppliedNote(null);
+            if (statusNote) setStatusNote(null);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && ready) {
@@ -137,7 +213,11 @@ export function QuickSetupBar({ onApply }: Props) {
               apply();
             }
           }}
-          placeholder='Quick fill: "Me, Alex, Ben at Pebble, $5 skins"'
+          placeholder={
+            listening
+              ? 'Listening… say players, course & games'
+              : 'Quick fill: "Me, Alex, Ben at Pebble, $5 skins"'
+          }
           aria-label="Quick round setup"
           autoComplete="off"
         />
@@ -148,16 +228,28 @@ export function QuickSetupBar({ onApply }: Props) {
             onClick={toggleVoice}
             aria-label={listening ? 'Stop voice setup' : 'Voice round setup'}
             aria-pressed={listening}
-            title={listening ? 'Stop listening' : 'Speak round setup'}
+            title={listening ? 'Tap to stop listening' : 'Speak round setup'}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="9" y="2" width="6" height="12" rx="3" />
-              <path d="M5 10a7 7 0 0 0 14 0" />
-              <line x1="12" y1="19" x2="12" y2="22" />
-            </svg>
+            {listening ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="3" />
+              </svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10a7 7 0 0 0 14 0" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+            )}
           </button>
         )}
       </div>
+
+      {listening && (
+        <p className="quick-setup-listening" role="status">
+          Listening… tap the square to stop
+        </p>
+      )}
 
       {ready && (
         <div className="quick-setup-preview">
@@ -174,9 +266,9 @@ export function QuickSetupBar({ onApply }: Props) {
         </div>
       )}
 
-      {!ready && appliedNote && (
+      {!ready && !listening && statusNote && (
         <p className="quick-setup-note" role="status">
-          {appliedNote}
+          {statusNote}
         </p>
       )}
     </div>

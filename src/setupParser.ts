@@ -69,16 +69,55 @@ function titleCaseName(raw: string): string {
     .join(' ');
 }
 
+const NUMBER_WORDS: Record<string, string> = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+  eleven: '11',
+  twelve: '12',
+  fifteen: '15',
+  eighteen: '18',
+  twenty: '20',
+  twentyfive: '25',
+  fifty: '50',
+  hundred: '100',
+};
+
+/** Normalizes common speech-to-text phrasing ("five dollar skins", "nine holes", "six six six"). */
+function normalizeSpoken(input: string): string {
+  let out = input
+    .replace(/\bsix\s+six\s+six\b/gi, '6-6-6')
+    .replace(/\btwo\s+v\s+two\b/gi, '')
+    .replace(/\btwenty[\s-]+five\b/gi, '25')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|eighteen|twenty|fifty|hundred)\b(?=\s+(?:dollars?|bucks?|pts?|points?|drinks?|beers?|holes?|skins?|nassau|wolf|vegas|sixes|stableford|junk|match|stroke|bbb|bingo))/gi, (w) => {
+      return NUMBER_WORDS[w.toLowerCase()] ?? w;
+    });
+  // Also handle suffix spoken numbers ("skins five dollars", "wolf two bucks")
+  out = out.replace(
+    /\b(skins?|nassau|wolf|vegas|sixes|stableford|junk|bbb)\s+(?:for\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|fifty)\b/gi,
+    (_m, game: string, num: string) => `${game} ${NUMBER_WORDS[num.toLowerCase()] ?? num}`
+  );
+  return out;
+}
+
 /**
  * Deterministic, offline-first natural-language parser for 1st-tee quick setup.
  *
  * Examples:
  * - "Me, Alex, Ben, Dan at Pebble Beach, $5 skins, $10 nassau"
+ * - "Me Alex Ben and Dan at Pebble Beach five dollar skins ten dollar Nassau"
  * - "Jesse, Sam, Al, Bo — 9 holes Wolf $2 and Junk"
  * - "Alex, Ben, Chris, Dan playing Sixes and Bingo Bango Bongo for drinks"
  */
 export function parseQuickSetup(input: string): ParsedRoundSetup {
-  const raw = input.trim();
+  const raw = normalizeSpoken(input.trim());
   const empty: ParsedRoundSetup = { players: [], games: [], stakes: {} };
   if (!raw) return empty;
 
@@ -186,6 +225,7 @@ export function parseQuickSetup(input: string): ParsedRoundSetup {
 
   // 6. Remaining tokens before games/course are player names
   // Strip lead-in phrasing like "Start a round with ..." or "Playing ..."
+  const rawPlayersHadCommas = raw.includes(',');
   working = working
     .replace(/^\s*(?:start(?:\s+a)?(?:\s+new)?\s+round\s+)?(?:playing|play|with)\s+/i, '')
     .replace(/\b(?:playing|play)\b/gi, ' , ')
@@ -194,25 +234,37 @@ export function parseQuickSetup(input: string): ParsedRoundSetup {
 
   const seen = new Set<string>();
   const players: string[] = [];
-  for (const part of working.split(',')) {
-    const cleaned = part.replace(/\b\d+(?:\.\d+)?\b/g, '').trim();
-    if (!cleaned) continue;
-    // Allow "Me" as an explicit first-person player token, skip generic filler words
-    const lower = cleaned.toLowerCase();
-    if (lower !== 'me' && STOP_PLAYER_WORDS.has(lower)) continue;
-    // Reject overly long non-name phrases (> 3 words)
-    const words = cleaned.split(/\s+/).filter(Boolean);
-    if (words.length === 0 || words.length > 3) continue;
-    if (words.every((w) => w.toLowerCase() !== 'me' && STOP_PLAYER_WORDS.has(w.toLowerCase()))) {
-      continue;
-    }
-    const name = titleCaseName(cleaned);
-    if (!name) continue;
+  const pushName = (candidate: string) => {
+    const name = titleCaseName(candidate);
+    if (!name) return;
     const key = name.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
       players.push(name);
     }
+  };
+
+  for (const part of working.split(',')) {
+    const cleaned = part.replace(/\b\d+(?:\.\d+)?\b/g, '').trim();
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (lower !== 'me' && STOP_PLAYER_WORDS.has(lower)) continue;
+
+    const words = cleaned
+      .split(/\s+/)
+      .filter((w) => w && (w.toLowerCase() === 'me' || !STOP_PLAYER_WORDS.has(w.toLowerCase())));
+    if (words.length === 0) continue;
+
+    // Spoken dictation omits commas ("Me Alex Ben and Dan" -> ["Me Alex Ben", "Dan"]).
+    // When the original input had no commas and a chunk has 2+ words (or starts with "Me"),
+    // split each word into a player name so voice dictation works effortlessly.
+    if (!rawPlayersHadCommas && (words.length >= 3 || (words.length === 2 && words[0].toLowerCase() === 'me'))) {
+      for (const w of words) pushName(w);
+      continue;
+    }
+
+    if (words.length > 3) continue;
+    pushName(words.join(' '));
   }
 
   return {
