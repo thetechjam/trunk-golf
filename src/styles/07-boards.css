@@ -180,6 +180,39 @@
   font-size: var(--fs-md);
   color: var(--ink);
 }
+/* Sixes rows are rotating 2v2 segments (not places 1-2-3), and each segment
+   carries both a four-player matchup and a result sentence — too wide for two
+   side-by-side columns on a phone. Stack the result cleanly under the matchup. */
+.board-sixes .board-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 6px;
+}
+.board-sixes .board-row + .board-row {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.board-sixes .board-rank {
+  display: none;
+}
+.board-sixes .board-name {
+  width: 100%;
+}
+.board-sixes .board-name-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.25;
+}
+.board-sixes .board-detail {
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--green-ink);
+  text-wrap: pretty;
+}
 .board-note,
 .board-foot {
   font-size: var(--fs-sm);
