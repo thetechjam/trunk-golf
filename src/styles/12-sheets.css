@@ -689,11 +689,25 @@
 .venmo-settings-list {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+.venmo-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.venmo-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.venmo-input {
+  min-width: 0;
+  font-size: 1rem;
 }
 .venmo-add {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
@@ -701,9 +715,13 @@
 .venmo-add input {
   min-width: 0;
   padding: 8px 10px;
-  font-size: var(--fs-sm);
+  font-size: 1rem;
+}
+.venmo-add input:first-child {
+  grid-column: 1 / -1;
 }
 .venmo-add .btn-secondary {
+  grid-column: 1 / -1;
   padding: 8px 12px;
-  min-height: 36px;
+  min-height: 40px;
 }

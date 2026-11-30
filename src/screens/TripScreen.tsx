@@ -349,6 +349,7 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
               paid={trip.paid}
               onTogglePaid={handleTogglePaid}
               label={trip.name}
+              netByName={Object.fromEntries(ledger.players.map((p) => [p.name, p.total]))}
             />
             <div className="trip-share-actions">
               <button

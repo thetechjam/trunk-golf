@@ -377,27 +377,38 @@ export function togglePaid(
   return next.length ? next : undefined;
 }
 
-/** Short Venmo note naming the course or trip. */
+/** Short plain-ASCII Venmo note naming the course or trip (avoids middots that deep-link parsers mangle). */
 export function paymentNote(label?: string): string {
   const clean = label?.trim();
-  return clean ? `Trunk · ${clean}` : 'Trunk golf';
+  return clean ? `Trunk - ${clean}` : 'Trunk golf';
 }
 
 /**
- * Venmo universal link pre-filled with the transfer amount, note, and optional
- * saved recipient handle. When no handle is saved, leaves `recipients` out so
- * tapping opens Venmo ready to pick the buddy and pay.
+ * Venmo universal link targeting `account.venmo.com/pay` directly (skipping the
+ * `venmo.com` redirect hop that re-encodes spaces into literal `+` signs in the
+ * Venmo mobile app) with `%20`-encoded parameters and optional saved handle.
  */
 export function venmoUrl(tx: Transaction, label?: string, recipientHandle?: string): string {
   const amount = Number.isInteger(tx.amount) ? String(tx.amount) : tx.amount.toFixed(2);
   const handle = recipientHandle?.trim().replace(/^@+/, '').replace(/\s+/g, '');
-  const params = new URLSearchParams({
-    txn: 'pay',
-    ...(handle ? { recipients: handle } : {}),
-    amount,
-    note: paymentNote(label),
-  });
-  return `https://venmo.com/?${params.toString()}`;
+  const pairs: [string, string][] = [
+    ['txn', 'pay'],
+    ...(handle ? ([['recipients', handle]] as [string, string][]) : []),
+    ['amount', amount],
+    ['note', paymentNote(label)],
+  ];
+  return `https://account.venmo.com/pay?${pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+}
+
+/**
+ * Cash App universal link pre-filled with the saved $cashtag and exact amount.
+ * When no $cashtag is saved, opens cash.app so the user can pick their buddy.
+ */
+export function cashAppUrl(tx: Transaction, recipientTag?: string): string {
+  const amount = Number.isInteger(tx.amount) ? String(tx.amount) : tx.amount.toFixed(2);
+  const tag = recipientTag?.trim().replace(/^\$+/, '').replace(/\s+/g, '');
+  if (!tag) return 'https://cash.app/';
+  return `https://cash.app/$${encodeURIComponent(tag)}/${amount}`;
 }
 
 /** Single-line copy text for pasting a payment into group chat, Zelle, or Cash App. */
@@ -409,4 +420,91 @@ export function paymentCopyText(
   const clean = label?.trim();
   const verb = mode === 'cash' ? 'pays' : 'owes';
   return `${tx.from} ${verb} ${tx.to} ${formatMoney(tx.amount, mode)}${clean ? ` (${clean})` : ''}`;
+}
+
+export interface BarTabSplit {
+  tabAmount: number;
+  /** Exact dollars each golfer pays toward the clubhouse tab (sums to tabAmount). */
+  barPayments: { name: string; amount: number }[];
+  /** Winners whose entire bar share is covered ($0 toward the tab). */
+  covered: string[];
+  /** Any remaining side transfers if the bar tab was smaller than someone's winnings. */
+  sidePayments: Transaction[];
+}
+
+const BAR_TAB_ID = '__bar_tab__';
+
+/**
+ * Applies golf winnings/losses directly to a shared clubhouse bar tab.
+ *
+ * Splits `tabAmount` evenly across everyone in `netByName`, offsets each
+ * player's share by their round net, and models the bar itself as a creditor
+ * so `settleTransactions` produces exact, zero-sum, fewest-payment splits:
+ * - When the tab is large enough, winners get a free/discounted tab and
+ *   `sidePayments` is empty.
+ * - When someone won more than their share of the tab, their tab is $0 and
+ *   `sidePayments` shows the remaining cash owed on top.
+ */
+export function computeBarTab(
+  netByName: Record<string, number>,
+  tabAmount: number
+): BarTabSplit | null {
+  const names = Object.keys(netByName);
+  if (names.length === 0 || !Number.isFinite(tabAmount) || tabAmount <= 0) return null;
+
+  const tabCents = Math.round(tabAmount * 100);
+  if (tabCents <= 0) return null;
+
+  const base = Math.floor(tabCents / names.length);
+  const rem = tabCents - base * names.length;
+
+  const adjTotals: Record<string, number> = { [BAR_TAB_ID]: tabCents / 100 };
+  const nameById: Record<string, string> = { [BAR_TAB_ID]: BAR_TAB_ID };
+  const covered: string[] = [];
+
+  names.forEach((name, i) => {
+    const shareCents = base + (i < rem ? 1 : 0);
+    const netCents = Math.round((netByName[name] ?? 0) * 100);
+    const adjCents = netCents - shareCents;
+    if (adjCents >= 0) covered.push(name);
+    adjTotals[name] = adjCents / 100;
+    nameById[name] = name;
+  });
+
+  const allTx = settleTransactions(adjTotals, nameById);
+  const barPayments: { name: string; amount: number }[] = [];
+  const sidePayments: Transaction[] = [];
+
+  for (const tx of allTx) {
+    if (tx.to === BAR_TAB_ID) {
+      barPayments.push({ name: tx.from, amount: tx.amount });
+    } else {
+      sidePayments.push(tx);
+    }
+  }
+  barPayments.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+
+  return {
+    tabAmount: tabCents / 100,
+    barPayments,
+    covered,
+    sidePayments,
+  };
+}
+
+/** Multi-line plain text for pasting the bar tab split into group chat. */
+export function barTabCopyText(split: BarTabSplit, label?: string): string {
+  const clean = label?.trim();
+  const header = `Bar tab ${formatMoney(split.tabAmount)}${clean ? ` (${clean})` : ''}`;
+  const lines = [header];
+  for (const b of split.barPayments) {
+    lines.push(`${b.name}: ${formatMoney(b.amount)} to tab`);
+  }
+  for (const name of split.covered) {
+    lines.push(`${name}: $0 (covered)`);
+  }
+  for (const tx of split.sidePayments) {
+    lines.push(`Side settle: ${tx.from} pays ${tx.to} ${formatMoney(tx.amount)}`);
+  }
+  return lines.join('\n');
 }

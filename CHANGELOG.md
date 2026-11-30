@@ -7,7 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+Trunk v2: a daylight-ready Clubhouse redesign, three new side games (**Nine Point**, **Sixes**, **Bingo Bango Bongo**), **Zero-App Live Links** for spectators and Cart 2 co-scoring, **First-Tee Intelligence** (GPS nearby courses, tee presets, quick-type and voice setup, smart spread recommendations), **Saved Crews**, **Running Tab** unpaid balances, **Ryder Cup** multi-round trips, **Thermal Trunk Receipt** share cards, **Money Swing** charts, **Cash / Points / Drinks** stake modes, **Bar Tab** splitting, and **Cash App / Venmo / Apple Cash / Zelle** settlement rails — all still local-first with zero accounts.
+
 ### Added
+- **Clubhouse Daylight & Twilight Dark themes** (`src/styles/`): warm scorecard
+  linen, Augusta pine and brushed brass for outdoor sunlight readability,
+  paired with a refined deep-pine dark theme (following system appearance by
+  default, with Glare mode preserved). Custom transparent 3D clubhouse art on
+  Home, Walkthrough, and Awards.
+- **Zero-App Live Link & Multi-Cart Sync** (`netlify/functions/live-room.mts`,
+  `src/liveSync.ts`, `src/screens/LiveViewer.tsx`, `src/components/LiveRoomSheet.tsx`):
+  one tap on Play opens an optional 24-hour ephemeral live room (`#live=CODE`)
+  for read-only spectators and an optional Cart 2 co-scoring link
+  (`#live=CODE&edit=TOKEN`) with conflict-free per-`(hole, player)` LWW
+  merging, offline delta queueing, and an inline QR code. No login required.
+- **First-Tee Intelligence** (`netlify/functions/nearby-courses.mts`,
+  `src/courses/nearbyCourses.ts`, `src/courses/teePresets.ts`,
+  `src/setupParser.ts`, `src/components/QuickSetupBar.tsx`): opt-in GPS nearby
+  course auto-detect (multi-provider OSM + offline snapshot fallback), 1-tap
+  par-scaled USGA Tee Box presets (`Black / Blue / White / Gold / Red`), and
+  natural-language + continuous browser voice round setup (*"Me, Alex, Ben,
+  Dan at Pebble, $5 skins, $10 Nassau"*).
+- **Three new games**: **Nine Point** (`src/games/nines.ts`, 3-player 5-3-1),
+  **Sixes (6-6-6)** (`src/games/sixes.ts`, rotating 2v2 partners every six
+  holes), and **Bingo Bango Bongo** (`src/games/bbb.ts`, first on green,
+  closest to pin, first in hole).
+- **Smart game recommendations & Auto-Balance 2v2 Teams**
+  (`src/games/recommendations.ts`, `src/games/teamBalance.ts`): 1-tap team
+  balancing by handicap on 2v2 games, plus automatic format suggestions in
+  Setup when a group has a 6+ stroke handicap spread.
+- **Casual & majority-golfer usability**: **Quick picks** game packs, **Casual
+  Handicap Estimator** (*"Usually shoots ~85 / ~95 / ~105"*), **Cash / Points /
+  Drinks** stake modes, regular-round **`X` Pickup** (Net Double Bogey),
+  pinned cumulative Money Strip with separate hole-swing pill, **`Strokes ⓘ`**
+  per-game popover, and **Finish-Early** match settlement choice (*Settle as it
+  stands* vs. *Push unfinished matches*).
+- **Saved Crews, Running Tab & Ryder Cup Trips** (`src/storage.ts`,
+  `src/screens/Stats.tsx`, `src/screens/TripScreen.tsx`): save named friend
+  rosters for 1-tap Setup recall (included in backups), track carry-over unpaid
+  balances across rounds in Stats, and run two-team Ryder Cup points across
+  multi-round trips.
+- **19th Hole Receipt, Money Swing Chart & Expanded Settlement Rails**
+  (`src/shareCard.ts`, `src/components/MoneySwingChart.tsx`,
+  `src/components/PaymentList.tsx`): interactive hole-by-hole Money Swing SVG
+  chart, tabbed Results (`Settle`, `Boards`, `Swing`, `Awards`), 2-tab Share
+  sheet with live preview of both **Augusta Leaderboard** and **Thermal
+  Clubhouse Receipt** PNG cards, paid tracking, **Venmo** (`@handle`), **Cash
+  App** (`$cashtag`), **Apple Cash / Text**, **Zelle / Copy**, and **Settle on
+  the Bar Tab** split calculator.
 - **A landing page**, at `/welcome/` on the site: what Trunk does, the games,
   how a round goes and what stays on the phone, for people who have not opened
   the app yet. It is a static page beside the app with no script; the app at
@@ -181,6 +230,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a group that never plays for money.
 
 ### Changed
+- **Home screen re-architecture**: added a compact Season Pulse strip, 1-tap
+  Play Again rematch card, compact 3-column mode grid (`Trip`, `Scramble`,
+  `League`), and green paid settlement badges on recent round cards.
+- **Play screen one-screen fit & zero-delay scoring**: tightened vertical
+  spacing so all 4 players sit cleanly above the sticky footer, eliminated
+  layout shift on the SwingTicker, and removed tap delay on `Next Hole →`.
 - **Stakes go on the game tiles in New Round.** A picked game's tile shows
   its own `$` field and unit under the name ("$ 5 per skin"); last time's
   stakes still fill in. While a picked game
@@ -277,6 +332,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can take two lines for it.
 
 ### Fixed
+- **v2 audit & QA sweep**: fixed `All 18` sticky scorecard column overlap,
+  incomplete-round Nassau settlement math, paid-status badge color on Home,
+  course name `"tm"` suffix artifacts, desktop/tablet modal sheet widths,
+  sticky footer gradient clearance, `Par 3/4/5/6` popover anchoring, 9
+  undefined CSS custom property references, iOS Safari zoom on Ryder Cup and
+  handle inputs, and updated `PRIVACY.md` / `public/privacy.html` for GPS,
+  Live Links, and voice setup.
 - **A phone turned sideways lays out the Hole tab's strips properly.** The
   Wolf, Nassau and Junk strips sit two to a row there, in a two-column grid
   that had no answer for an odd number of them — one game left its strip at

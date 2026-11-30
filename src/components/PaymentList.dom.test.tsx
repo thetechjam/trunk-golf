@@ -41,8 +41,9 @@ describe('Settlement payment actions', () => {
     // Two transfers: Bo -> Al $10, Cy -> Al $10.
     const venmoLinks = screen.getAllByRole('link', { name: /Open Venmo/i });
     expect(venmoLinks).toHaveLength(2);
-    expect(venmoLinks[0].getAttribute('href')).toContain('https://venmo.com/?txn=pay&amount=10');
-    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk+%C2%B7+Torrey+Pines');
+    expect(venmoLinks[0].getAttribute('href')).toContain('https://account.venmo.com/pay?txn=pay&amount=10');
+    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk%20-%20Torrey%20Pines');
+    expect(venmoLinks[0].getAttribute('href')).not.toContain('+');
     expect(screen.queryByText('All settled')).toBeNull();
 
     // Mark first payment paid.
@@ -69,7 +70,7 @@ describe('Settlement payment actions', () => {
     expect(current.paid).toBeUndefined();
   });
 
-  it('copies one formatted payment line to the clipboard', async () => {
+  it('copies one formatted payment line to the clipboard on the Zelle rail', async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
@@ -80,10 +81,11 @@ describe('Settlement payment actions', () => {
     const round = moneyRound();
     render(<Settlement round={round} onChange={() => {}} />);
 
+    await user.click(screen.getByRole('radio', { name: 'Zelle' }));
     const copyBtn = screen.getByRole('button', { name: /Copy Bo pays Al \$10/i });
     await user.click(copyBtn);
     expect(writeText).toHaveBeenCalledWith('Bo pays Al $10 (Torrey Pines)');
-    expect(copyBtn.textContent).toBe('Copied');
+    expect(copyBtn.textContent).toBe('Copied ✓');
   });
 });
 
@@ -132,7 +134,36 @@ describe('TripScreen payment actions', () => {
 
     const links = screen.getAllByRole('link', { name: /Open Venmo/i });
     expect(links).toHaveLength(2);
-    expect(links[0].textContent).toBe('Venmo @al-golf');
+    expect(links[0].textContent).toBe('Venmo ›');
     expect(links[0].getAttribute('href')).toContain('recipients=al-golf');
+    expect(screen.getAllByText('@al-golf')).toHaveLength(2);
+
+    // Switch to Cash App rail: shows Cash App handles as a clean subtitle and pre-fills cash.app/$tag/amount.
+    await user.click(screen.getByRole('radio', { name: 'Cash App' }));
+    await user.click(screen.getByRole('button', { name: /Cash App \$cashtags/i }));
+    const cashInput = screen.getByLabelText('Cash App tag for Al');
+    await user.type(cashInput, '$algolf');
+    await user.tab();
+
+    const cashLinks = screen.getAllByRole('link', { name: /Open Cash App/i });
+    expect(cashLinks).toHaveLength(2);
+    expect(cashLinks[0].textContent).toBe('Cash App ›');
+    expect(cashLinks[0].getAttribute('href')).toBe('https://cash.app/$algolf/10');
+    expect(screen.getAllByText('$algolf')).toHaveLength(2);
+  });
+
+  it('splits a Bar Tab using round winnings and shows free-tab coverage', async () => {
+    const user = userEvent.setup();
+    const round = moneyRound();
+    render(<Settlement round={round} onChange={() => {}} />);
+
+    // Al +20, Bo -10, Cy -10. On a $60 tab ($20 each): Al pays $0 (covered), Bo & Cy pay $30 each.
+    await user.click(screen.getByRole('tab', { name: 'Bar Tab' }));
+    const tabInput = screen.getByLabelText('Total bar tab in dollars');
+    await user.type(tabInput, '60');
+
+    expect(screen.getByText('$0 · tab covered')).toBeTruthy();
+    expect(screen.getAllByText('$30 to tab')).toHaveLength(2);
+    expect(screen.getByText(/Tab covers all bets/)).toBeTruthy();
   });
 });

@@ -1,16 +1,20 @@
 # Trunk — Roadmap
 
-Trunk (formerly Press) is a mobile PWA for tracking golf side games. **v1 is
-intentionally local-only, no-login, and offline-first** — one scorekeeper runs a
-round for the group on one phone, then shares the results text. This doc
+Trunk (formerly Press) is a mobile PWA for tracking golf side games. **Trunk is
+local-first, no-login, and offline-first** — one scorekeeper can run a full
+round on one phone with zero signal, or optionally turn on a 24-hour Live Link
+so other carts follow along or co-score without installing anything. This doc
 captures what's built, what's deferred, and how to expand without a rewrite.
 
 ## Shipped
 
 - **Games with correct scoring engines** (`src/games/*`): stroke play, match play,
-  skins, Stableford (standard + modified), Wolf (partner / lone / blind), Nassau
-  (front/back/total) with a **manual press** button, Vegas (2v2, optional birdie
-  flip), Quota (gross card against a handicap-set target), Junk.
+  skins (with carryovers, validation & doubles toggles), Stableford (standard +
+  modified), Wolf (partner / lone / blind), Nassau (front/back/total) with
+  manual + automatic cascading presses, Vegas (2v2, optional birdie flip),
+  Quota (gross card against a handicap-set target), Junk, **Nine Point**
+  (3-player 5-3-1), **Sixes (6-6-6)** (rotating 2v2 partners every six holes),
+  and **Bingo Bango Bongo** (first on green, closest to pin, first in hole).
 - **Junk** (`src/games/junk.ts`, `src/components/JunkControls.tsx`): the one
   game here that derives nothing. A sandie is a par out of a bunker and the card
   shows a 4, so six of them — greenie, sandie, barkie, arnie, chip-in, polie —
@@ -113,6 +117,31 @@ captures what's built, what's deferred, and how to expand without a rewrite.
   (`options.scramble`) and whose ball was played on each shot (`shots`). A
   tee-shot minimum, a shotgun start and a Tee shots card per team on the
   Board and Results. Design: `docs/dev/specs/2026-11-18-press-scramble-design.md`.
+- **Zero-App Live Link & Multi-Cart Sync** (`netlify/functions/live-room.mts`,
+  `src/liveSync.ts`, `src/screens/LiveViewer.tsx`): optional 24-hour ephemeral
+  Netlify Blobs live rooms (`#live=CODE` spectator view and
+  `#live=CODE&edit=TOKEN` Cart 2 co-scoring) with conflict-free per-`(hole,
+  player)` LWW merging, offline delta queueing, and inline QR sharing. No
+  accounts or installs required.
+- **First-Tee Intelligence** (`netlify/functions/nearby-courses.mts`,
+  `src/courses/nearbyCourses.ts`, `src/courses/teePresets.ts`,
+  `src/setupParser.ts`, `src/games/recommendations.ts`): opt-in GPS nearby
+  course auto-detect, 1-tap par-scaled USGA Tee Box presets, natural-language
+  and browser voice round setup, Quick Picks, Casual Handicap Estimator, 1-tap
+  Auto-Balance 2v2 Teams, and smart format recommendations for mixed-skill
+  groups.
+- **Saved Crews, Running Tab & Ryder Cup Trips** (`src/storage.ts`,
+  `src/screens/Stats.tsx`, `src/screens/TripScreen.tsx`): named recurring
+  rosters with 1-tap Setup recall, carry-over unpaid balances across rounds in
+  Stats, and two-team Ryder Cup cup-points tracking across multi-round trips.
+- **Clubhouse Daylight & Twilight Themes, Money Swing & Trunk Receipt**
+  (`src/styles/`, `src/components/MoneySwingChart.tsx`, `src/shareCard.ts`,
+  `src/components/PaymentList.tsx`): daylight-first Clubhouse linen + Augusta
+  pine design system, interactive hole-by-hole Money Swing SVG chart, both
+  **Augusta Leaderboard** and **Thermal Clubhouse Receipt** PNG share cards,
+  Cash / Points / Drinks stake modes, regular-round `X` pickup, paid tracking,
+  Venmo (`@handle`), Cash App (`$cashtag`), Apple Cash / Text, Zelle / Copy,
+  and a 19th-hole **Bar Tab** split calculator.
 
 ## Where data lives today
 
@@ -120,22 +149,23 @@ Everything is in **localStorage**, per browser, per device:
 
 - `press.rounds.v1` — saved/finished rounds
 - `press.courses.v1` — favorite courses
+- `press.crews.v1` — saved crews
+- `press.settings.v1` — appearance, preferences, and local Venmo / Cash App handles
 
-Nothing is *synced* between devices, and nothing is stored anywhere but the
-browser that wrote it. This is by design (no database, no cost, works with zero
-signal on the course). Scan the card sends a photo to one stateless function and
-keeps nothing; rounds and courses never leave the browser. A round can be
-handed to another phone as a snapshot —
-by backup file, or by the share link, which carries it in the URL fragment
-rather than through a server — but the two copies then go their own ways.
-Keeping them in step is what accounts and sync are for, below.
+Nothing is synced across accounts, and permanent history never leaves the
+browser unless you export a backup or share a link. Three optional serverless
+functions exist on Netlify — `/api/scan-card` (stateless scorecard OCR),
+`/api/nearby-courses` (stateless GPS course lookup), and `/api/live-room`
+(optional 24-hour ephemeral live-round rooms in Netlify Blobs that expire
+automatically). Keeping cross-device history synced permanently is what
+accounts and cloud sync are for, below.
 
 ## Deferred features
 
 | Feature | Notes |
 |---|---|
-| Accounts + cloud sync | History follows you across devices; enables everything below. |
-| Live multi-phone sync | Each player scores on their own phone; join a round via a game code; leaderboards sync in real time. Sharing a round by link covers the snapshot and the handover; *simultaneous* scoring is the part that needs a server. |
+| Accounts + cloud sync | Optional cross-device history sync (or encrypted sync code); enables permanent multi-device history and pooled league standings. |
+| ~~Live multi-phone sync~~ | **Shipped (v2)** via optional 24-hour Zero-App Live Links (`#live=CODE` spectator view + `#live=CODE&edit=TOKEN` Cart 2 co-scoring on Netlify Blobs, no accounts). |
 | ~~Cross-round stats / history~~ | **Shipped local-only** via the Stats screen (`stats.ts`) — scoring average, best round, skins, money, all derived from `press.rounds.v1`. *Cross-device* history still needs accounts + sync. |
 | ~~Automatic Nassau presses~~ | **Shipped** — setup toggle, with presses derived from the card by `autoPressStarts()` rather than stored, so correcting a score re-decides them. Presses cascade: a press that goes 2 down presses again. |
 | ~~Course database~~ | **Shipped** via OpenGolfAPI course search (keyless + CORS, so no backend needed; returns per-hole par and `handicap_index`). Coverage is US-strong; Favorite Courses covers gaps and offline use. |

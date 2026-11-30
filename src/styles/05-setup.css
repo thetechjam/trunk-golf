@@ -879,6 +879,54 @@
   background: color-mix(in srgb, var(--fairway) 18%, var(--card));
   color: var(--fairway);
 }
+.spread-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 9px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line));
+  background: color-mix(in srgb, var(--gold) var(--tint), var(--card));
+}
+.spread-rec-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.spread-rec-head {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold-ink);
+}
+.spread-rec-reason {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--ink);
+}
+.spread-rec-btn {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--green-600);
+  background: var(--green-600);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:root.dark .spread-rec-btn {
+  border-color: var(--fairway);
+  background: color-mix(in srgb, var(--fairway) 18%, var(--card));
+  color: var(--fairway);
+}
 .hcp-est-wrap {
   margin-top: 8px;
 }

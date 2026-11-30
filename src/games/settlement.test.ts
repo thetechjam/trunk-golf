@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   allPaid,
+  barTabCopyText,
+  cashAppUrl,
+  computeBarTab,
   computeSettlement,
   formatMoney,
   isPaid,
@@ -948,19 +951,66 @@ describe('payment tracking, Venmo links, and copy text', () => {
     expect(togglePaid(backToOne, txCents)).toBeUndefined();
   });
 
-  it('builds pre-filled Venmo universal links and copy text', () => {
-    const url = new URL(venmoUrl(tx, 'Pebble Beach'));
-    expect(url.origin).toBe('https://venmo.com');
+  it('builds pre-filled Venmo universal links on account.venmo.com/pay with %20 spaces (no literal +) and copy text', () => {
+    const raw = venmoUrl(tx, 'Pebble Beach');
+    expect(raw).not.toContain('+');
+    expect(raw).toContain('note=Trunk%20-%20Pebble%20Beach');
+    const url = new URL(raw);
+    expect(url.origin).toBe('https://account.venmo.com');
+    expect(url.pathname).toBe('/pay');
     expect(url.searchParams.get('txn')).toBe('pay');
     expect(url.searchParams.get('amount')).toBe('25');
-    expect(url.searchParams.get('note')).toBe('Trunk · Pebble Beach');
+    expect(url.searchParams.get('note')).toBe('Trunk - Pebble Beach');
 
     const centsUrl = new URL(venmoUrl(txCents));
     expect(centsUrl.searchParams.get('amount')).toBe('12.50');
     expect(centsUrl.searchParams.get('note')).toBe('Trunk golf');
 
-    expect(paymentNote('  Bandon Trip  ')).toBe('Trunk · Bandon Trip');
+    expect(paymentNote('  Bandon Trip  ')).toBe('Trunk - Bandon Trip');
     expect(paymentCopyText(tx, 'Pebble Beach')).toBe('Bo pays Al $25 (Pebble Beach)');
     expect(paymentCopyText(txCents)).toBe('Cy pays Al $12.50');
+  });
+
+  it('builds Cash App universal links with or without a saved $cashtag', () => {
+    expect(cashAppUrl(tx, '$al-golf')).toBe('https://cash.app/$al-golf/25');
+    expect(cashAppUrl(txCents, '  al_golf  ')).toBe('https://cash.app/$al_golf/12.50');
+    expect(cashAppUrl(tx)).toBe('https://cash.app/');
+    expect(cashAppUrl(tx, '$$$')).toBe('https://cash.app/');
+  });
+
+  it('splits a clubhouse bar tab cleanly when the tab covers all winnings', () => {
+    const split = computeBarTab({ Al: 20, Bo: -10, Cy: -10, Di: 0 }, 80);
+    expect(split).not.toBeNull();
+    expect(split!.tabAmount).toBe(80);
+    expect(split!.covered).toEqual(['Al']);
+    expect(split!.sidePayments).toEqual([]);
+    const totalToBar = split!.barPayments.reduce((s, p) => s + p.amount, 0);
+    expect(totalToBar).toBe(80);
+    expect(split!.barPayments).toEqual([
+      { name: 'Bo', amount: 30 },
+      { name: 'Cy', amount: 30 },
+      { name: 'Di', amount: 20 },
+    ]);
+    expect(barTabCopyText(split!, 'Torrey Pines')).toContain('Bar tab $80 (Torrey Pines)');
+    expect(barTabCopyText(split!, 'Torrey Pines')).toContain('Al: $0 (covered)');
+  });
+
+  it('computes exact bar payments plus remaining side transfers when winnings exceed bar share', () => {
+    const split = computeBarTab({ Al: 25, Bo: -15, Cy: -10, Di: 0 }, 40);
+    expect(split).not.toBeNull();
+    expect(split!.covered).toEqual(['Al']);
+    const totalToBar = split!.barPayments.reduce((s, p) => s + p.amount, 0);
+    const totalToAl = split!.sidePayments
+      .filter((t) => t.to === 'Al')
+      .reduce((s, t) => s + t.amount, 0);
+    expect(totalToBar).toBe(40);
+    expect(totalToAl).toBe(15);
+    expect(barTabCopyText(split!)).toContain('Side settle:');
+  });
+
+  it('returns null for empty or non-positive bar tab amounts', () => {
+    expect(computeBarTab({}, 80)).toBeNull();
+    expect(computeBarTab({ Al: 10, Bo: -10 }, 0)).toBeNull();
+    expect(computeBarTab({ Al: 10, Bo: -10 }, -20)).toBeNull();
   });
 });

@@ -19,21 +19,21 @@
 }
 @keyframes hole-in-next {
   from {
-    opacity: 0;
-    transform: translateX(16px);
+    opacity: 0.92;
+    transform: translateX(8px);
   }
 }
 @keyframes hole-in-prev {
   from {
-    opacity: 0;
-    transform: translateX(-16px);
+    opacity: 0.92;
+    transform: translateX(-8px);
   }
 }
 .slide-next {
-  animation: hole-in-next 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: hole-in-next 0.11s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .slide-prev {
-  animation: hole-in-prev 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: hole-in-prev 0.11s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .slide-next,
@@ -354,12 +354,13 @@
   font-size: var(--fs-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  /* The most-tapped control in the app — roughly 72 taps a round. Without
-     this the :active scale below snapped in and out with no ramp at all. */
-  transition: transform var(--press) var(--ease-out);
+  /* The most-tapped control in the app — roughly 72 taps a round. Snappy 60ms
+     press ramp so rapid scoring across four players feels immediate. */
+  transition: transform 60ms var(--ease-out);
 }
 .score-chip-num {
   line-height: 1;
+  pointer-events: none;
 }
 .score-chip-sub {
   font-family: var(--font-body);
@@ -368,6 +369,7 @@
   letter-spacing: 0.03em;
   color: var(--muted);
   line-height: 1;
+  pointer-events: none;
 }
 .score-chip[aria-checked='true'] .score-chip-sub {
   color: inherit;
@@ -1169,9 +1171,17 @@
   padding-top: calc(8px + env(safe-area-inset-top));
   gap: 6px;
 }
-/* Eliminate 300ms double-tap delay across every Play control, including Next Hole. */
+/* Eliminate 300ms double-tap delay across Play containers and controls. */
+.screen.play .hole-view,
+.screen.play .steppers,
+.screen.play .stepper,
+.screen.play .score-chips,
+.screen.play .score-chip-group,
 .screen.play button {
   touch-action: manipulation;
+}
+.cta-progress {
+  pointer-events: none;
 }
 .screen.play .bar .btn-ghost,
 .screen.play .bar .live-pill {
@@ -1219,9 +1229,12 @@
 .screen.play .score-num {
   font-size: 1.45rem;
 }
+.swing-slot {
+  min-height: 30px;
+}
 .play-foot {
   padding-top: 4px;
-  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
 }
 .play-foot::before {
   height: 12px;
@@ -1230,4 +1243,5 @@
   padding: 12px 18px;
   min-height: 48px;
   font-size: var(--fs-xl);
+  transition: transform 60ms var(--ease-out);
 }

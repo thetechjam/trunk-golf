@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { GameOptions, GameType, Player, StakeMode } from '../../types';
 import { GAMES, gameMeta } from '../../games';
 import { GAME_RULES } from '../../games/rules';
+import { recommendGamesForSpread } from '../../games/recommendations';
 import { canScoreNet } from '../../games/scoring';
 import { MATCH_ALLOWANCE } from '../../games/handicap';
 import { TeamPicker, type Assign } from '../../components/TeamPicker';
@@ -154,6 +155,17 @@ export function GamesSection({
 
   const isPackActive = (packGames: GameType[]) =>
     packGames.length === games.length && packGames.every((g) => games.includes(g));
+  const recommendation = onApplyPack ? recommendGamesForSpread(namedPlayers, games) : null;
+
+  const applyRecommendation = () => {
+    if (!onApplyPack || !recommendation) return;
+    const keptStakes: Partial<Record<GameType, number>> = {};
+    for (const g of recommendation.games) {
+      const existing = options.stakes[g];
+      if (existing && existing > 0) keptStakes[g] = existing;
+    }
+    onApplyPack(recommendation.games, keptStakes);
+  };
 
   return (
     <>
@@ -184,6 +196,21 @@ export function GamesSection({
                 );
               })}
             </div>
+            {recommendation && (
+              <div className="spread-rec" role="region" aria-label="Recommended games for handicap spread">
+                <div className="spread-rec-copy">
+                  <strong className="spread-rec-head">{recommendation.headline}</strong>
+                  <span className="spread-rec-reason">{recommendation.reason}</span>
+                </div>
+                <button
+                  type="button"
+                  className="spread-rec-btn"
+                  onClick={applyRecommendation}
+                >
+                  Use these
+                </button>
+              </div>
+            )}
           </div>
         )}
         <div className="game-list">

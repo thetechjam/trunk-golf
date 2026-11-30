@@ -180,6 +180,39 @@
   font-size: var(--fs-md);
   color: var(--ink);
 }
+/* Sixes rows are rotating 2v2 segments (not places 1-2-3), and each segment
+   carries both a four-player matchup and a result sentence — too wide for two
+   side-by-side columns on a phone. Stack the result cleanly under the matchup. */
+.board-sixes .board-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 6px;
+}
+.board-sixes .board-row + .board-row {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.board-sixes .board-rank {
+  display: none;
+}
+.board-sixes .board-name {
+  width: 100%;
+}
+.board-sixes .board-name-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.25;
+}
+.board-sixes .board-detail {
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--green-ink);
+  text-wrap: pretty;
+}
 .board-note,
 .board-foot {
   font-size: var(--fs-sm);
@@ -455,53 +488,178 @@
 .payment + .payment {
   margin-top: 6px;
 }
-.payment-item {
+.pay-controls {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
-.payment-item + .payment-item {
-  padding-top: 8px;
+.pay-mode-seg .seg-btn {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: var(--fs-sm);
+}
+.pay-rail-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.pay-rail-btn {
+  min-height: 34px;
+  padding: 5px 4px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--swap) ease, color var(--swap) ease, box-shadow var(--swap) ease;
+}
+.pay-rail-btn.active {
+  background: var(--card);
+  color: var(--green-ink);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(17, 35, 27, 0.1);
+}
+:root.dark .pay-rail-btn.active {
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--fairway) 35%, var(--line));
+}
+.payment-rows {
+  display: flex;
+  flex-direction: column;
+}
+.payment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+.payment-row + .payment-row {
   border-top: 1px solid var(--line);
 }
-.payment-item.paid .payment {
-  color: var(--muted);
+.pay-check {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  margin: -4px 0 -4px -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
 }
-.payment-item.paid .payment strong,
-.payment-item.paid .pay-amount {
+.pay-check-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: background-color var(--swap) ease, border-color var(--swap) ease;
+}
+.pay-check.checked .pay-check-box {
+  background: var(--under);
+  border-color: var(--under);
+}
+:root.dark .pay-check.checked .pay-check-box {
+  color: var(--bg);
+}
+.payment-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.payment-info {
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-md);
+}
+.payment-handle-sub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.payment-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.payment-row.paid .payment-who,
+.payment-row.paid .payment-who strong,
+.payment-row.paid .pay-amount {
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
 }
-.payment-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+.payment-cta-wrap {
+  flex: none;
 }
-.pay-chip {
+.pay-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 36px;
-  padding: 5px 12px;
-  border-radius: var(--r-pill);
+  padding: 6px 12px;
+  border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--ink);
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: 700;
   line-height: 1.1;
   text-decoration: none;
-  cursor: pointer;
+  white-space: nowrap;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.pay-toggle.active {
-  border-color: var(--under);
+.pay-cta-primary {
+  border-color: color-mix(in srgb, var(--green-600) 45%, var(--line));
+  background: color-mix(in srgb, var(--green-600) 10%, var(--card));
+  color: var(--green-ink);
+}
+:root.dark .pay-cta-primary {
+  border-color: color-mix(in srgb, var(--fairway) 40%, var(--line));
+  background: color-mix(in srgb, var(--fairway) 14%, var(--card));
+  color: var(--fairway);
+}
+.pay-settled-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--under) 14%, var(--card));
   color: var(--under-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.bar-tab-copy {
+  align-self: flex-start;
+  max-width: none;
 }
 .venmo-handles-wrap {
-  margin-top: 8px;
+  margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
@@ -535,6 +693,7 @@
   background: var(--bg);
   min-height: 36px;
   flex: 0 1 180px;
+  min-width: 0;
 }
 .venmo-at {
   color: var(--muted);
@@ -560,6 +719,87 @@
   margin: 0;
   font-size: var(--fs-xs);
   color: var(--muted);
+}
+.bar-tab-wrap {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.bar-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.bar-tab-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bar-tab-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.bar-tab-field {
+  flex: 0 1 140px;
+}
+.bar-tab-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.bar-tab-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bar-tab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.bar-tab-amt {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.92em;
+  color: var(--ink);
+}
+.bar-tab-free {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--under-ink);
+}
+.bar-tab-side {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-xs);
+}
+.bar-tab-side-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+.bar-tab-side-line {
+  color: var(--ink);
+}
+.bar-tab-even {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--under-ink);
 }
 .pay-amount {
   margin-left: auto;
