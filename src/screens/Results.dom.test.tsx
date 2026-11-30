@@ -75,31 +75,38 @@ describe('the foot of the screen', () => {
     }
   });
 
-  it('puts both pictures and the round’s own link in the sheet', async () => {
+  it('splits image sharing and sending the round itself into two clean tabs', async () => {
     show();
     await userEvent.click(screen.getByRole('button', { name: 'Share' }));
 
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByRole('button', { name: 'Share results' })).toBeTruthy();
-    expect(within(sheet).getByRole('button', { name: 'Share scorecard' })).toBeTruthy();
-    // What each one actually produces, which "Results" and "Scorecard" side by
-    // side never said.
-    expect(within(sheet).getByText('The scoreboard, as an image')).toBeTruthy();
-    expect(within(sheet).getByText('Every hole, as an image')).toBeTruthy();
-    // And, below the rule, the round itself.
-    expect(within(sheet).getByText(/or send the round itself/i)).toBeTruthy();
+    // Tab 1 (Image & Text) has a 3-way format picker, one primary share button, and copy text.
+    expect(within(sheet).getByRole('tab', { name: 'Image & Text' })).toBeTruthy();
+    expect(within(sheet).getByRole('tab', { name: 'Send Round' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Scoreboard' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Receipt' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Scorecard' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Share Scoreboard' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Copy text summary' })).toBeTruthy();
+
+    // Switching format updates the single primary CTA.
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Scorecard' }));
+    expect(within(sheet).getByRole('button', { name: 'Share Scorecard' })).toBeTruthy();
+
+    // Tab 2 (Send Round) holds the QR code and offline round link.
+    await userEvent.click(within(sheet).getByRole('tab', { name: 'Send Round' }));
     await waitFor(() =>
-      expect(within(sheet).getByRole('button', { name: 'Send the link' })).toBeTruthy()
+      expect(within(sheet).getByRole('button', { name: 'Send round link' })).toBeTruthy()
     );
   });
 
   it('still falls back to text when a picture cannot be built', async () => {
     // The button for this was dropped because the fallback already fires on
     // its own. That is only true while it actually does.
-    vi.mocked(renderShareCard).mockRejectedValueOnce(new Error('no canvas'));
+    vi.mocked(renderShareCard).mockRejectedValue(new Error('no canvas'));
     show();
     await userEvent.click(screen.getByRole('button', { name: 'Share' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Share results' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Share Scoreboard' }));
 
     await waitFor(() => expect(written).toHaveLength(1));
     expect(written[0]).toContain('Half Moon Bay');
@@ -152,28 +159,45 @@ describe('the order of the screen', () => {
   const withAward = (): Partial<Round> => ({
     scores: { ...round().scores, 1: { p1: 4, p2: 8 } },
   });
-  const follows = (a: Element, b: Element) =>
-    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it('puts who pays whom straight under the hero, then the awards, then the boards', () => {
+  it('opens on the Settle tab directly under the hero and switches cleanly to Boards, Swing, and Awards', async () => {
     const { container } = show(withAward());
     const hero = container.querySelector('.winner-hero');
+    const tabs = container.querySelector('.results-tabs');
     const settlement = container.querySelector('.settlement');
-    const awards = container.querySelector('.awards');
-    const boards = container.querySelector('.boards');
-    expect(hero && settlement && awards && boards).toBeTruthy();
-    // Nothing between the hero and the money.
-    expect(hero!.nextElementSibling).toBe(settlement);
-    expect(follows(settlement!, awards!)).toBe(true);
-    expect(follows(awards!, boards!)).toBe(true);
+    expect(hero && tabs && settlement).toBeTruthy();
+    // Tab bar sits straight under the hero, with settlement active by default.
+    expect(hero!.nextElementSibling).toBe(tabs);
+    expect(tabs!.nextElementSibling).toBe(settlement);
+    expect(container.querySelector('.boards')).toBeNull();
+    expect(container.querySelector('.awards')).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Boards' }));
+    expect(container.querySelector('.boards')).toBeTruthy();
+    expect(container.querySelector('.settlement')).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Swing' }));
+    expect(container.querySelector('.swing-chart')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('tab', { name: /Awards/ }));
+    expect(container.querySelector('.awards')).toBeTruthy();
   });
 
-  it('keeps the settlement first, with its stakes to fill in, when nothing is at stake', () => {
+  it('keeps the settlement tab first, with its stakes to fill in, when nothing is at stake', () => {
     const { container } = show({ ...withAward(), options: { ...round().options, stakes: {} } });
     const settlement = container.querySelector('.settlement');
-    const awards = container.querySelector('.awards');
     expect(settlement?.textContent).toContain('Set a stake');
-    expect(follows(settlement!, awards!)).toBe(true);
+    expect(screen.queryByRole('tab', { name: 'Swing' })).toBeNull();
+    expect(screen.getByRole('tab', { name: /Awards/ })).toBeTruthy();
+  });
+
+  it('uses Points tab label and hides payment settlement actions for points rounds', () => {
+    const { container } = show({
+      options: { ...round().options, stakeMode: 'points', stakes: { skins: 2 } },
+    });
+    expect(screen.getByRole('tab', { name: 'Points' })).toBeTruthy();
+    expect(container.querySelector('.settlement .payments')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Mark (paid|settled)/i })).toBeNull();
   });
 });
 
@@ -209,7 +233,7 @@ describe('the backup card', () => {
     expect(screen.queryByRole('button', { name: 'Save a backup' })).toBeNull();
   });
 
-  it('follows the settle-up on the round just finished, ahead of the awards', () => {
+  it('follows the settle-up on the round just finished', () => {
     // Bo's 8 is a Snowman, so there is an award to place.
     const { container } = showFinished(
       { justFinished: true },
@@ -217,16 +241,16 @@ describe('the backup card', () => {
     );
     const card = container.querySelector('.keep-rounds');
     const settlement = container.querySelector('.settlement');
-    const awards = container.querySelector('.awards');
-    expect(card && settlement && awards).toBeTruthy();
+    const tabs = container.querySelector('.results-tabs');
+    expect(card && settlement && tabs).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save a backup' })).toBeTruthy();
     expect(follows(settlement!, card!)).toBe(true);
-    expect(follows(card!, awards!)).toBe(true);
     // Nothing above the result.
     expect(container.querySelector('.results-meta')!.previousElementSibling).toBe(
       container.querySelector('header.bar')
     );
-    expect(container.querySelector('.winner-hero')!.nextElementSibling).toBe(settlement);
+    expect(container.querySelector('.winner-hero')!.nextElementSibling).toBe(tabs);
+    expect(tabs!.nextElementSibling).toBe(settlement);
   });
 
   it('once answered, holds the Home Screen card back for the session', async () => {

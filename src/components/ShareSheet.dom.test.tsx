@@ -21,9 +21,9 @@ afterEach(() => {
 });
 
 describe('ShareSheet navigator.share payloads', () => {
-  it('shares the results image with no title so iOS does not attach extra text', async () => {
+  it('shares the scoreboard image with no title so iOS does not attach extra text', async () => {
     const user = userEvent.setup();
-    vi.mocked(renderShareCard).mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }));
+    vi.mocked(renderShareCard).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
     const share = vi.fn().mockResolvedValue(undefined);
     const canShare = vi.fn().mockReturnValue(true);
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
@@ -37,7 +37,7 @@ describe('ShareSheet navigator.share payloads', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: 'Share results' }));
+    await user.click(screen.getByRole('button', { name: 'Share Scoreboard' }));
     expect(share).toHaveBeenCalledTimes(1);
     const payload = share.mock.calls[0][0] as ShareData;
     expect(payload.files).toHaveLength(1);
@@ -47,7 +47,7 @@ describe('ShareSheet navigator.share payloads', () => {
 
   it('falls back to sharing only the summary text with no boilerplate title', async () => {
     const user = userEvent.setup();
-    vi.mocked(renderShareCard).mockRejectedValueOnce(new Error('canvas failed'));
+    vi.mocked(renderShareCard).mockRejectedValue(new Error('canvas failed'));
     const share = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
 
@@ -59,7 +59,7 @@ describe('ShareSheet navigator.share payloads', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: 'Share results' }));
+    await user.click(screen.getByRole('button', { name: 'Share Scoreboard' }));
     expect(share).toHaveBeenCalledWith({ text: 'Al won' });
   });
 
@@ -93,9 +93,9 @@ describe('ShareSheet navigator.share payloads', () => {
     expect(screen.getByRole('button', { name: 'Copied text summary' })).toBeTruthy();
   });
 
-  it('toggles between Scoreboard and Receipt image styles', async () => {
+  it('switches between Scoreboard, Receipt, and Scorecard formats with live preview', async () => {
     const user = userEvent.setup();
-    vi.mocked(renderShareCard).mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }));
+    vi.mocked(renderShareCard).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
     const share = vi.fn().mockResolvedValue(undefined);
     const canShare = vi.fn().mockReturnValue(true);
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
@@ -110,7 +110,7 @@ describe('ShareSheet navigator.share payloads', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Receipt' }));
-    await user.click(screen.getByRole('button', { name: 'Share results' }));
+    await user.click(screen.getByRole('button', { name: 'Share Receipt' }));
     expect(renderShareCard).toHaveBeenCalledWith(expect.anything(), 'receipt');
   });
 });

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { SendRound } from './SendRound';
 import { ShareSheet } from './ShareSheet';
 import { SettingsSheet } from './SettingsSheet';
@@ -49,6 +50,7 @@ describe('what a share link is', () => {
 
   it('is said on the results share sheet too', async () => {
     render(<ShareSheet round={{ ...round, status: 'finished' }} summary="Al won" onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Send Round' }));
     expect(await screen.findByText(NOT_ENCRYPTED, {}, { timeout: 5000 })).toBeTruthy();
   });
 });

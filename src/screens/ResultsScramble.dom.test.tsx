@@ -68,10 +68,10 @@ describe('one team', () => {
   });
 
   it('puts whose drives were used in the text it shares', async () => {
-    vi.mocked(renderShareCard).mockRejectedValueOnce(new Error('no canvas'));
+    vi.mocked(renderShareCard).mockRejectedValue(new Error('no canvas'));
     show(one);
     await userEvent.click(screen.getByRole('button', { name: 'Share' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Share results' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Share Scoreboard' }));
     await waitFor(() => expect(written).toHaveLength(1));
     expect(written[0]).toContain('Tee shots: Jesse 2, Sam 1, Al 0');
     expect(written[0]).toContain('via Trunk · trunk.golf');
@@ -79,7 +79,7 @@ describe('one team', () => {
 });
 
 describe('two teams', () => {
-  it('keeps the usual winner, and a tee shots card per team', () => {
+  it('keeps the usual winner, and a tee shots card per team on the Boards tab', async () => {
     show(
       scrambleRound({
         teams: [
@@ -92,9 +92,10 @@ describe('two teams', () => {
       })
     );
     expect(document.querySelector('.winner-line')!.textContent).toBe('Hackers wins');
+    expect(document.querySelector('.results-sub')!.textContent).toContain('2 teams');
+    await userEvent.click(screen.getByRole('tab', { name: 'Boards' }));
     expect(screen.getByRole('region', { name: 'Tee shots, Hackers' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Tee shots, Fore Play' })).toBeTruthy();
-    expect(document.querySelector('.results-sub')!.textContent).toContain('2 teams');
   });
 });
 
@@ -142,8 +143,9 @@ describe('the backup card on a one-team scramble', () => {
     const { container } = showJustFinished(two);
     const card = container.querySelector('.keep-rounds')!;
     const settlement = container.querySelector('.settlement')!;
+    const share = container.querySelector('.share-open')!;
     expect(card && settlement).toBeTruthy();
     expect(follows(settlement, card)).toBe(true);
-    expect(follows(card, container.querySelector('.boards')!)).toBe(true);
+    expect(follows(card, share)).toBe(true);
   });
 });

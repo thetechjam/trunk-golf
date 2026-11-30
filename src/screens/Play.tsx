@@ -24,7 +24,8 @@ import { GearIcon, PencilIcon } from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { EditHandicaps } from '../components/EditHandicaps';
 import { EditGames } from '../components/EditGames';
-import { SendRound } from '../lazyScreens';
+import { LiveRoomSheet, SendRound } from '../lazyScreens';
+import { stampScoreDiff, useLiveSync } from '../liveSync';
 import {
   cellState,
   editSpoken,
@@ -89,10 +90,28 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const [showHcp, setShowHcp] = useState(false);
   const [showGames, setShowGames] = useState(false);
+  const [showLive, setShowLive] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [cardEdit, setCardEdit] = useState<CardEdit | null>(null);
   const toastRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+
+  /** Stamps per-cell LWW timestamps on local edits while a live room is active. */
+  const commitChange = (next: Round) => {
+    if (next.live?.code) {
+      const now = Date.now();
+      const scoreTs = stampScoreDiff(round, next, now);
+      onChange({
+        ...next,
+        updatedAt: Math.max(now, (round.updatedAt ?? 0) + 1),
+        live: { ...next.live, scoreTs },
+      });
+    } else {
+      onChange(next);
+    }
+  };
+
+  const { status: liveStatus, lastSyncedAt, syncNow } = useLiveSync(round, onChange);
 
   // The "back to" line goes by itself. It holds focus after Undo, so hand
   // focus to the title first rather than let it fall to the page.
@@ -162,7 +181,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
 
   const setScoreAt = (holeNumber: number, playerId: string, value: number | null) => {
     setWarn(null);
-    onChange(scoredAt(holeNumber, playerId, value));
+    commitChange(scoredAt(holeNumber, playerId, value));
   };
 
   /**
@@ -190,7 +209,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
 
   const togglePickup = (playerId: string) => {
     setWarn(null);
-    onChange(pickupAt(hole.number, playerId));
+    commitChange(pickupAt(hole.number, playerId));
   };
 
   /**
@@ -202,14 +221,14 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
     const after = cellState(next, holeNumber, playerId);
     if (sameCell(before, after)) return;
     setWarn(null);
-    onChange(next);
+    commitChange(next);
     setCardEdit({ holeNumber, playerId, before, after, at: Date.now() });
   };
 
   /** Put back that one cell, on the round as it is now. */
   const undoCardEdit = () => {
     if (!cardEdit || justEdited()) return;
-    onChange(restoreCell(round, cardEdit.holeNumber, cardEdit.playerId, cardEdit.before));
+    commitChange(restoreCell(round, cardEdit.holeNumber, cardEdit.playerId, cardEdit.before));
     setCardEdit({ ...cardEdit, undone: true });
     // The button just pressed goes away; keep focus where the news is.
     toastRef.current?.focus({ preventScroll: true });
@@ -227,19 +246,19 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
   const setScore = (playerId: string, value: number | null) =>
     setScoreAt(hole.number, playerId, value);
 
-  const setPresses = (presses: number[]) => onChange({ ...round, presses });
+  const setPresses = (presses: number[]) => commitChange({ ...round, presses });
   const setPar = (holeNumber: number, par: number) =>
-    onChange({
+    commitChange({
       ...round,
       holes: round.holes.map((h) => (h.number === holeNumber ? { ...h, par } : h)),
     });
-  const setJunk = (junk: JunkClaims) => onChange({ ...round, junk });
-  const setBbb = (bbb: BbbClaims) => onChange({ ...round, bbb });
+  const setJunk = (junk: JunkClaims) => commitChange({ ...round, junk });
+  const setBbb = (bbb: BbbClaims) => commitChange({ ...round, bbb });
 
   const setWolf = (choice: WolfChoice) => {
     const wolfPlayerId =
       round.wolf[hole.number]?.wolfPlayerId ?? wolfForHole(round, hole)!;
-    onChange({
+    commitChange({
       ...round,
       wolf: { ...round.wolf, [hole.number]: { wolfPlayerId, choice } },
     });
@@ -327,7 +346,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
     round.games.some((g) => g === 'nassau' || g === 'matchPlay' || g === 'sixes');
 
   const setIncompleteChoice = (incompleteMatch: 'standing' | 'push') => {
-    onChange({
+    commitChange({
       ...round,
       options: { ...round.options, incompleteMatch },
     });
@@ -432,9 +451,32 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
             Results
           </button>
         ) : (
-          <button className="btn-ghost" onClick={tryFinish}>
-            Finish
-          </button>
+          <div className="play-bar-actions">
+            <button
+              type="button"
+              className={`live-pill${
+                round.live?.code
+                  ? liveStatus === 'offline'
+                    ? ' active offline'
+                    : ' active'
+                  : ''
+              }`}
+              onClick={() => setShowLive(true)}
+              aria-label={
+                round.live?.code
+                  ? liveStatus === 'offline'
+                    ? 'Live link (offline, queued)'
+                    : 'Live link active'
+                  : 'Share live link'
+              }
+            >
+              <span className="live-dot" aria-hidden="true" />
+              Live
+            </button>
+            <button className="btn-ghost" onClick={tryFinish}>
+              Finish
+            </button>
+          </div>
         )}
       </header>
 
@@ -508,7 +550,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           onBbb={setBbb}
           onPar={setPar}
           onShot={(teamId, shot, member) =>
-            onChange(creditShot(round, hole.number, teamId, shot, member))
+            commitChange(creditShot(round, hole.number, teamId, shot, member))
           }
         />
       )}
@@ -517,17 +559,17 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
         <>
           {/* Only worth a row once there are three cards to choose between. */}
           {jumpTargets.length >= 3 && <BoardJump targets={jumpTargets} />}
-          {showMoney && <MoneyBoard round={round} onChange={onChange} />}
+          {showMoney && <MoneyBoard round={round} onChange={commitChange} />}
           <section className="boards">
             {round.options.league ? (
               <LeagueBoard
                 round={round}
-                onSetHandicap={(id, n) => onChange(setFirstNightHandicap(round, id, n))}
+                onSetHandicap={(id, n) => commitChange(setFirstNightHandicap(round, id, n))}
                 onSetEnded={(ended) => {
                   const league = { ...round.options.league! };
                   if (ended) league.ended = true;
                   else delete league.ended;
-                  onChange({ ...round, options: { ...round.options, league } });
+                  commitChange({ ...round, options: { ...round.options, league } });
                 }}
               />
             ) : (
@@ -696,16 +738,28 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
         />
       )}
 
+      {showLive && (
+        <Suspense fallback={null}>
+          <LiveRoomSheet
+            round={round}
+            syncStatus={liveStatus}
+            lastSyncedAt={lastSyncedAt}
+            onSyncNow={syncNow}
+            onChange={onChange}
+            onClose={() => setShowLive(false)}
+          />
+        </Suspense>
+      )}
       {handingOver && (
         <Suspense fallback={null}>
           <SendRound round={round} onClose={() => setHandingOver(false)} />
         </Suspense>
       )}
       {showHcp && (
-        <EditHandicaps round={round} onChange={onChange} onClose={() => setShowHcp(false)} />
+        <EditHandicaps round={round} onChange={commitChange} onClose={() => setShowHcp(false)} />
       )}
       {showGames && (
-        <EditGames round={round} onChange={onChange} onClose={() => setShowGames(false)} />
+        <EditGames round={round} onChange={commitChange} onClose={() => setShowGames(false)} />
       )}
     </div>
   );

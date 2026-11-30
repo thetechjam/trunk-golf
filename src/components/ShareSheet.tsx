@@ -1,48 +1,126 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Round } from '../types';
 import { Sheet } from './Sheet';
 import { ShareQr } from './ShareQr';
 import { useShareLink, sendLink } from '../shareTarget';
 import { ShareIcon } from '../icons';
-import { renderShareCard, type ShareCardStyle } from '../shareCard';
+import { renderShareCard } from '../shareCard';
 import { renderScorecardCard } from '../scorecardCard';
+
+type ShareTab = 'recap' | 'link';
+type ImageFormat = 'scoreboard' | 'receipt' | 'scorecard';
+
+interface FormatMeta {
+  id: ImageFormat;
+  label: string;
+  filename: string;
+  hint: string;
+}
+
+const FORMATS: FormatMeta[] = [
+  {
+    id: 'scoreboard',
+    label: 'Scoreboard',
+    filename: 'trunk-results.png',
+    hint: 'Standings and payout summary as a scoreboard image.',
+  },
+  {
+    id: 'receipt',
+    label: 'Receipt',
+    filename: 'trunk-receipt.png',
+    hint: 'Clubhouse thermal receipt sized for group chats.',
+  },
+  {
+    id: 'scorecard',
+    label: 'Scorecard',
+    filename: 'trunk-scorecard.png',
+    hint: 'Every hole and player total on one scorecard image.',
+  },
+];
 
 interface Props {
   round: Round;
-  /** Plain-text summary, used when a picture cannot be shared. */
+  /** Plain-text summary, used for Copy text and when an image cannot be rendered. */
   summary: string;
   onClose: () => void;
 }
 
 /**
- * Everything you can do with a finished round, in one place.
- *
- * This replaces five controls stacked at the foot of the Results screen — two
- * image buttons, a text fallback, a link button and an unrelated edit. They
- * had accreted one at a time, and three of them were identical ghost rows that
- * read as equals despite being a fallback, a capability, and an edit.
- *
- * The grouping is the point, and it is the distinction the old stack lost: the
- * two buttons at the top send a *picture of the result*, and the code below
- * the rule sends *the round itself*, which the person on the other end can
- * open, keep and settle from. A rule between them says that better than three
- * rows in a column ever did.
+ * Clean 2-tab Share sheet:
+ * - "Image & Text": pick Scoreboard, Receipt, or Scorecard with a live preview,
+ *   one primary Share CTA, and a quiet Copy text summary button.
+ * - "Send Round": QR code + offline round link above the fold so another phone
+ *   can open, keep, and settle from the full round.
  */
 export function ShareSheet({ round, summary, onClose }: Props) {
   const state = useShareLink(round);
-  const [busy, setBusy] = useState<'results' | 'scorecard' | null>(null);
-  const [cardStyle, setCardStyle] = useState<ShareCardStyle>('scoreboard');
-  const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<ShareTab>('recap');
+  const [format, setFormat] = useState<ImageFormat>('scoreboard');
+  const [busy, setBusy] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 
-  /** Falls back to the text summary, which is why `summary` is passed in. */
+  // Cache rendered PNG blobs + object URLs per format so switching tabs/formats
+  // is instant and tapping Share reuses the preview with zero delay.
+  const [previews, setPreviews] = useState<
+    Partial<Record<ImageFormat, { blob: Blob; url: string } | 'unavailable'>>
+  >({});
+  const urlsRef = useRef<string[]>([]);
+
+  const renderFor = (fmt: ImageFormat): Promise<Blob> => {
+    if (fmt === 'scorecard') return renderScorecardCard(round);
+    return renderShareCard(round, fmt);
+  };
+
+  // Revoke any created object URLs on unmount.
+  useEffect(() => {
+    const urls = urlsRef.current;
+    return () => {
+      for (const u of urls) URL.revokeObjectURL(u);
+    };
+  }, []);
+
+  const currentPreview = previews[format];
+
+  // Build the miniature preview lazily for the active format on Tab 1.
+  useEffect(() => {
+    if (tab !== 'recap' || currentPreview !== undefined) return;
+    let alive = true;
+
+    void (async () => {
+      try {
+        const blob = await (format === 'scorecard'
+          ? renderScorecardCard(round)
+          : renderShareCard(round, format));
+        if (!alive) return;
+        if (!(blob instanceof Blob)) {
+          setPreviews((prev) => ({ ...prev, [format]: 'unavailable' }));
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        urlsRef.current.push(url);
+        setPreviews((prev) => ({ ...prev, [format]: { blob, url } }));
+      } catch {
+        if (!alive) return;
+        setPreviews((prev) => ({ ...prev, [format]: 'unavailable' }));
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+  }, [tab, format, round, currentPreview]);
+
+  const activeMeta = FORMATS.find((f) => f.id === format)!;
+
+  /** Falls back to the text summary when image rendering or sharing is unavailable. */
   const shareText = async () => {
     try {
       // Omit `title`: iOS Messages and other share targets append `title` as
-      // extra text alongside the payload ("Golf round results").
+      // extra text alongside the payload.
       if (navigator.share) return void (await navigator.share({ text: summary }));
     } catch {
-      /* fall through to the clipboard */
+      /* fall through to clipboard */
     }
     try {
       await navigator.clipboard.writeText(summary);
@@ -61,30 +139,33 @@ export function ShareSheet({ round, summary, onClose }: Props) {
     }
   };
 
-  /**
-   * Renders a PNG and hands it to the share sheet.
-   *
-   * The busy state covers only the canvas render — the share sheet can stay
-   * open, or hang on some desktop browsers, without freezing the button.
-   */
-  const shareImage = async (
-    render: () => Promise<Blob>,
-    filename: string,
-    which: 'results' | 'scorecard'
-  ) => {
-    setBusy(which);
-    let file: File;
+  const shareCurrentImage = async () => {
+    if (busy) return;
+    setBusy(true);
+    let blob: Blob;
     let blobUrl: string;
+    let ownsUrl = false;
+
     try {
-      const blob = await render();
-      file = new File([blob], filename, { type: 'image/png' });
-      blobUrl = URL.createObjectURL(blob);
+      const cached = previews[format];
+      if (cached && cached !== 'unavailable') {
+        blob = cached.blob;
+        blobUrl = cached.url;
+      } else {
+        const rendered = await renderFor(format);
+        if (!(rendered instanceof Blob)) throw new Error('Image unavailable');
+        blob = rendered;
+        blobUrl = URL.createObjectURL(blob);
+        ownsUrl = true;
+      }
     } catch {
-      setBusy(null);
+      setBusy(false);
       await shareText();
       return;
     }
-    setBusy(null);
+
+    setBusy(false);
+    const file = new File([blob], activeMeta.filename, { type: 'image/png' });
     try {
       if (navigator.canShare?.({ files: [file] })) {
         // Send only the image file — passing `title` causes iOS to paste it as
@@ -93,162 +174,140 @@ export function ShareSheet({ round, summary, onClose }: Props) {
       } else {
         const a = document.createElement('a');
         a.href = blobUrl;
-        a.download = filename;
+        a.download = activeMeta.filename;
         a.click();
       }
     } catch (err) {
-      // Closing the share sheet is a decision, not a failure to fall back from.
       if ((err as Error)?.name !== 'AbortError') await shareText();
     } finally {
-      URL.revokeObjectURL(blobUrl);
+      if (ownsUrl) URL.revokeObjectURL(blobUrl);
     }
   };
 
   const send = async (url: string) => {
     const wasCopied = await sendLink(url);
-    setCopied(wasCopied);
-    if (wasCopied) setTimeout(() => setCopied(false), 2000);
+    setCopiedLink(wasCopied);
+    if (wasCopied) setTimeout(() => setCopiedLink(false), 2000);
   };
 
   return (
     <Sheet title="Share" onClose={onClose}>
-      <div className="seg share-style-seg" role="group" aria-label="Results image style">
+      <div className="seg share-mode-tabs" role="tablist" aria-label="Share mode">
         <button
           type="button"
-          className={`seg-btn${cardStyle === 'scoreboard' ? ' active' : ''}`}
-          aria-pressed={cardStyle === 'scoreboard'}
-          onClick={() => setCardStyle('scoreboard')}
+          role="tab"
+          aria-selected={tab === 'recap'}
+          className={`seg-btn${tab === 'recap' ? ' active' : ''}`}
+          onClick={() => setTab('recap')}
         >
-          Scoreboard
+          Image &amp; Text
         </button>
         <button
           type="button"
-          className={`seg-btn${cardStyle === 'receipt' ? ' active' : ''}`}
-          aria-pressed={cardStyle === 'receipt'}
-          onClick={() => setCardStyle('receipt')}
+          role="tab"
+          aria-selected={tab === 'link'}
+          className={`seg-btn${tab === 'link' ? ' active' : ''}`}
+          onClick={() => setTab('link')}
         >
-          Receipt
+          Send Round
         </button>
       </div>
-      <PictureButton
-        label="Results"
-        hint={cardStyle === 'receipt' ? 'Clubhouse receipt, as an image' : 'The scoreboard, as an image'}
-        busy={busy === 'results'}
-        primary
-        onShare={() =>
-          void shareImage(
-            () => renderShareCard(round, cardStyle),
-            cardStyle === 'receipt' ? 'trunk-receipt.png' : 'trunk-results.png',
-            'results'
-          )
-        }
-      />
-      <PictureButton
-        label="Scorecard"
-        hint="Every hole, as an image"
-        busy={busy === 'scorecard'}
-        onShare={() =>
-          void shareImage(() => renderScorecardCard(round), 'trunk-scorecard.png', 'scorecard')
-        }
-      />
-      <button
-        type="button"
-        className="btn-ghost share-copy-text"
-        onClick={() => void copySummary()}
-      >
-        {copiedText ? 'Copied text summary' : 'Copy text summary'}
-      </button>
 
-      <div className="share-split">
-        <span>or send the round itself</span>
-      </div>
+      {tab === 'recap' ? (
+        <div className="share-panel">
+          <div className="seg small share-format-seg" role="group" aria-label="Image format">
+            {FORMATS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`seg-btn${format === f.id ? ' active' : ''}`}
+                aria-pressed={format === f.id}
+                onClick={() => setFormat(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
 
-      {state.kind === 'working' && <p className="send-note">Building the link…</p>}
-      {state.kind === 'failed' && (
-        <p className="send-note">
-          This round can’t be sent as a link. Use Backup in Settings to move it instead.
-        </p>
-      )}
-      {state.kind === 'unsupported' && (
-        <p className="send-note">
-          This browser can’t make Trunk links — update it (Safari 16.4 or later) or use
-          Backup in Settings to move the round instead.
-        </p>
-      )}
+          <div className="share-preview-stage" aria-live="polite">
+            {currentPreview && currentPreview !== 'unavailable' ? (
+              <img
+                src={currentPreview.url}
+                alt={`${activeMeta.label} preview`}
+                className="share-preview-img"
+              />
+            ) : (
+              <p className="share-preview-fallback">
+                {currentPreview === undefined ? 'Building preview…' : activeMeta.hint}
+              </p>
+            )}
+          </div>
 
-      {state.kind === 'ready' && (
-        <>
-          {!state.tooBig && <ShareQr path={state.path} side={state.side} />}
-          <p className="send-note">
-            {state.tooBig
-              ? 'This round is too big for a QR code, but the link still carries it.'
-              : 'Point another phone’s camera at this to open the round in Trunk.'}
-          </p>
-          <button className="btn-secondary big" onClick={() => void send(state.url)}>
-            {copied ? 'Copied to clipboard' : 'Send the link'}
+          <div className="share-picture">
+            <button
+              type="button"
+              className="btn-primary big"
+              onClick={() => void shareCurrentImage()}
+              aria-disabled={busy}
+              aria-busy={busy}
+              aria-label={
+                busy ? `Building ${activeMeta.label.toLowerCase()}…` : `Share ${activeMeta.label}`
+              }
+            >
+              <span className={`share-face${busy ? ' out' : ''}`}>
+                <ShareIcon size={18} /> Share {activeMeta.label}
+              </span>
+              <span className={`share-face share-busy${busy ? '' : ' out'}`}>Building…</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn-ghost share-copy-text"
+            onClick={() => void copySummary()}
+          >
+            {copiedText ? 'Copied text summary' : 'Copy text summary'}
           </button>
-          <p className="send-note quiet">
-            The whole round is inside the link — nothing is uploaded, and it opens with no signal.
-            They can keep it and settle from it. The link is compressed, not encrypted: anyone
-            who has it can read the names, scores and stakes inside.
-          </p>
-        </>
+        </div>
+      ) : (
+        <div className="share-panel share-link-panel">
+          {state.kind === 'working' && <p className="send-note">Building the link…</p>}
+          {state.kind === 'failed' && (
+            <p className="send-note">
+              This round can’t be sent as a link. Use Backup in Settings to move it instead.
+            </p>
+          )}
+          {state.kind === 'unsupported' && (
+            <p className="send-note">
+              This browser can’t make Trunk links — update it (Safari 16.4 or later) or use Backup
+              in Settings to move the round instead.
+            </p>
+          )}
+
+          {state.kind === 'ready' && (
+            <>
+              {!state.tooBig && <ShareQr path={state.path} side={state.side} />}
+              <p className="send-note">
+                {state.tooBig
+                  ? 'This round is too big for a QR code, but the link still carries it.'
+                  : 'Point another phone’s camera at this to open the round in Trunk.'}
+              </p>
+              <button
+                type="button"
+                className="btn-primary big"
+                onClick={() => void send(state.url)}
+              >
+                {copiedLink ? 'Copied to clipboard' : 'Send round link'}
+              </button>
+              <p className="send-note quiet">
+                The whole round is inside the link — nothing is uploaded, and it opens with no
+                signal. They can keep it and settle from it. The link is compressed, not encrypted:
+                anyone who has it can read the names, scores and stakes inside.
+              </p>
+            </>
+          )}
+        </div>
       )}
     </Sheet>
-  );
-}
-
-/**
- * One of the two picture CTAs, and the app's only wait state.
- *
- * aria-disabled, not disabled: `disabled` drops the button out of the tab
- * order mid-interaction, so a keyboard user's focus falls to <body> the moment
- * they activate it. The onClick guard is what actually prevents a second
- * canvas render. aria-label tracks the visible label (WCAG 2.5.3 Label in
- * Name) and aria-busy announces the wait (4.1.3 Status Messages).
- *
- * Both labels are always rendered, stacked, so "Building…" can cross-fade with
- * the idle icon-and-word rather than replacing it in one frame. Only the busy
- * label leaves the flow — the idle one goes on setting the button's height, so
- * nothing moves when the render starts.
- */
-function PictureButton({
-  label,
-  hint,
-  busy,
-  primary,
-  onShare,
-}: {
-  label: string;
-  hint: string;
-  busy: boolean;
-  primary?: boolean;
-  onShare: () => void;
-}) {
-  const id = `share-${label.toLowerCase()}-hint`;
-  return (
-    <div className="share-picture">
-      <button
-        className={`${primary ? 'btn-primary' : 'btn-secondary'} big`}
-        onClick={() => {
-          if (!busy) onShare();
-        }}
-        aria-disabled={busy}
-        aria-busy={busy}
-        aria-label={busy ? `Building ${label.toLowerCase()}…` : `Share ${label.toLowerCase()}`}
-        aria-describedby={id}
-      >
-        <span className={`share-face${busy ? ' out' : ''}`}>
-          <ShareIcon size={18} /> {label}
-        </span>
-        <span className={`share-face share-busy${busy ? '' : ' out'}`}>Building…</span>
-      </button>
-      {/* Outside the button rather than inside it: the big CTAs are set in the
-          display face, uppercase and letter-spaced, and a sentence in that
-          voice is neither readable nor what the button is for. */}
-      <p className="share-picture-hint" id={id}>
-        {hint}
-      </p>
-    </div>
   );
 }

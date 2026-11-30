@@ -118,7 +118,9 @@ export function standingLine(r: Round, final = r.status === 'finished'): Standin
     const winners = names(r.players.filter((p) => net(p.id) === top).map((p) => p.name));
     const losers = names(r.players.filter((p) => net(p.id) === bottom).map((p) => p.name));
     const up = `${winners} ${final ? 'won' : 'up'} ${formatMoney(top, mode)}`;
-    const down = `${losers} ${final ? (mode === 'cash' ? 'paid' : 'owed') : 'down'} ${formatMoney(-bottom, mode)}`;
+    const down = `${losers} ${
+      final ? (mode === 'cash' ? 'paid' : mode === 'drinks' ? 'owed' : 'down') : 'down'
+    } ${formatMoney(-bottom, mode)}`;
     return { text: `${up} · ${down}`, up, down };
   }
   const first = activeResults(r)[0];

@@ -180,7 +180,7 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
     if (settlement.active) {
       ctx.font = mono(26);
       ctx.fillStyle = RECEIPT_MUTED;
-      ctx.fillText('LEDGER', PAD, y);
+      ctx.fillText(mode === 'points' ? 'POINTS' : 'LEDGER', PAD, y);
       y += 44;
 
       const sortedPlayers = [...round.players].sort(
@@ -200,34 +200,36 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
         y += 52;
       }
 
-      y += 12;
-      receiptRule(ctx, y, PAD, W - PAD);
-      y += 44;
+      if (mode !== 'points') {
+        y += 12;
+        receiptRule(ctx, y, PAD, W - PAD);
+        y += 44;
 
-      ctx.font = mono(26);
-      ctx.fillStyle = RECEIPT_MUTED;
-      ctx.fillText('SETTLEMENT', PAD, y);
-      y += 46;
+        ctx.font = mono(26);
+        ctx.fillStyle = RECEIPT_MUTED;
+        ctx.fillText(mode === 'drinks' ? 'TAB' : 'SETTLEMENT', PAD, y);
+        y += 46;
 
-      if (settlement.transactions.length === 0) {
-        ctx.font = mono(32);
-        ctx.fillStyle = RECEIPT_PINE;
-        ctx.textAlign = 'center';
-        ctx.fillText('ALL SQUARE — EVERYONE EVEN', W / 2, y);
-        ctx.textAlign = 'left';
-        y += 54;
-      } else {
-        const verb = mode === 'cash' ? 'pays' : 'owes';
-        for (const t of settlement.transactions) {
-          const amtText = formatMoney(t.amount, mode);
-          ctx.font = mono(36);
-          ctx.textAlign = 'right';
-          const amtW = ctx.measureText(amtText).width;
-          ctx.fillStyle = RECEIPT_INK;
-          ctx.fillText(amtText, W - PAD, y);
+        if (settlement.transactions.length === 0) {
+          ctx.font = mono(32);
+          ctx.fillStyle = RECEIPT_PINE;
+          ctx.textAlign = 'center';
+          ctx.fillText('ALL SQUARE — EVERYONE EVEN', W / 2, y);
           ctx.textAlign = 'left';
-          ctx.fillText(fit(ctx, up(`${t.from} ${verb} ${t.to}`), MAXW - amtW - 32), PAD, y);
-          y += 56;
+          y += 54;
+        } else {
+          const verb = mode === 'cash' ? 'pays' : 'owes';
+          for (const t of settlement.transactions) {
+            const amtText = formatMoney(t.amount, mode);
+            ctx.font = mono(36);
+            ctx.textAlign = 'right';
+            const amtW = ctx.measureText(amtText).width;
+            ctx.fillStyle = RECEIPT_INK;
+            ctx.fillText(amtText, W - PAD, y);
+            ctx.textAlign = 'left';
+            ctx.fillText(fit(ctx, up(`${t.from} ${verb} ${t.to}`), MAXW - amtW - 32), PAD, y);
+            y += 56;
+          }
         }
       }
       y += 8;
@@ -418,14 +420,36 @@ export async function renderShareCard(
 
     const settlement = computeSettlement(round);
     if (settlement.active) {
+      const mode = round.options.stakeMode ?? 'cash';
       ctx.font = disp(500, 32);
       ctx.fillStyle = GOLD;
       setLS(ctx, 5);
-      ctx.fillText('SETTLEMENT', PAD, y + 30);
+      ctx.fillText(mode === 'points' ? 'POINTS' : mode === 'drinks' ? 'TAB' : 'SETTLEMENT', PAD, y + 30);
       setLS(ctx, 0);
       y += 62;
 
-      if (settlement.transactions.length === 0) {
+      if (mode === 'points') {
+        const sortedPlayers = [...round.players].sort(
+          (a, b) => (settlement.totals[b.id] ?? 0) - (settlement.totals[a.id] ?? 0)
+        );
+        for (const p of sortedPlayers) {
+          const base = y + 40;
+          const net = settlement.totals[p.id] ?? 0;
+          const amtText = net === 0 ? '0 pts' : formatSignedMoney(net, mode);
+          ctx.font = mono(40);
+          ctx.textAlign = 'right';
+          const amtW = ctx.measureText(amtText).width;
+          ctx.fillStyle = GOLD;
+          ctx.fillText(amtText, W - PAD, base);
+          ctx.textAlign = 'left';
+          ctx.font = disp(500, 38);
+          ctx.fillStyle = CREAM;
+          setLS(ctx, 2);
+          ctx.fillText(fit(ctx, up(p.name), MAXW - amtW - 40), PAD, base);
+          setLS(ctx, 0);
+          y += 66;
+        }
+      } else if (settlement.transactions.length === 0) {
         ctx.font = disp(500, 36);
         ctx.fillStyle = BRIGHT;
         setLS(ctx, 4);
@@ -435,7 +459,6 @@ export async function renderShareCard(
         setLS(ctx, 0);
         y += 70;
       } else {
-        const mode = round.options.stakeMode ?? 'cash';
         const verb = mode === 'cash' ? 'pays' : 'owes';
         for (const t of settlement.transactions) {
           const base = y + 40;
