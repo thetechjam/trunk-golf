@@ -62,7 +62,13 @@ export interface Settings {
   venmoHandles?: Record<string, string>;
   /** Optional local-only Cash App $cashtags keyed by normalized player name (stripped of leading $). */
   cashAppTags?: Record<string, string>;
+  /** Last selected cash settlement rail on Results / Trips. */
+  payRail?: PayRail;
 }
+
+export type PayRail = 'venmo' | 'cashapp' | 'apple' | 'zelle';
+const PAY_RAILS: readonly string[] = ['venmo', 'cashapp', 'apple', 'zelle'];
+const isPayRail = (v: unknown): v is PayRail => typeof v === 'string' && PAY_RAILS.includes(v);
 
 export const DEFAULT_SETTINGS: Settings = {
   keepAwake: true,
@@ -111,14 +117,24 @@ function readHandles(
   return Object.keys(out).length ? out : undefined;
 }
 
+let cachedSettingsRaw: string | null = null;
+let cachedSettings: Settings | null = null;
+
 export function getSettings(): Settings {
   try {
     const raw = kv.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
+    if (raw === cachedSettingsRaw && cachedSettings) {
+      return {
+        ...cachedSettings,
+        ...(cachedSettings.venmoHandles ? { venmoHandles: { ...cachedSettings.venmoHandles } } : {}),
+        ...(cachedSettings.cashAppTags ? { cashAppTags: { ...cachedSettings.cashAppTags } } : {}),
+      };
+    }
     const p = JSON.parse(raw) as Partial<Settings> & { sunlight?: unknown };
     const venmoHandles = readHandles(p.venmoHandles, cleanVenmoHandle);
     const cashAppTags = readHandles(p.cashAppTags, cleanCashAppTag);
-    return {
+    const parsed: Settings = {
       keepAwake: typeof p.keepAwake === 'boolean' ? p.keepAwake : DEFAULT_SETTINGS.keepAwake,
       haptics: typeof p.haptics === 'boolean' ? p.haptics : DEFAULT_SETTINGS.haptics,
       theme: isTheme(p.theme) ? p.theme : DEFAULT_SETTINGS.theme,
@@ -144,6 +160,14 @@ export function getSettings(): Settings {
           : DEFAULT_SETTINGS.backupRemindersOff,
       ...(venmoHandles ? { venmoHandles } : {}),
       ...(cashAppTags ? { cashAppTags } : {}),
+      ...(isPayRail(p.payRail) ? { payRail: p.payRail } : {}),
+    };
+    cachedSettingsRaw = raw;
+    cachedSettings = parsed;
+    return {
+      ...parsed,
+      ...(venmoHandles ? { venmoHandles: { ...venmoHandles } } : {}),
+      ...(cashAppTags ? { cashAppTags: { ...cashAppTags } } : {}),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -196,8 +220,13 @@ export function saveSettings(patch: Partial<Settings>): Settings | null {
     backupRemindersOff: patch.backupRemindersOff ?? cur.backupRemindersOff,
     ...(handles ? { venmoHandles: handles } : {}),
     ...(cashTags ? { cashAppTags: cashTags } : {}),
+    ...(isPayRail(patch.payRail ?? cur.payRail) ? { payRail: patch.payRail ?? cur.payRail } : {}),
   };
-  return tryWrite(SETTINGS_KEY, JSON.stringify(next)) ? next : null;
+  const raw = JSON.stringify(next);
+  if (!tryWrite(SETTINGS_KEY, raw)) return null;
+  cachedSettingsRaw = raw;
+  cachedSettings = next;
+  return next;
 }
 
 /** Saved Venmo handles (normalized player name -> clean handle without @). */
@@ -279,10 +308,16 @@ export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
+let cachedRoundsRaw: string | null = null;
+let cachedRounds: Round[] = [];
+let cachedAliasesRaw: string | null = null;
+let cachedAliases: Aliases = {};
+
 export function listRounds(): Round[] {
   try {
     const raw = kv.getItem(ROUNDS_KEY);
     if (!raw) return [];
+    if (raw === cachedRoundsRaw) return cachedRounds.slice();
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     // One entry that is not a round (a null from a bad write, say) used to
@@ -294,9 +329,12 @@ export function listRounds(): Round[] {
     // Newest day played first; the round touched last breaks a tie. A list
     // that read Jun 4 above Jun 7 because the earlier one had been edited
     // since was ordered by something the reader could not see.
-    return rounds.sort(
+    rounds.sort(
       (a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || b.updatedAt - a.updatedAt
     );
+    cachedRoundsRaw = raw;
+    cachedRounds = rounds;
+    return rounds.slice();
   } catch {
     return [];
   }
@@ -310,11 +348,15 @@ export function getRound(id: string): Round | undefined {
 export function getAliases(): Aliases {
   try {
     const raw = kv.getItem(ALIASES_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : {};
+    if (!raw) return {};
+    if (raw === cachedAliasesRaw) return { ...cachedAliases };
+    const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out: Aliases = {};
     for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string' && v.trim()) out[k] = v;
-    return out;
+    cachedAliasesRaw = raw;
+    cachedAliases = out;
+    return { ...out };
   } catch {
     return {};
   }
@@ -390,7 +432,14 @@ export function saveRounds(changed: Round[]): boolean {
   const now = Date.now();
   const rounds = listRounds().filter((r) => !ids.has(r.id));
   for (const round of changed) rounds.push({ ...applyAliases(round, aliases), updatedAt: now });
-  return tryWrite(ROUNDS_KEY, JSON.stringify(rounds));
+  rounds.sort(
+    (a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || b.updatedAt - a.updatedAt
+  );
+  const raw = JSON.stringify(rounds);
+  if (!tryWrite(ROUNDS_KEY, raw)) return false;
+  cachedRoundsRaw = raw;
+  cachedRounds = rounds;
+  return true;
 }
 
 /** False when the write was refused and the round is still stored. */

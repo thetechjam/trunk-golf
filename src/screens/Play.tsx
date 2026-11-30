@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, Suspense } from 'react';
+import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import type { BbbClaims, JunkClaims, Round, WolfChoice } from '../types';
+import { computeSettlement } from '../games/settlement';
 import { LEAGUE_MAX_SCORE, pickedUp } from '../games/league';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { Leaderboard } from '../components/Leaderboard';
@@ -433,9 +434,17 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
     return usesHandicaps(round) && p ? courseHandicapFor(round, p) : undefined;
   };
 
+  // Compute settlement once per round change and share it between HoleTicker
+  // and visibleSwing so scoring a chip never runs the engine 4–5 times per tap.
+  const liveSettlement = useMemo(
+    () => (round.options.league ? undefined : computeSettlement(round)),
+    [round]
+  );
+
   // The most recently completed hole's money swing, gated exactly by
   // games/money.ts's visibleSwing — null falls back to the running ticker.
-  const swing = mode === 'hole' && !round.options.league ? visibleSwing(round, hole) : null;
+  const swing =
+    mode === 'hole' && !round.options.league ? visibleSwing(round, hole, liveSettlement) : null;
 
   return (
     <div className="screen play">
@@ -524,6 +533,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           round={round}
           hole={hole}
           swing={null}
+          settlement={liveSettlement}
           onOpenMoney={() => {
             setMode('board');
             setCardEdit(null);

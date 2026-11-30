@@ -99,10 +99,9 @@ export function HoleView({
   }, [idx, dotsRef]);
 
   const onTouchStart = (e: React.TouchEvent) => {
-    // The dot strip scrolls sideways on narrow phones, and a drag that scrolls
-    // it was being read here as a swipe — flipping the hole the opposite way
-    // to the scroll. A touch that starts on it is the strip's, not ours.
-    if ((e.target as Element).closest('.hole-dots')) {
+    // The dot strip scrolls sideways on narrow phones, and score chip rows are
+    // rapid-tap targets — never treat a touch starting on either as a swipe.
+    if ((e.target as Element).closest('.hole-dots, .score-chips')) {
       touchStart.current = null;
       return;
     }

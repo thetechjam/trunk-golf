@@ -69,7 +69,7 @@ describe('Settlement payment actions', () => {
     expect(current.paid).toBeUndefined();
   });
 
-  it('copies one formatted payment line to the clipboard', async () => {
+  it('copies one formatted payment line to the clipboard on the Zelle rail', async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
@@ -80,10 +80,11 @@ describe('Settlement payment actions', () => {
     const round = moneyRound();
     render(<Settlement round={round} onChange={() => {}} />);
 
+    await user.click(screen.getByRole('radio', { name: 'Zelle' }));
     const copyBtn = screen.getByRole('button', { name: /Copy Bo pays Al \$10/i });
     await user.click(copyBtn);
     expect(writeText).toHaveBeenCalledWith('Bo pays Al $10 (Torrey Pines)');
-    expect(copyBtn.textContent).toBe('Copied');
+    expect(copyBtn.textContent).toBe('Copied ✓');
   });
 });
 
@@ -132,17 +133,19 @@ describe('TripScreen payment actions', () => {
 
     const links = screen.getAllByRole('link', { name: /Open Venmo/i });
     expect(links).toHaveLength(2);
-    expect(links[0].textContent).toBe('Venmo @al-golf');
+    expect(links[0].textContent).toBe('@al-golf ›');
     expect(links[0].getAttribute('href')).toContain('recipients=al-golf');
 
-    // Cash App $cashtag saves right alongside Venmo and pre-fills cash.app/$tag/amount.
+    // Switch to Cash App rail: shows Cash App handles and pre-fills cash.app/$tag/amount.
+    await user.click(screen.getByRole('radio', { name: 'Cash App' }));
+    await user.click(screen.getByRole('button', { name: /Cash App \$cashtags/i }));
     const cashInput = screen.getByLabelText('Cash App tag for Al');
     await user.type(cashInput, '$algolf');
     await user.tab();
 
     const cashLinks = screen.getAllByRole('link', { name: /Open Cash App/i });
     expect(cashLinks).toHaveLength(2);
-    expect(cashLinks[0].textContent).toBe('Cash App $algolf');
+    expect(cashLinks[0].textContent).toBe('$algolf ›');
     expect(cashLinks[0].getAttribute('href')).toBe('https://cash.app/$algolf/10');
   });
 
@@ -152,7 +155,7 @@ describe('TripScreen payment actions', () => {
     render(<Settlement round={round} onChange={() => {}} />);
 
     // Al +20, Bo -10, Cy -10. On a $60 tab ($20 each): Al pays $0 (covered), Bo & Cy pay $30 each.
-    await user.click(screen.getByRole('button', { name: /Settle on the Bar Tab/i }));
+    await user.click(screen.getByRole('tab', { name: 'Bar Tab' }));
     const tabInput = screen.getByLabelText('Total bar tab in dollars');
     await user.type(tabInput, '60');
 

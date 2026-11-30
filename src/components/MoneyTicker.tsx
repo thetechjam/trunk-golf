@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Round, Hole } from '../types';
-import { computeSettlement, formatSignedMoney } from '../games/settlement';
+import { computeSettlement, formatSignedMoney, type Settlement } from '../games/settlement';
 import { completedHoleCount } from '../games/util';
 import { colorMap } from '../player';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -28,14 +28,17 @@ export function MoneyTicker({
   round,
   hole,
   visible = true,
+  settlement: precomputed,
 }: {
   round: Round;
   /** The hole on screen. A figure that moved since the last hole seen flips. */
   hole?: Hole;
   visible?: boolean;
+  /** Optional memoized settlement from Play to avoid recomputing on every tap. */
+  settlement?: Settlement;
 }) {
   const { ref, edge } = useEdgeFade<HTMLDivElement>();
-  const settlement = computeSettlement(round);
+  const settlement = precomputed ?? computeSettlement(round);
   const colors = colorMap(round);
   const done = completedHoleCount(round);
   // The line as last seen, so a figure that has moved since can flip like a
@@ -64,18 +67,20 @@ export function MoneyTicker({
   if (visible && line.seen?.key !== snap.key) {
     const before = line.seen;
     const news = !!before && (done > before.done || hole?.number !== before.hole);
-    const gens = { ...line.gens };
-    const flipping: Record<string, boolean> = {};
-    for (const p of round.players) {
-      if (news && (before.totals[p.id] ?? 0) !== (settlement.totals[p.id] ?? 0)) {
-        flipping[p.id] = true;
-        // Bumped per flip and used as the figure's key: a remount is what
-        // replays the flip, and keeping the key otherwise is what lets a
-        // mid-hole change ease its colour instead of snapping in a new node.
-        gens[p.id] = (gens[p.id] ?? 0) + 1;
+    if (!before || news || Object.keys(line.flipping).length > 0) {
+      const gens = { ...line.gens };
+      const flipping: Record<string, boolean> = {};
+      for (const p of round.players) {
+        if (news && (before.totals[p.id] ?? 0) !== (settlement.totals[p.id] ?? 0)) {
+          flipping[p.id] = true;
+          // Bumped per flip and used as the figure's key: a remount is what
+          // replays the flip, and keeping the key otherwise is what lets a
+          // mid-hole change ease its colour instead of snapping in a new node.
+          gens[p.id] = (gens[p.id] ?? 0) + 1;
+        }
       }
+      setLine({ seen: snap, gens, flipping });
     }
-    setLine({ seen: snap, gens, flipping });
   }
   if (!settlement.active) return null;
   const mode = round.options.stakeMode ?? 'cash';
@@ -161,19 +166,22 @@ export function HoleTicker({
   round,
   hole,
   swing,
+  settlement: precomputed,
   onOpenMoney,
 }: {
   round: Round;
   hole: Hole;
   swing: Record<string, number> | null;
+  settlement?: Settlement;
   /** Opens the Money breakdown on the Board tab when tapped. */
   onOpenMoney?: () => void;
 }) {
-  if (!computeSettlement(round).active) return null;
+  const settlement = precomputed ?? computeSettlement(round);
+  if (!settlement.active) return null;
 
   const content = (
     <>
-      <MoneyTicker round={round} hole={hole} visible />
+      <MoneyTicker round={round} hole={hole} visible settlement={settlement} />
       {swing && <SwingTicker round={round} hole={hole} swing={swing} />}
     </>
   );

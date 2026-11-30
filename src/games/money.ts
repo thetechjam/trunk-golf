@@ -1,5 +1,5 @@
 import type { Round, Hole } from '../types';
-import { computeSettlement } from './settlement';
+import { computeSettlement, type Settlement } from './settlement';
 
 /**
  * Highest hole number where every player has a score, or null when no hole is
@@ -23,8 +23,12 @@ export function lastCompletedHole(round: Round): number | null {
  * counterfactual ("what if this hole had never been played") rather than that
  * hole's value. Callers MUST gate on `lastCompletedHole`.
  */
-export function holeSwing(round: Round, holeNumber: number): Record<string, number> {
-  const withHole = computeSettlement(round).totals;
+export function holeSwing(
+  round: Round,
+  holeNumber: number,
+  precomputed?: Settlement
+): Record<string, number> {
+  const withHole = (precomputed ?? computeSettlement(round)).totals;
   const scores = { ...round.scores };
   delete scores[holeNumber];
   // The hole's junk and pick-ups go with its scores: a sandie claimed on the
@@ -117,10 +121,15 @@ export function moneyTrajectory(round: Round): MoneyTrajectory {
  * hole (see `holeSwing`'s doc comment for why), and only when it actually
  * moved money. Callers must not re-implement this gate themselves.
  */
-export function visibleSwing(round: Round, hole: Hole): Record<string, number> | null {
+export function visibleSwing(
+  round: Round,
+  hole: Hole,
+  precomputed?: Settlement
+): Record<string, number> | null {
   if (round.options.league) return null;
-  if (!computeSettlement(round).active) return null;
   if (lastCompletedHole(round) !== hole.number) return null;
-  const s = holeSwing(round, hole.number);
+  const settlement = precomputed ?? computeSettlement(round);
+  if (!settlement.active) return null;
+  const s = holeSwing(round, hole.number, settlement);
   return Object.values(s).some((v) => v !== 0) ? s : null;
 }
