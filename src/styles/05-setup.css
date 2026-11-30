@@ -1080,13 +1080,14 @@
 .save-crew-input {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
-  padding: 6px 10px;
+  min-height: 44px;
+  padding: 8px 10px;
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
-  font-size: var(--fs-sm);
+  /* 16px prevents iOS Safari from auto-zooming the viewport on focus. */
+  font-size: 1rem;
 }
 .player-action-btn {
   display: inline-flex;
