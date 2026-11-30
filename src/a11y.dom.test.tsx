@@ -11,6 +11,7 @@ import { Results } from './screens/Results';
 import { History } from './screens/History';
 import { Stats } from './screens/Stats';
 import { Scorecard } from './components/Scorecard';
+import { HelpSheet } from './components/HelpSheet';
 
 /**
  * Every control on every screen says what it is.
@@ -139,6 +140,19 @@ describe('every control says what it is', () => {
     openEveryRow();
     // And the trip picker, behind its quiet line.
     fireEvent.click(document.querySelector<HTMLElement>('.setup-trip-line')!);
+    expect(unnamed()).toEqual([]);
+    expect(vaguelyNamed()).toEqual([]);
+  });
+
+  it('on New Round opened on one game from a rules page', () => {
+    render(<Setup onCancel={noop} onStart={noop} game="wolf" />);
+    openEveryRow();
+    expect(unnamed()).toEqual([]);
+    expect(vaguelyNamed()).toEqual([]);
+  });
+
+  it('on How to Play, whose games section links to the rules pages', () => {
+    render(<HelpSheet onBack={noop} />);
     expect(unnamed()).toEqual([]);
     expect(vaguelyNamed()).toEqual([]);
   });

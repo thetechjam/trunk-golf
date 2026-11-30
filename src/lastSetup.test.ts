@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lastSetup } from './lastSetup';
+import { lastSetup, lastSetupFor } from './lastSetup';
 import { makeRound, player, scrambleRound } from './games/testFixtures';
 
 const two = [player('p1', 'Al'), player('p2', 'Bo')];
@@ -58,5 +58,36 @@ describe('after a scramble', () => {
 
   it('remembers nothing when the scramble is all there is', () => {
     expect(lastSetup([scrambleRound({ stake: 20 })])).toBeNull();
+  });
+});
+
+describe('lastSetupFor (New Round opened on one game by a rules page)', () => {
+  const weekly = makeRound({
+    players: two,
+    games: ['nassau', 'wolf'],
+    options: {
+      stakes: { nassau: 5, wolf: 2 },
+      blindWolfMultiplier: 4,
+      autoPress: true,
+      netByGame: { wolf: true, nassau: false },
+      allowanceByGame: { nassau: 90 },
+    },
+  });
+
+  it('keeps that game’s stake and options when it was played last time, and nothing of the others', () => {
+    const got = lastSetupFor(lastSetup([weekly]), 'wolf');
+    expect(got).toMatchObject({
+      games: ['wolf'],
+      options: { stakes: { wolf: 2 }, blindWolfMultiplier: 4 },
+      netByGame: { wolf: true },
+      allowanceByGame: {},
+    });
+    expect(got!.options.stakes).not.toHaveProperty('nassau');
+    expect(got!.netByGame).not.toHaveProperty('nassau');
+  });
+
+  it('is null — defaults — when that game was not played last time, or nothing was', () => {
+    expect(lastSetupFor(lastSetup([weekly]), 'skins')).toBeNull();
+    expect(lastSetupFor(null, 'skins')).toBeNull();
   });
 });

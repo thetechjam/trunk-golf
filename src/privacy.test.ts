@@ -52,6 +52,9 @@ const CLAIMS = [
   'trunk.golf/api/live-event',
   'Anyone with the event link can see',
   'never records or uploads audio',
+  // The settle-up calculator: a page of its own, and nothing leaves it.
+  'trunk.golf/calculator/',
+  'runs in your browser and sends nothing',
   // Installing exempts the home screen app, not the Safari tab's copy.
   'exempts it from that limit',
   "keeps its own storage, separate from Safari's",

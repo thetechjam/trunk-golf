@@ -43,6 +43,11 @@
   force = true
 
 # Single-page app: serve index.html for any path so the app always loads.
+# Not forced, so a file that exists is served instead: /privacy.html, the
+# landing page at /welcome/, and what the build generates beside the app —
+# the rules pages under /games/, the calculator at /calculator/ and
+# /sitemap.xml. A `force = true` here would answer all of them with the app
+# shell (src/site/site.test.ts checks it is not there).
 [[redirects]]
   from = "/*"
   to = "/index.html"

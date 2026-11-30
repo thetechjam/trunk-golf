@@ -1,5 +1,5 @@
 import { GAMES } from '../games';
-import { GAME_RULES } from '../games/rules';
+import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
 
 interface Props {
   onBack: () => void;
@@ -44,6 +44,16 @@ export function HelpSheet({ onBack }: Props) {
 
       <section className="help-section">
         <h3>Games</h3>
+        {/* Leaves the app, so it opens beside it as the privacy link in
+            Settings does — the round on screen stays where it was. */}
+        <p>
+          Each game also has a page on the web with a worked example and the
+          questions people ask about it:{' '}
+          <a href="/games/" target="_blank" rel="noopener noreferrer">
+            Rules for every game
+          </a>
+          .
+        </p>
         {GAMES.map((g) => (
           <div key={g.id} className="help-game">
             <div className="help-game-label">{g.label}</div>
@@ -98,13 +108,7 @@ export function HelpSheet({ onBack }: Props) {
 
       <section className="help-section">
         <h3>Scramble</h3>
-        <p>
-          A separate mode from Home for a scramble: teams of two to four, each
-          playing one ball and posting one score. Every player hits, the team
-          picks the best shot, and everyone plays from there. Trunk keeps each
-          team's score as stroke play — low team wins, and with a stake it
-          takes that much from each of the others.
-        </p>
+        <p>A separate mode from Home for a scramble. {SCRAMBLE_RULES}</p>
         <p>
           Under each team's score, tap whose ball was played: the tee shot
           first, and the rest of the hole under <strong>All shots</strong>.

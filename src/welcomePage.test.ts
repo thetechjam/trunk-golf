@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GAMES } from './games';
+import { renderSite } from './site/render';
+import { CALCULATOR_PATH, GAME_PAGES, gamePath } from './site/pages';
 
 /**
  * The landing page at trunk.golf/welcome/ (public/welcome/index.html). It is
@@ -90,12 +92,16 @@ describe('public/welcome/index.html under the site CSP', () => {
     expect(html).not.toMatch(/javascript:/i);
   });
 
-  it('points every root-relative reference at a real file, or at the app', () => {
+  it('points every root-relative reference at a real file, a generated page, or the app', () => {
+    // The rules pages and the calculator are not under public/: the build
+    // writes them (vite.config.ts), so they are checked against what it writes.
+    const generated = new Set([...renderSite().keys(), CALCULATOR_PATH]);
     const local = refs.filter((r) => r.startsWith('/') && !r.startsWith('//'));
     expect(local.length).toBeGreaterThan(0);
     const missing = local
       .filter((r) => r !== '/' && !r.startsWith('/#'))
       .map((r) => r.split(/[?#]/)[0])
+      .filter((p) => !generated.has(p))
       .filter((p) => {
         const file = resolve(pub, `.${p}`);
         return !existsSync(file) || !statSync(file).isFile();
@@ -209,6 +215,23 @@ describe('public/welcome/index.html content', () => {
   it('names the two round formats that are not registry games', () => {
     expect(text).toContain('golf league');
     expect(text).toContain('scramble');
+  });
+
+  it('links every format that has a rules page to it, and the rules and calculator from nav and footer', () => {
+    const hrefs = tags('a').map((a) => a.href);
+    const unlinked = GAME_PAGES.map((p) => gamePath(p.slug)).filter((path) => !hrefs.includes(path));
+    expect(unlinked).toEqual([]);
+    for (const region of [/<nav class="nav-links"[\s\S]*?<\/nav>/, /<footer>[\s\S]*?<\/footer>/]) {
+      const block = region.exec(html)?.[0] ?? '';
+      expect(block, String(region)).toContain('href="/games/"');
+      expect(block, String(region)).toContain('href="/calculator/"');
+    }
+  });
+
+  it('mentions last week’s features: events, Wrapped and the sample round', () => {
+    expect(text).toContain('one leaderboard and one skins pot');
+    expect(text).toContain('wrapped');
+    expect(text).toContain('try a sample round');
   });
 });
 

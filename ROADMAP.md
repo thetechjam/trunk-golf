@@ -151,6 +151,15 @@ captures what's built, what's deferred, and how to expand without a rewrite.
   of its own. Not in this pass: collecting buy-ins, flights, a team (scramble)
   event, and an event board that outlives its 24 hours.
 
+- **Rules pages, settle-up calculator, `?game=` links** (`src/site/`,
+  `calculator/index.html`): a page per format at `/games/<slug>/` and an index
+  at `/games/`, generated at build time from `GAME_RULES`, the registry and a
+  worked example the real engines score, so a page cannot drift from the game;
+  a no-account settle-up calculator at `/calculator/` on the app's own
+  fewest-payments search; and `/?game=wolf` opening New Round on that game.
+  Plus `sitemap.xml`. Not in this pass: a page for Golf League (one league's
+  house rules), structured data, and pages in other languages.
+
 ## Where data lives today
 
 Everything is in **localStorage**, per browser, per device:

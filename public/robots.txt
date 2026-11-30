@@ -2,3 +2,5 @@ User-agent: *
 Allow: /
 # The Netlify Forms definition stub, not a page.
 Disallow: /__forms.html
+# Every page, generated at build time by vite.config.ts (src/site/pages.ts).
+Sitemap: https://trunk.golf/sitemap.xml

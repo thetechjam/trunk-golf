@@ -10,13 +10,16 @@ describe('the opening of How to Play', () => {
     // The walkthrough video (youtu.be/YDgTmnR_1eo) was deleted from YouTube
     // on 2026-11-20, so its row came out rather than point at nothing. When a
     // new walkthrough exists it goes back in with its own test; until then the
-    // only link out of this sheet is the OpenStreetMap credit.
+    // only links out of this sheet are the rules pages and the OpenStreetMap
+    // credit.
     const { container } = render(<HelpSheet onBack={() => {}} />);
     expect(container.querySelector('.help-sheet > :nth-child(2)')?.textContent).toMatch(/^The basics/);
     expect(screen.queryByRole('link', { name: /walkthrough|watch/i })).toBeNull();
     expect(container.innerHTML).not.toMatch(/youtu\.?be/i);
-    const links = screen.getAllByRole('link').map((a) => new URL(a.getAttribute('href')!).hostname);
-    expect(links).toEqual(['www.openstreetmap.org']);
+    const links = screen
+      .getAllByRole('link')
+      .map((a) => new URL(a.getAttribute('href')!, 'https://trunk.golf/').href);
+    expect(links).toEqual(['https://trunk.golf/games/', 'https://www.openstreetmap.org/copyright']);
   });
 });
 
@@ -57,5 +60,17 @@ describe('the Trips section', () => {
     // Mid-round the Trip row is folded away, so Help says where it lives.
     expect(text).toMatch(/Trip on Home \(under Or start something else\)/);
     expect(text).not.toMatch(/Trip row/);
+  });
+});
+
+describe('the rules pages link', () => {
+  it('sends the Games section to /games/, in a tab of its own', () => {
+    render(<HelpSheet onBack={() => {}} />);
+    const link = screen.getByRole('link', { name: 'Rules for every game' });
+    expect(link.getAttribute('href')).toBe('/games/');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toMatch(/\bnoopener\b/);
+    const games = screen.getByRole('heading', { name: 'Games' });
+    expect(link.closest('section')).toBe(games.closest('section'));
   });
 });

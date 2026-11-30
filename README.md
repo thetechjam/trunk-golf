@@ -35,6 +35,10 @@ that it names every game.
 </p>
 <p align="center"><sub>Real screenshots of the production build at phone width — <code>npm run screenshots:capture</code> regenerates them. The <a href="docs/screenshots/results.png">full Results screen</a> shows the settle-up and the awards.</sub></p>
 
+**Rules for every game: [trunk.golf/games/](https://trunk.golf/games/)** and
+**the settle-up calculator: [trunk.golf/calculator/](https://trunk.golf/calculator/)**
+— see [Rules pages and the calculator](#rules-pages-and-the-calculator).
+
 ## Games
 
 - **Stroke play** — gross or net, with regular-round `X` pick-ups
@@ -226,6 +230,35 @@ of the groups in an event): [`scan-card.mts`](./netlify/functions/scan-card.mts)
 [`nearby-courses.mts`](./netlify/functions/nearby-courses.mts) (stateless GPS
 course lookup), and [`live-room.mts`](./netlify/functions/live-room.mts)
 (ephemeral 24-hour Live Link rooms backed by Netlify Blobs).
+
+### Rules pages and the calculator
+
+`/games/` and a page per format (`/games/wolf/`, `/games/nassau/`, … and
+`/games/scramble/`) are generated at build time, not committed. The rendering
+is pure TypeScript in [`src/site/`](./src/site) returning HTML strings: the
+rules are `GAME_RULES` (`src/games/rules.ts`), the label, blurb and player
+count are the registry's, and each page's worked example is a small invented
+round in `src/site/examples.ts` scored by the real `compute` and
+`computeSettlement` — so when an engine changes, the page does too. What the
+app does not already say (titles, how the money works, the questions) is in
+`src/site/content.ts`, checked against the engines. A plugin in
+`vite.config.ts` writes the pages, their stylesheet and `sitemap.xml` into
+`dist/`, and the dev server answers the same paths. The one-map-of-slugs is
+`src/site/pages.ts`; a game added to the registry fails `src/site/site.test.ts`
+until it has a page. Golf League has none on purpose: it is one league's house
+rules.
+
+The pages carry no script (the CSP would block an inline one), load nothing
+from another origin, and — like `/welcome/` — are neither precached by the
+service worker nor answered with the app shell. Each one's "Start a Wolf game"
+links to `/?game=wolf`, which opens New Round with that game picked and is
+then cleared from the address bar (`src/deepLink.ts`).
+
+The settle-up calculator at `/calculator/` is Vite's second HTML entry,
+`calculator/index.html`, with a small plain-DOM script
+(`src/site/calculatorPage.ts`) on the app's own fewest-payments search
+(`src/games/payments.ts`) — not React, and not the app bundle. It stores and
+sends nothing.
 
 ## Scan setup (Netlify)
 

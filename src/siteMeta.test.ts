@@ -125,4 +125,9 @@ describe('public/robots.txt', () => {
     expect(robots).toMatch(/^Allow: \/$/m);
     expect(robots).not.toMatch(/^Disallow: \/$/m);
   });
+
+  it('names the sitemap the build writes, by its absolute address', () => {
+    const robots = readFileSync(resolve(root, 'public', 'robots.txt'), 'utf8');
+    expect(robots).toMatch(/^Sitemap: https:\/\/trunk\.golf\/sitemap\.xml$/m);
+  });
 });
