@@ -100,15 +100,25 @@ export function standingLine(r: Round, final = r.status === 'finished'): Standin
     return { text: final ? `${gross} (${formatToPar(toPar)})` : `${formatToPar(toPar)} thru ${thru}` };
   }
   const settlement = computeSettlement(r);
+  const mode = r.options.stakeMode ?? 'cash';
   if (settlement.active) {
     const net = (id: string) => settlement.totals[id] ?? 0;
     const top = Math.max(...r.players.map((p) => net(p.id)));
-    if (top <= 0) return { text: final ? 'All square — no money changed hands' : 'All square on the money' };
+    if (top <= 0) {
+      return {
+        text:
+          mode === 'cash'
+            ? final
+              ? 'All square — no money changed hands'
+              : 'All square on the money'
+            : 'All square',
+      };
+    }
     const bottom = Math.min(...r.players.map((p) => net(p.id)));
     const winners = names(r.players.filter((p) => net(p.id) === top).map((p) => p.name));
     const losers = names(r.players.filter((p) => net(p.id) === bottom).map((p) => p.name));
-    const up = `${winners} ${final ? 'won' : 'up'} ${formatMoney(top)}`;
-    const down = `${losers} ${final ? 'paid' : 'down'} ${formatMoney(-bottom)}`;
+    const up = `${winners} ${final ? 'won' : 'up'} ${formatMoney(top, mode)}`;
+    const down = `${losers} ${final ? (mode === 'cash' ? 'paid' : 'owed') : 'down'} ${formatMoney(-bottom, mode)}`;
     return { text: `${up} · ${down}`, up, down };
   }
   const first = activeResults(r)[0];

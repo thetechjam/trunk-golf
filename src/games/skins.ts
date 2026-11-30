@@ -1,5 +1,6 @@
 import type { Round, GameResult, GameStanding } from '../types';
 import { holeScore } from './handicap';
+import { pickedUp } from './league';
 import { netFor } from './scoring';
 import { ordinal, rankStandings } from './util';
 import { countedMoney, type MoneyFn } from './moneyModels';
@@ -40,13 +41,17 @@ export function computeSkins(round: Round): GameResult {
     const scores = round.players.map((p) => ({
       id: p.id,
       score: holeScore(round, p.id, h, useNet, 'skins'),
+      x: pickedUp(round, h.number, p.id),
     }));
     if (scores.some((s) => s.score == null)) continue;
 
-    const best = Math.min(...scores.map((s) => s.score as number));
-    const winners = scores.filter((s) => s.score === best);
+    // A player who picked up ("X") forfeits eligibility to win a skin on this hole.
+    const contenders = scores.filter((s) => !s.x);
+    const best =
+      contenders.length > 0 ? Math.min(...contenders.map((s) => s.score as number)) : Infinity;
+    const winners = contenders.filter((s) => s.score === best);
     const onLine = carryOn ? carry + 1 : 1;
-    const valid = !parOrBetter || best <= h.par;
+    const valid = contenders.length > 0 && (!parOrBetter || best <= h.par);
 
     if (winners.length === 1 && valid) {
       skinsWon[winners[0].id] += onLine;

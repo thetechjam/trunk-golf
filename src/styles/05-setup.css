@@ -960,6 +960,34 @@
 .team-balance-btn:active {
   transform: scale(0.97);
 }
+.stake-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.stake-mode-bar.compact {
+  margin-top: 0;
+  margin-bottom: 8px;
+  padding-top: 0;
+  padding-bottom: 8px;
+  border-top: none;
+  border-bottom: 1px solid var(--line);
+}
+.stake-mode-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.stake-mode-bar .seg {
+  flex: 0 1 220px;
+}
 .assign-row,
 .score-mode-row {
   display: flex;

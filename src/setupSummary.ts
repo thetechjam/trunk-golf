@@ -1,5 +1,6 @@
-import type { Hole, GameType, Stakes } from './types';
+import type { Hole, GameType, Stakes, StakeMode } from './types';
 import { gameMeta } from './games';
+import { formatMoney } from './games/settlement';
 
 /**
  * One-line summaries for the collapsed rows on New Round.
@@ -27,11 +28,6 @@ export function gamesSummary(games: GameType[]): string {
   return games.map((g) => gameMeta(g).label).join(', ');
 }
 
-/** `$5` for whole dollars, `$2.50` otherwise. */
-function money(n: number): string {
-  return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
-}
-
 /**
  * The money on the closed Games row, shown after the game names: '' when
  * nothing is staked (no "No stakes" — the absence of a $ is the signal, and
@@ -43,7 +39,11 @@ function money(n: number): string {
  * its stake behind in options.stakes, and that money is not in play. 0 reads
  * as unstaked, since a cleared stake field stores 0.
  */
-export function gamesStakes(games: GameType[], stakes: Stakes): string {
+export function gamesStakes(
+  games: GameType[],
+  stakes: Stakes,
+  mode: StakeMode = 'cash'
+): string {
   const amounts = games.map((g) => {
     const n = stakes?.[g] ?? 0;
     return n > 0 ? n : null;
@@ -51,9 +51,12 @@ export function gamesStakes(games: GameType[], stakes: Stakes): string {
   const staked = amounts.filter((n) => n !== null).length;
   if (staked === 0) return '';
   if (games.length >= 4) {
-    return staked === games.length ? `$ on all ${games.length}` : `$ on ${staked} of ${games.length}`;
+    const sym = mode === 'cash' ? '$' : mode === 'points' ? 'pts' : 'drinks';
+    return staked === games.length
+      ? `${sym} on all ${games.length}`
+      : `${sym} on ${staked} of ${games.length}`;
   }
-  return amounts.map((n) => (n === null ? '–' : money(n))).join(' / ');
+  return amounts.map((n) => (n === null ? '–' : formatMoney(n, mode))).join(' / ');
 }
 
 /**
@@ -124,13 +127,20 @@ function orList(names: string[]): string {
  * blocker: a round started at $0 plays exactly as it always has. 0 reads as
  * unstaked, since a cleared stake field stores 0.
  */
-export function stakesPrompt(games: GameType[], stakes: Stakes): string | null {
+export function stakesPrompt(
+  games: GameType[],
+  stakes: Stakes,
+  mode: StakeMode = 'cash'
+): string | null {
   const unstaked = games.filter((g) => !((stakes?.[g] ?? 0) > 0));
   if (unstaked.length === 0) return null;
   if (unstaked.length === games.length) {
+    if (mode === 'points') return 'No points set yet — add a value per game to keep a tally.';
+    if (mode === 'drinks') return 'No drinks set yet — add a count per game to keep a tab.';
     return 'No stakes yet — add a $ amount to track who owes what.';
   }
   const names = orList(unstaked.map((g) => gameMeta(g).label));
   const pronoun = unstaked.length === 1 ? 'it' : 'they';
-  return `No stake on ${names} yet — ${pronoun} won’t count toward the money.`;
+  const target = mode === 'points' ? 'points' : mode === 'drinks' ? 'the tab' : 'the money';
+  return `No stake on ${names} yet — ${pronoun} won’t count toward ${target}.`;
 }

@@ -47,6 +47,7 @@ export function winnerHero(round: Round): Hero | null {
   }
 
   const settlement = computeSettlement(round);
+  const mode = round.options.stakeMode ?? 'cash';
   if (settlement.active) {
     const nets = round.players
       .map((p) => ({ name: p.name, color: colors[p.id], net: settlement.totals[p.id] ?? 0 }))
@@ -54,7 +55,7 @@ export function winnerHero(round: Round): Hero | null {
     if (nets[0] && nets[0].net > 0 && nets[0].net !== nets[1]?.net) {
       return {
         players: [{ name: nets[0].name, color: nets[0].color }],
-        line: `${nets[0].name} wins ${formatMoney(nets[0].net)}`,
+        line: `${nets[0].name} wins ${formatMoney(nets[0].net, mode)}`,
         sub: 'biggest winner',
       };
     }

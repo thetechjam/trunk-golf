@@ -17,7 +17,7 @@ import { wolfForHole } from '../games/wolf';
 import { creditShot, driveStatus, isScramble, uncreditedDrives } from '../games/scramble';
 import { ScrambleBoard, TEE_SHOTS_ID } from '../components/ScrambleBoard';
 import { colorMap } from '../player';
-import { courseHandicapFor, usesHandicaps } from '../games/handicap';
+import { courseHandicapFor, netDoubleBogey, usesHandicaps } from '../games/handicap';
 import { getSettings } from '../storage';
 import { useWakeLock } from '../useWakeLock';
 import { GearIcon, PencilIcon } from '../icons';
@@ -173,9 +173,13 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
    */
   const pickupAt = (holeNumber: number, playerId: string): Round => {
     const on = !pickedUp(round, holeNumber, playerId);
+    const targetHole = round.holes.find((h) => h.number === holeNumber) ?? hole;
+    const pickupScore = round.options.league
+      ? LEAGUE_MAX_SCORE
+      : netDoubleBogey(round, playerId, targetHole);
     const holeScores = {
       ...(round.scores[holeNumber] ?? {}),
-      [playerId]: on ? LEAGUE_MAX_SCORE : null,
+      [playerId]: on ? pickupScore : null,
     };
     return {
       ...round,
@@ -317,6 +321,18 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
   ]
     .filter(Boolean)
     .join(' ');
+  const incompleteChoice = round.options.incompleteMatch ?? 'standing';
+  const hasMatchGames =
+    !round.options.league &&
+    round.games.some((g) => g === 'nassau' || g === 'matchPlay' || g === 'sixes');
+
+  const setIncompleteChoice = (incompleteMatch: 'standing' | 'push') => {
+    onChange({
+      ...round,
+      options: { ...round.options, incompleteMatch },
+    });
+  };
+
   const confirmProceed = () => {
     if (warn === 'next') go(idx + 1);
     else onFinish();
@@ -550,7 +566,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           }}
           onScore={(h, p, v) => editFromCard(scoredAt(h, p, v), h, p)}
           onPickup={
-            round.options.league ? (h, p) => editFromCard(pickupAt(h, p), h, p) : undefined
+            !scramble ? (h, p) => editFromCard(pickupAt(h, p), h, p) : undefined
           }
         />
       )}
@@ -559,6 +575,30 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
         {warn && (
           <div className="warn-banner" role="alert">
             <p>{warn === 'next' ? nextWarning : finishText}</p>
+            {warn === 'finish' && hasMatchGames && incompleteHoles > 0 && (
+              <div
+                className="seg small warn-choice"
+                role="group"
+                aria-label="How to settle unfinished matches"
+              >
+                <button
+                  type="button"
+                  className={`seg-btn${incompleteChoice === 'standing' ? ' active' : ''}`}
+                  aria-pressed={incompleteChoice === 'standing'}
+                  onClick={() => setIncompleteChoice('standing')}
+                >
+                  Settle standing
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn${incompleteChoice === 'push' ? ' active' : ''}`}
+                  aria-pressed={incompleteChoice === 'push'}
+                  onClick={() => setIncompleteChoice('push')}
+                >
+                  Push unfinished
+                </button>
+              </div>
+            )}
             <div className="warn-actions">
               <button className="warn-keep" onClick={keepScoring}>
                 Keep scoring

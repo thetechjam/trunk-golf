@@ -458,6 +458,12 @@ function readOptions(raw: Record<string, unknown>, playerCount: number): GameOpt
   if (typeof raw.autoPress === 'boolean') options.autoPress = raw.autoPress;
   if (typeof raw.skinsCarry === 'boolean') options.skinsCarry = raw.skinsCarry;
   if (typeof raw.skinsParOrBetter === 'boolean') options.skinsParOrBetter = raw.skinsParOrBetter;
+  if (raw.stakeMode === 'cash' || raw.stakeMode === 'points' || raw.stakeMode === 'drinks') {
+    options.stakeMode = raw.stakeMode;
+  }
+  if (raw.incompleteMatch === 'standing' || raw.incompleteMatch === 'push') {
+    options.incompleteMatch = raw.incompleteMatch;
+  }
 
   const nassau = readTeam(raw.nassau, known);
   const matchPlay = readTeam(raw.matchPlay, known);

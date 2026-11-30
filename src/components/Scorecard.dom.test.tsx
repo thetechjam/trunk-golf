@@ -242,11 +242,16 @@ describe('editing a cell', () => {
     expect(overflow()).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
   });
 
-  it('offers 1–15 and no X on an ordinary card, even given onPickup', () => {
-    mount(plain(), true);
+  it('offers 1–15 and X on an ordinary card when given onPickup', () => {
+    const { pickups } = mount(plain(), true);
     open(/^Bo, hole 1, 4/);
     more();
-    expect(overflow()).toEqual(Array.from({ length: 15 }, (_, i) => String(i + 1)));
+    expect(overflow()).toEqual([
+      ...Array.from({ length: 15 }, (_, i) => String(i + 1)),
+      'X · picked up',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /^Picked up — X/ }));
+    expect(pickups).toEqual([[1, 'p2']]);
   });
 
   it('clears a score with its own button, which a blank cell does not show', () => {

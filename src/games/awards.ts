@@ -218,7 +218,7 @@ function atm(round: Round): Award | null {
     id: 'atm',
     title: 'The ATM',
     line: `${nameOf(round, worst.id)} funded the round`,
-    detail: formatMoney(worst.net),
+    detail: formatMoney(worst.net, round.options.stakeMode),
     playerIds: [worst.id],
     score: 35 + (30 * Math.abs(worst.net)) / moneySpread(round),
   };
@@ -282,7 +282,7 @@ function highwayRobbery(round: Round): Award | null {
     id: 'highway-robbery',
     title: 'Highway Robbery',
     line: `${nameOf(round, best.playerId)} cleaned up on ${holeName(best.hole)}`,
-    detail: formatMoney(best.amount),
+    detail: formatMoney(best.amount, round.options.stakeMode),
     playerIds: [best.playerId],
     score: 30 + 35 * Math.min(1, best.amount / moneySpread(round)),
   };

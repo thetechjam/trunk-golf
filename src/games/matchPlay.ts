@@ -1,5 +1,6 @@
 import type { Round, Hole, Player, GameResult, GameStanding, TeamSetup, GameType } from '../types';
 import { matchHandicaps, netHoleScore } from './handicap';
+import { pickedUp } from './league';
 import { netFor } from './scoring';
 import { creditSide, zeroNet, type MoneyFn } from './moneyModels';
 
@@ -67,10 +68,21 @@ function sideBest(
   hole: Hole,
   strokes: Record<string, number>
 ): number | null {
-  const scores = ids
-    .map((id) => netHoleScore(round, id, hole, strokes[id] ?? 0))
-    .filter((s): s is number => s != null);
-  return scores.length ? Math.min(...scores) : null;
+  let sawPickup = false;
+  const scores: number[] = [];
+  for (const id of ids) {
+    const s = netHoleScore(round, id, hole, strokes[id] ?? 0);
+    if (s == null) continue;
+    if (pickedUp(round, hole.number, id)) {
+      sawPickup = true;
+      continue;
+    }
+    scores.push(s);
+  }
+  if (scores.length) return Math.min(...scores);
+  // Every member with a score picked up: forfeit the hole against any real score,
+  // or halve if the opposing side also picked up.
+  return sawPickup ? Infinity : null;
 }
 
 /**
@@ -91,19 +103,22 @@ export function runMatch(
   bScore: (h: Hole) => number | null,
   labelA: string,
   labelB: string,
-  finished = false
+  finished = false,
+  incompleteMode: 'standing' | 'push' = 'standing'
 ): SegmentResult {
   let margin = 0; // + = side A up
   let played = 0;
   // Holes both sides actually scored: a finished round with none of them
   // scored was never started, not a match of halves.
   let scored = 0;
+  let skipped = 0;
 
   for (const h of holes) {
     const sa = aScore(h);
     const sb = bScore(h);
     if (sa == null || sb == null) {
-      if (!finished) continue;
+      skipped += 1;
+      if (!finished || incompleteMode === 'push') continue;
       played += 1; // halved — played out, the margin unchanged
     } else {
       scored += 1;
@@ -128,6 +143,13 @@ export function runMatch(
   if (scored === 0) {
     status = 'Not started';
     played = 0;
+  } else if (finished && incompleteMode === 'push' && skipped > 0) {
+    if (margin === 0) {
+      status = 'Pushed (incomplete)';
+    } else {
+      const label = margin > 0 ? labelA : labelB;
+      status = `${label} ${Math.abs(margin)} UP · pushed`;
+    }
   } else if (margin === 0) {
     status = played === holes.length ? 'Halved' : 'All square';
   } else {
@@ -168,7 +190,8 @@ export function matchSegmentSides(
     (h) => sideBest(round, b.ids, h, strokes),
     a.label,
     b.label,
-    round.status === 'finished'
+    round.status === 'finished',
+    round.options.incompleteMatch ?? 'standing'
   );
 }
 

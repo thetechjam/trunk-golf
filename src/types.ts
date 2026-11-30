@@ -14,6 +14,9 @@ export type GameType =
   | 'sixes'
   | 'bbb';
 
+/** How stakes are denominated on a round: real dollars, casual points, or drinks. */
+export type StakeMode = 'cash' | 'points' | 'drinks';
+
 /** The three per-hole awards in Bingo Bango Bongo. */
 export type BbbKind = 'bingo' | 'bango' | 'bongo';
 
@@ -204,6 +207,14 @@ export interface GameOptions {
   loneWolfMultiplier: number;
   blindWolfMultiplier: number;
   stakes: Stakes;
+  /** How stakes are displayed and settled. Absent = 'cash' ($). */
+  stakeMode?: StakeMode;
+  /**
+   * How unfinished match segments (Match Play / Nassau / Sixes) settle when a
+   * round finishes with blank holes: 'standing' (default, blank holes count as
+   * halved) or 'push' (unfinished segments push instead of paying out).
+   */
+  incompleteMatch?: 'standing' | 'push';
   /** Nassau / Match Play teams (default to 1v1 between the first two players). */
   nassau?: TeamSetup;
   matchPlay?: TeamSetup;

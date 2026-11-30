@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { StakeMode } from '../types';
 import {
   allPaid,
   formatMoney,
@@ -18,6 +19,8 @@ interface Props {
   onTogglePaid?: (tx: Transaction) => void;
   /** Course or trip name used in the Venmo note and copied text. */
   label?: string;
+  /** Cash ($) shows Venmo/Cash rails; points & drinks show settle + text/copy. */
+  stakeMode?: StakeMode;
 }
 
 const COPIED_MS = 2000;
@@ -29,7 +32,14 @@ const COPIED_MS = 2000;
  * Mark paid, Venmo, and Copy underneath; once marked paid, the row collapses
  * down to its `✓ Paid` pill.
  */
-export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) {
+export function PaymentList({
+  transactions,
+  paid,
+  onTogglePaid,
+  label,
+  stakeMode = 'cash',
+}: Props) {
+  const isCash = stakeMode === 'cash';
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [handles, setHandles] = useState<Record<string, string>>(getVenmoHandles);
   const [editingHandles, setEditingHandles] = useState(false);
@@ -42,7 +52,7 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
 
   const copy = async (tx: Transaction, key: string) => {
     try {
-      await navigator.clipboard.writeText(paymentCopyText(tx, label));
+      await navigator.clipboard.writeText(paymentCopyText(tx, label, stakeMode));
       setCopiedKey(key);
     } catch {
       // Clipboard unavailable (e.g. non-secure context or permission denied).
@@ -80,12 +90,13 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
       {transactions.map((t) => {
         const key = paymentKey(t);
         const settled = isPaid(paid, t);
-        const amount = formatMoney(t.amount);
+        const amount = formatMoney(t.amount, stakeMode);
+        const verb = isCash ? 'pays' : 'owes';
         const handle = handles[nameKey(t.to)];
         return (
           <div key={key} className={`payment-item${settled ? ' paid' : ''}`}>
             <div className="payment">
-              <strong>{t.from}</strong> pays <strong>{t.to}</strong>
+              <strong>{t.from}</strong> {verb} <strong>{t.to}</strong>
               <span className="pay-amount">{amount}</span>
             </div>
             <div className="payment-actions">
@@ -96,40 +107,42 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
                   aria-pressed={settled}
                   aria-label={
                     settled
-                      ? `${t.from} pays ${t.to} ${amount} — paid`
-                      : `Mark ${t.from} pays ${t.to} ${amount} as paid`
+                      ? `${t.from} ${verb} ${t.to} ${amount} — ${isCash ? 'paid' : 'settled'}`
+                      : `Mark ${t.from} ${verb} ${t.to} ${amount} as ${isCash ? 'paid' : 'settled'}`
                   }
                   onClick={() => onTogglePaid(t)}
                 >
-                  {settled ? '✓ Paid' : 'Mark paid'}
+                  {settled ? (isCash ? '✓ Paid' : '✓ Settled') : isCash ? 'Mark paid' : 'Mark settled'}
                 </button>
               )}
               {!settled && (
                 <>
-                  <a
-                    className="pay-chip pay-venmo"
-                    href={venmoUrl(t, label, handle)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={
-                      handle
-                        ? `Open Venmo for ${t.from} pays ${t.to} (@${handle}) ${amount}`
-                        : `Open Venmo for ${t.from} pays ${t.to} ${amount}`
-                    }
-                  >
-                    {handle ? `Venmo @${handle}` : 'Venmo'}
-                  </a>
+                  {isCash && (
+                    <a
+                      className="pay-chip pay-venmo"
+                      href={venmoUrl(t, label, handle)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={
+                        handle
+                          ? `Open Venmo for ${t.from} pays ${t.to} (@${handle}) ${amount}`
+                          : `Open Venmo for ${t.from} pays ${t.to} ${amount}`
+                      }
+                    >
+                      {handle ? `Venmo @${handle}` : 'Venmo'}
+                    </a>
+                  )}
                   <a
                     className="pay-chip"
-                    href={`sms:?&body=${encodeURIComponent(paymentCopyText(t, label))}`}
-                    aria-label={`Text ${t.from} pays ${t.to} ${amount}`}
+                    href={`sms:?&body=${encodeURIComponent(paymentCopyText(t, label, stakeMode))}`}
+                    aria-label={`Text ${t.from} ${verb} ${t.to} ${amount}`}
                   >
-                    Text / Cash
+                    {isCash ? 'Text / Cash' : 'Text'}
                   </a>
                   <button
                     type="button"
                     className="pay-chip"
-                    aria-label={`Copy ${t.from} pays ${t.to} ${amount}`}
+                    aria-label={`Copy ${t.from} ${verb} ${t.to} ${amount}`}
                     onClick={() => void copy(t, key)}
                   >
                     {copiedKey === key ? 'Copied' : 'Copy'}
@@ -140,7 +153,7 @@ export function PaymentList({ transactions, paid, onTogglePaid, label }: Props) 
           </div>
         );
       })}
-      {!everyoneSettled && recipients.length > 0 && (
+      {isCash && !everyoneSettled && recipients.length > 0 && (
         <div className="venmo-handles-wrap">
           <button
             type="button"
