@@ -5,6 +5,8 @@ import { Settlement } from '../components/Settlement';
 import { LeagueBoard } from '../components/LeagueBoard';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { activeResults } from '../games';
+import { computeAwards } from '../games/awards';
+import { moneyTrajectory } from '../games/money';
 import { asScrambleResult } from '../scrambleResult';
 import { computeSettlement, formatMoney, formatSignedMoney, isPaid } from '../games/settlement';
 import { computeLeague } from '../games/league';
@@ -117,6 +119,8 @@ function buildSummary(round: Round): string {
   return lines.join('\n');
 }
 
+type ResultsTab = 'settle' | 'boards' | 'swing' | 'awards';
+
 export function Results({
   round,
   onChange,
@@ -130,10 +134,20 @@ export function Results({
   const [showHcp, setShowHcp] = useState(false);
   const [showGames, setShowGames] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [tab, setTab] = useState<ResultsTab>('settle');
   const results = activeResults(round).map((r) => asScrambleResult(round, r));
   const hero = round.options.league ? null : winnerHero(round);
   const colors = colorMap(round);
   const scramble = isScramble(round);
+  const mode = round.options.stakeMode ?? 'cash';
+  const awardsCount = round.options.league ? 0 : computeAwards(round).length;
+  const hasSwing =
+    !round.options.league &&
+    round.status === 'finished' &&
+    (() => {
+      const t = moneyTrajectory(round);
+      return t.points.length >= 2 && t.maxAbs > 0;
+    })();
   // The course handicap, not the stored stroke count: an Index player's
   // badge read "0" while they were getting strokes.
   const hcpOf = (id: string) => {
@@ -153,6 +167,17 @@ export function Results({
   // "below the awards" would still be straight under the hero: it goes after
   // the boards instead, before Share, as on a league night.
   const settles = !(scramble && round.players.length < 2);
+
+  const settleLabel = mode === 'points' ? 'Points' : mode === 'drinks' ? 'Drinks' : 'Settle';
+  const tabs: { id: ResultsTab; label: string; count?: number }[] = settles
+    ? [
+        { id: 'settle', label: settleLabel },
+        { id: 'boards', label: 'Boards' },
+        ...(hasSwing ? [{ id: 'swing' as const, label: 'Swing' }] : []),
+        ...(awardsCount > 0 ? [{ id: 'awards' as const, label: 'Awards', count: awardsCount }] : []),
+      ]
+    : [];
+  const activeTab: ResultsTab = tabs.some((t) => t.id === tab) ? tab : 'settle';
 
   return (
     <div className="screen results">
@@ -233,40 +258,79 @@ export function Results({
         </>
       ) : (
         <>
-          {/* Who pays whom is the part people act on, so it comes straight
-              under the hero, above the fold on a phone; the awards follow.
-              One scramble team has no one to settle with. */}
-          {settles && (
-            <Settlement
-              round={round}
-              onChange={onChange}
-              onEditHandicaps={() => setShowHcp(true)}
-            />
+          {settles ? (
+            <>
+              <div className="seg results-tabs" role="tablist" aria-label="Results sections">
+                {tabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === t.id}
+                    className={`seg-btn${activeTab === t.id ? ' active' : ''}`}
+                    onClick={() => setTab(t.id)}
+                  >
+                    <span>{t.label}</span>
+                    {t.count != null && <span className="results-tab-count">{t.count}</span>}
+                  </button>
+                ))}
+              </div>
+
+              {activeTab === 'settle' && (
+                <>
+                  <Settlement
+                    round={round}
+                    onChange={onChange}
+                    onEditHandicaps={() => setShowHcp(true)}
+                  />
+                  {/* On a trip, this round's payments are not the ones to make: the
+                      trip settles once, across every round. Said right under them. */}
+                  {round.trip && onTrip && !unkept && (
+                    <button className="trip-link" onClick={() => onTrip(round.trip!.id)}>
+                      <span>
+                        Part of <strong>{round.trip.name}</strong> — settle up across the trip
+                      </span>
+                      <span aria-hidden="true">›</span>
+                    </button>
+                  )}
+                  {keepPrompt}
+                </>
+              )}
+
+              {activeTab === 'boards' && (
+                <section className="boards">
+                  {results.map((r) => (
+                    <Leaderboard
+                      key={r.gameType}
+                      result={r}
+                      colorOf={(id) => colors[id]}
+                      hcpOf={hcpOf}
+                    />
+                  ))}
+                  {scramble && <ScrambleBoard round={round} />}
+                </section>
+              )}
+
+              {activeTab === 'swing' && <MoneySwingChart round={round} />}
+
+              {activeTab === 'awards' && <Awards round={round} />}
+            </>
+          ) : (
+            <>
+              <section className="boards">
+                {results.map((r) => (
+                  <Leaderboard
+                    key={r.gameType}
+                    result={r}
+                    colorOf={(id) => colors[id]}
+                    hcpOf={hcpOf}
+                  />
+                ))}
+                {scramble && <ScrambleBoard round={round} />}
+              </section>
+              {keepPrompt}
+            </>
           )}
-          {/* On a trip, this round's payments are not the ones to make: the
-              trip settles once, across every round. Said right under them. */}
-          {round.trip && onTrip && !unkept && (
-            <button className="trip-link" onClick={() => onTrip(round.trip!.id)}>
-              <span>
-                Part of <strong>{round.trip.name}</strong> — settle up across the trip
-              </span>
-              <span aria-hidden="true">›</span>
-            </button>
-          )}
-          {settles && keepPrompt}
-          {round.status === 'finished' && <MoneySwingChart round={round} />}
-          <Awards round={round} />
-          <section className="boards">
-            {results.map((r) => (
-              <Leaderboard
-                key={r.gameType}
-                result={r}
-                colorOf={(id) => colors[id]}
-                hcpOf={hcpOf}
-              />
-            ))}
-            {scramble && <ScrambleBoard round={round} />}
-          </section>
           <div className="results-links">
             <button type="button" className="btn-ghost edit-hcp" onClick={onBackToPlay}>
               View scorecard
@@ -277,7 +341,6 @@ export function Results({
               </button>
             )}
           </div>
-          {!settles && keepPrompt}
         </>
       )}
 

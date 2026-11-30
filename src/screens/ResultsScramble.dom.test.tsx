@@ -79,7 +79,7 @@ describe('one team', () => {
 });
 
 describe('two teams', () => {
-  it('keeps the usual winner, and a tee shots card per team', () => {
+  it('keeps the usual winner, and a tee shots card per team on the Boards tab', async () => {
     show(
       scrambleRound({
         teams: [
@@ -92,9 +92,10 @@ describe('two teams', () => {
       })
     );
     expect(document.querySelector('.winner-line')!.textContent).toBe('Hackers wins');
+    expect(document.querySelector('.results-sub')!.textContent).toContain('2 teams');
+    await userEvent.click(screen.getByRole('tab', { name: 'Boards' }));
     expect(screen.getByRole('region', { name: 'Tee shots, Hackers' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Tee shots, Fore Play' })).toBeTruthy();
-    expect(document.querySelector('.results-sub')!.textContent).toContain('2 teams');
   });
 });
 
@@ -142,8 +143,9 @@ describe('the backup card on a one-team scramble', () => {
     const { container } = showJustFinished(two);
     const card = container.querySelector('.keep-rounds')!;
     const settlement = container.querySelector('.settlement')!;
+    const share = container.querySelector('.share-open')!;
     expect(card && settlement).toBeTruthy();
     expect(follows(settlement, card)).toBe(true);
-    expect(follows(card, container.querySelector('.boards')!)).toBe(true);
+    expect(follows(card, share)).toBe(true);
   });
 });

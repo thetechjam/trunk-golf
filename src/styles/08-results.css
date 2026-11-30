@@ -509,3 +509,38 @@ a.btn-secondary.moved-open {
   font-weight: 500;
   color: var(--muted);
 }
+
+/* Results sub-tabs below the winner hero */
+.results-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.results-tabs .seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.results-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: inherit;
+}
+.results-tabs .seg-btn.active .results-tab-count {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}

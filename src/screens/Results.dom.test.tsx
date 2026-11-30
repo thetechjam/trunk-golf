@@ -152,28 +152,45 @@ describe('the order of the screen', () => {
   const withAward = (): Partial<Round> => ({
     scores: { ...round().scores, 1: { p1: 4, p2: 8 } },
   });
-  const follows = (a: Element, b: Element) =>
-    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it('puts who pays whom straight under the hero, then the awards, then the boards', () => {
+  it('opens on the Settle tab directly under the hero and switches cleanly to Boards, Swing, and Awards', async () => {
     const { container } = show(withAward());
     const hero = container.querySelector('.winner-hero');
+    const tabs = container.querySelector('.results-tabs');
     const settlement = container.querySelector('.settlement');
-    const awards = container.querySelector('.awards');
-    const boards = container.querySelector('.boards');
-    expect(hero && settlement && awards && boards).toBeTruthy();
-    // Nothing between the hero and the money.
-    expect(hero!.nextElementSibling).toBe(settlement);
-    expect(follows(settlement!, awards!)).toBe(true);
-    expect(follows(awards!, boards!)).toBe(true);
+    expect(hero && tabs && settlement).toBeTruthy();
+    // Tab bar sits straight under the hero, with settlement active by default.
+    expect(hero!.nextElementSibling).toBe(tabs);
+    expect(tabs!.nextElementSibling).toBe(settlement);
+    expect(container.querySelector('.boards')).toBeNull();
+    expect(container.querySelector('.awards')).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Boards' }));
+    expect(container.querySelector('.boards')).toBeTruthy();
+    expect(container.querySelector('.settlement')).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Swing' }));
+    expect(container.querySelector('.swing-chart')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('tab', { name: /Awards/ }));
+    expect(container.querySelector('.awards')).toBeTruthy();
   });
 
-  it('keeps the settlement first, with its stakes to fill in, when nothing is at stake', () => {
+  it('keeps the settlement tab first, with its stakes to fill in, when nothing is at stake', () => {
     const { container } = show({ ...withAward(), options: { ...round().options, stakes: {} } });
     const settlement = container.querySelector('.settlement');
-    const awards = container.querySelector('.awards');
     expect(settlement?.textContent).toContain('Set a stake');
-    expect(follows(settlement!, awards!)).toBe(true);
+    expect(screen.queryByRole('tab', { name: 'Swing' })).toBeNull();
+    expect(screen.getByRole('tab', { name: /Awards/ })).toBeTruthy();
+  });
+
+  it('uses Points tab label and hides payment settlement actions for points rounds', () => {
+    const { container } = show({
+      options: { ...round().options, stakeMode: 'points', stakes: { skins: 2 } },
+    });
+    expect(screen.getByRole('tab', { name: 'Points' })).toBeTruthy();
+    expect(container.querySelector('.settlement .payments')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Mark (paid|settled)/i })).toBeNull();
   });
 });
 
@@ -209,7 +226,7 @@ describe('the backup card', () => {
     expect(screen.queryByRole('button', { name: 'Save a backup' })).toBeNull();
   });
 
-  it('follows the settle-up on the round just finished, ahead of the awards', () => {
+  it('follows the settle-up on the round just finished', () => {
     // Bo's 8 is a Snowman, so there is an award to place.
     const { container } = showFinished(
       { justFinished: true },
@@ -217,16 +234,16 @@ describe('the backup card', () => {
     );
     const card = container.querySelector('.keep-rounds');
     const settlement = container.querySelector('.settlement');
-    const awards = container.querySelector('.awards');
-    expect(card && settlement && awards).toBeTruthy();
+    const tabs = container.querySelector('.results-tabs');
+    expect(card && settlement && tabs).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save a backup' })).toBeTruthy();
     expect(follows(settlement!, card!)).toBe(true);
-    expect(follows(card!, awards!)).toBe(true);
     // Nothing above the result.
     expect(container.querySelector('.results-meta')!.previousElementSibling).toBe(
       container.querySelector('header.bar')
     );
-    expect(container.querySelector('.winner-hero')!.nextElementSibling).toBe(settlement);
+    expect(container.querySelector('.winner-hero')!.nextElementSibling).toBe(tabs);
+    expect(tabs!.nextElementSibling).toBe(settlement);
   });
 
   it('once answered, holds the Home Screen card back for the session', async () => {
