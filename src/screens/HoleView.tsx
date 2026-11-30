@@ -91,8 +91,9 @@ export function HoleView({
     const target = dot.offsetLeft - container.clientWidth / 2 + dot.offsetWidth / 2;
     const max = container.scrollWidth - container.clientWidth;
     const left = Math.max(0, Math.min(target, max));
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    container.scrollTo({ left, behavior: reduceMotion ? 'auto' : 'smooth' });
+    // Jump immediately rather than smooth-scrolling for 300ms so rapid
+    // Next Hole taps never queue behind a dot-strip scroll animation.
+    container.scrollTo({ left, behavior: 'auto' });
     // dotsRef now comes from useEdgeFade rather than a local useRef, so the
     // linter can no longer see that it's a stable ref object. Listing it is a
     // no-op at runtime and keeps the rule honest.
@@ -323,7 +324,12 @@ export function HoleView({
             </PlayerScoreRow>
           ))}
         </section>
-        {swing && <SwingTicker round={round} hole={hole} swing={swing} />}
+        {!round.options.league &&
+          Object.values(round.options.stakes ?? {}).some((s) => (s ?? 0) > 0) && (
+            <div className="swing-slot">
+              {swing && <SwingTicker round={round} hole={hole} swing={swing} />}
+            </div>
+          )}
       </div>
     </div>
   );

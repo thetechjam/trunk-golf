@@ -41,8 +41,8 @@ describe('Settlement payment actions', () => {
     // Two transfers: Bo -> Al $10, Cy -> Al $10.
     const venmoLinks = screen.getAllByRole('link', { name: /Open Venmo/i });
     expect(venmoLinks).toHaveLength(2);
-    expect(venmoLinks[0].getAttribute('href')).toContain('https://venmo.com/?txn=pay&amount=10');
-    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk%20%C2%B7%20Torrey%20Pines');
+    expect(venmoLinks[0].getAttribute('href')).toContain('https://account.venmo.com/pay?txn=pay&amount=10');
+    expect(venmoLinks[0].getAttribute('href')).toContain('Trunk%20-%20Torrey%20Pines');
     expect(venmoLinks[0].getAttribute('href')).not.toContain('+');
     expect(screen.queryByText('All settled')).toBeNull();
 

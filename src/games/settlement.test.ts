@@ -951,21 +951,22 @@ describe('payment tracking, Venmo links, and copy text', () => {
     expect(togglePaid(backToOne, txCents)).toBeUndefined();
   });
 
-  it('builds pre-filled Venmo universal links with %20 spaces (no literal +) and copy text', () => {
+  it('builds pre-filled Venmo universal links on account.venmo.com/pay with %20 spaces (no literal +) and copy text', () => {
     const raw = venmoUrl(tx, 'Pebble Beach');
     expect(raw).not.toContain('+');
-    expect(raw).toContain('note=Trunk%20%C2%B7%20Pebble%20Beach');
+    expect(raw).toContain('note=Trunk%20-%20Pebble%20Beach');
     const url = new URL(raw);
-    expect(url.origin).toBe('https://venmo.com');
+    expect(url.origin).toBe('https://account.venmo.com');
+    expect(url.pathname).toBe('/pay');
     expect(url.searchParams.get('txn')).toBe('pay');
     expect(url.searchParams.get('amount')).toBe('25');
-    expect(url.searchParams.get('note')).toBe('Trunk · Pebble Beach');
+    expect(url.searchParams.get('note')).toBe('Trunk - Pebble Beach');
 
     const centsUrl = new URL(venmoUrl(txCents));
     expect(centsUrl.searchParams.get('amount')).toBe('12.50');
     expect(centsUrl.searchParams.get('note')).toBe('Trunk golf');
 
-    expect(paymentNote('  Bandon Trip  ')).toBe('Trunk · Bandon Trip');
+    expect(paymentNote('  Bandon Trip  ')).toBe('Trunk - Bandon Trip');
     expect(paymentCopyText(tx, 'Pebble Beach')).toBe('Bo pays Al $25 (Pebble Beach)');
     expect(paymentCopyText(txCents)).toBe('Cy pays Al $12.50');
   });

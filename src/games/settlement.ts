@@ -377,30 +377,27 @@ export function togglePaid(
   return next.length ? next : undefined;
 }
 
-/** Short Venmo note naming the course or trip. */
+/** Short plain-ASCII Venmo note naming the course or trip (avoids middots that deep-link parsers mangle). */
 export function paymentNote(label?: string): string {
   const clean = label?.trim();
-  return clean ? `Trunk · ${clean}` : 'Trunk golf';
+  return clean ? `Trunk - ${clean}` : 'Trunk golf';
 }
 
 /**
- * Venmo universal link pre-filled with the transfer amount, note, and optional
- * saved recipient handle. When no handle is saved, leaves `recipients` out so
- * tapping opens Venmo ready to pick the buddy and pay.
+ * Venmo universal link targeting `account.venmo.com/pay` directly (skipping the
+ * `venmo.com` redirect hop that re-encodes spaces into literal `+` signs in the
+ * Venmo mobile app) with `%20`-encoded parameters and optional saved handle.
  */
 export function venmoUrl(tx: Transaction, label?: string, recipientHandle?: string): string {
   const amount = Number.isInteger(tx.amount) ? String(tx.amount) : tx.amount.toFixed(2);
   const handle = recipientHandle?.trim().replace(/^@+/, '').replace(/\s+/g, '');
-  // Encode with encodeURIComponent (%20 for spaces) rather than URLSearchParams
-  // (+ for spaces): Venmo's native app deep-link parser leaves literal '+' signs
-  // in the note field instead of converting them to spaces.
   const pairs: [string, string][] = [
     ['txn', 'pay'],
     ...(handle ? ([['recipients', handle]] as [string, string][]) : []),
     ['amount', amount],
     ['note', paymentNote(label)],
   ];
-  return `https://venmo.com/?${pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+  return `https://account.venmo.com/pay?${pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
 }
 
 /**
