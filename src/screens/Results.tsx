@@ -6,7 +6,7 @@ import { LeagueBoard } from '../components/LeagueBoard';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { activeResults } from '../games';
 import { asScrambleResult } from '../scrambleResult';
-import { computeSettlement, formatMoney, isPaid } from '../games/settlement';
+import { computeSettlement, formatMoney, formatSignedMoney, isPaid } from '../games/settlement';
 import { computeLeague } from '../games/league';
 import { colorMap } from '../player';
 import { courseHandicapFor, usesHandicaps } from '../games/handicap';
@@ -88,7 +88,15 @@ function buildSummary(round: Round): string {
   const mode = round.options.stakeMode ?? 'cash';
   if (settlement.active) {
     lines.push(mode === 'cash' ? '💰 Settlement' : mode === 'points' ? '🏆 Points' : '🍺 Tab');
-    if (settlement.transactions.length === 0) {
+    if (mode === 'points') {
+      const sorted = [...round.players].sort(
+        (a, b) => (settlement.totals[b.id] ?? 0) - (settlement.totals[a.id] ?? 0)
+      );
+      for (const p of sorted) {
+        const net = settlement.totals[p.id] ?? 0;
+        lines.push(`  ${p.name} — ${net === 0 ? '0 pts' : formatSignedMoney(net, mode)}`);
+      }
+    } else if (settlement.transactions.length === 0) {
       lines.push("  Everyone's even");
     } else {
       const verb = mode === 'cash' ? 'pays' : 'owes';
@@ -99,7 +107,9 @@ function buildSummary(round: Round): string {
     }
     // The screen says these are not the payments to make; the text that goes
     // to the group chat has to say so too.
-    if (round.trip) lines.push(`  Part of ${round.trip.name} — settles up at the end of the trip`);
+    if (round.trip && mode !== 'points') {
+      lines.push(`  Part of ${round.trip.name} — settles up at the end of the trip`);
+    }
     lines.push('');
   }
 

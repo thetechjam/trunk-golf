@@ -40,7 +40,7 @@ export function liveShareUrl(base: string, code: string, token?: string): string
   return token ? `${cleanBase}#live=${upper}&edit=${token}` : `${cleanBase}#live=${upper}`;
 }
 
-/** Stamps every changed score or pickup cell with `now` for LWW multi-cart merging. */
+/** Stamps every changed score or pickup cell with a strictly increasing timestamp for LWW merging. */
 export function stampScoreDiff(
   prev: Round,
   next: Round,
@@ -75,7 +75,8 @@ export function stampScoreDiff(
       const pickChanged = pPicks.has(pid) !== nPicks.has(pid);
       if (scoreChanged || pickChanged) {
         if (!out[h]) out[h] = {};
-        out[h][pid] = now;
+        const prevTs = out[h][pid] ?? 0;
+        out[h][pid] = Math.max(now, prevTs + 1);
       }
     }
   }
@@ -102,16 +103,108 @@ function payloadRound(round: Round): Omit<Round, 'live'> {
   return rest;
 }
 
-/** Merges a remote room snapshot into the local round while preserving local live credentials. */
-export function applyRemoteRoom(local: Round, remote: PublicLiveRoom): Round {
-  return {
-    ...remote.round,
+/**
+ * Stable signature of meaningful round content (excluding `live` metadata and
+ * `updatedAt` clock bumps) so server-side `updatedAt` updates never look like a
+ * remote diff or trigger spurious React re-renders during rapid score entry.
+ */
+export function contentSignature(round: Round): string {
+  const { live: _live, updatedAt: _updatedAt, ...rest } = round;
+  return JSON.stringify(rest);
+}
+
+/**
+ * Conflict-free client-side LWW merge of a remote room snapshot into the latest
+ * local round. Local score/pickup cells whose timestamps are equal to or newer
+ * than the remote snapshot are never overwritten — even if tapped while a push
+ * or poll was in flight.
+ */
+export function applyRemoteRoom(
+  local: Round,
+  remote: PublicLiveRoom,
+  preferLocalMeta = false
+): Round {
+  const localTsMap = local.live?.scoreTs ?? {};
+  const remoteTsMap = remote.scoreTs ?? {};
+  const localScores = local.scores ?? {};
+  const remoteScores = remote.round.scores ?? {};
+  const localPickups = local.pickups ?? {};
+  const remotePickups = remote.round.pickups ?? {};
+
+  const mergedScores: Round['scores'] = {};
+  const mergedTs: ScoreTimestamps = {};
+  const mergedPickups: Record<number, string[]> = {};
+
+  const allHoles = new Set<number>([
+    ...Object.keys(localScores).map(Number),
+    ...Object.keys(remoteScores).map(Number),
+    ...Object.keys(localTsMap).map(Number),
+    ...Object.keys(remoteTsMap).map(Number),
+  ]);
+
+  for (const h of allHoles) {
+    if (!Number.isInteger(h)) continue;
+    const lHole = localScores[h] ?? {};
+    const rHole = remoteScores[h] ?? {};
+    const lTsHole = localTsMap[h] ?? {};
+    const rTsHole = remoteTsMap[h] ?? {};
+    const lPicks = new Set(localPickups[h] ?? []);
+    const rPicks = new Set(remotePickups[h] ?? []);
+
+    const pids = new Set<string>([
+      ...Object.keys(lHole),
+      ...Object.keys(rHole),
+      ...Object.keys(lTsHole),
+      ...Object.keys(rTsHole),
+    ]);
+
+    const outHole: Record<string, number | null> = {};
+    const outTs: Record<string, number> = {};
+    const outPicks: string[] = [];
+
+    for (const pid of pids) {
+      const lt = lTsHole[pid] ?? 0;
+      const rt = rTsHole[pid] ?? 0;
+      const hasLocal = pid in lHole;
+      const hasRemote = pid in rHole;
+
+      // Remote wins only when strictly newer, or when local has no value yet.
+      const takeRemote =
+        hasRemote &&
+        (rt > lt || (!hasLocal && rt >= lt) || (rt === lt && lHole[pid] == null && rHole[pid] != null));
+
+      if (takeRemote) {
+        outHole[pid] = rHole[pid];
+        outTs[pid] = Math.max(lt, rt);
+        if (rPicks.has(pid)) outPicks.push(pid);
+      } else if (hasLocal) {
+        outHole[pid] = lHole[pid];
+        outTs[pid] = lt;
+        if (lPicks.has(pid)) outPicks.push(pid);
+      }
+    }
+
+    if (Object.keys(outHole).length) mergedScores[h] = outHole;
+    if (Object.keys(outTs).length) mergedTs[h] = outTs;
+    if (outPicks.length) mergedPickups[h] = outPicks;
+  }
+
+  const useRemoteBase = !preferLocalMeta && (remote.round.updatedAt ?? 0) > (local.updatedAt ?? 0);
+  const base: Round = useRemoteBase ? { ...local, ...remote.round } : { ...local };
+
+  const out: Round = {
+    ...base,
+    scores: mergedScores,
     live: {
       code: remote.code,
       ...(local.live?.token ? { token: local.live.token } : {}),
-      scoreTs: remote.scoreTs,
+      scoreTs: mergedTs,
     },
   };
+  if (Object.keys(mergedPickups).length) out.pickups = mergedPickups;
+  else delete out.pickups;
+
+  return out;
 }
 
 export async function createLiveRoom(
@@ -212,9 +305,9 @@ const POLL_INTERVAL_MS = 5000;
 
 /**
  * Offline-first live sync hook for Play screen.
- * Debounces local pushes, queues automatically if signal drops, retries when
- * connectivity returns, and polls every 5s while visible so Cart 1 & Cart 2
- * stay in lockstep.
+ * Serializes pushes, merges incoming room updates against the latest local state
+ * via per-cell LWW timestamps (so rapid taps are never dropped or overwritten),
+ * queues automatically if signal drops, and polls every 5s while visible.
  */
 export function useLiveSync(
   round: Round,
@@ -240,54 +333,98 @@ export function useLiveSync(
 
   const versionRef = useRef<number | undefined>(undefined);
   const dirtyRef = useRef(false);
-  const lastRemoteSigRef = useRef<string>('');
-  const mountedSig = JSON.stringify(payloadRound(round));
+  const pushingRef = useRef(false);
+  const queuedPushRef = useRef(false);
+  const editSeqRef = useRef(0);
+  const contentSig = contentSignature(round);
+  const lastRemoteSigRef = useRef<string>(contentSig);
 
   const push = useCallback(async () => {
-    const cur = roundRef.current;
-    if (!cur.live?.code || !cur.live?.token) return;
-    setStatus('syncing');
-    const res = await pushLiveRoom(cur);
-    if (res.status === 'ok') {
-      versionRef.current = res.room.version;
-      dirtyRef.current = false;
-      setStatus('synced');
-      setLastSyncedAt(Date.now());
-      const merged = applyRemoteRoom(cur, res.room);
-      const sig = JSON.stringify(payloadRound(merged));
-      lastRemoteSigRef.current = sig;
-      if (sig !== JSON.stringify(payloadRound(cur))) {
-        onMergeRef.current(merged);
+    if (pushingRef.current) {
+      queuedPushRef.current = true;
+      return;
+    }
+
+    pushingRef.current = true;
+    try {
+      while (true) {
+        const cur = roundRef.current;
+        if (!cur.live?.code || !cur.live?.token) return;
+        queuedPushRef.current = false;
+        const pushedSeq = editSeqRef.current;
+
+        const res = await pushLiveRoom(cur);
+
+        if (res.status === 'ok') {
+          versionRef.current = res.room.version;
+          setStatus((prev) => (prev === 'synced' ? prev : 'synced'));
+          setLastSyncedAt((prev) => prev ?? Date.now());
+
+          // Always merge against the LATEST local round so taps entered while
+          // this PUT was in flight are never overwritten.
+          const latest = roundRef.current;
+          const hadNewerLocal = editSeqRef.current !== pushedSeq;
+          const merged = applyRemoteRoom(latest, res.room, hadNewerLocal);
+          const mergedSig = contentSignature(merged);
+          const latestSig = contentSignature(latest);
+
+          if (mergedSig !== latestSig) {
+            lastRemoteSigRef.current = mergedSig;
+            onMergeRef.current(merged);
+          } else if (!hadNewerLocal) {
+            lastRemoteSigRef.current = latestSig;
+          }
+
+          if (hadNewerLocal || queuedPushRef.current) {
+            dirtyRef.current = true;
+            continue;
+          }
+          dirtyRef.current = false;
+          return;
+        }
+
+        if (res.status === 'expired') {
+          dirtyRef.current = false;
+          queuedPushRef.current = false;
+          setStatus('expired');
+          return;
+        }
+
+        dirtyRef.current = true;
+        setStatus('offline');
+        return;
       }
-    } else if (res.status === 'expired') {
-      dirtyRef.current = false;
-      setStatus('expired');
-    } else {
-      dirtyRef.current = true;
-      setStatus('offline');
+    } finally {
+      pushingRef.current = false;
     }
   }, []);
 
   const poll = useCallback(async () => {
     const cur = roundRef.current;
-    if (!cur.live?.code) return;
+    if (!cur.live?.code || pushingRef.current) return;
     if (dirtyRef.current) {
       await push();
       return;
     }
+    const pollSeq = editSeqRef.current;
     const res = await fetchLiveRoom(cur.live.code, versionRef.current);
     if (res.status === 'ok') {
       versionRef.current = res.room.version;
-      setStatus('synced');
-      setLastSyncedAt(Date.now());
-      const merged = applyRemoteRoom(cur, res.room);
-      const sig = JSON.stringify(payloadRound(merged));
-      lastRemoteSigRef.current = sig;
-      if (sig !== JSON.stringify(payloadRound(cur))) {
+      setStatus((prev) => (prev === 'synced' ? prev : 'synced'));
+      setLastSyncedAt((prev) => prev ?? Date.now());
+
+      const latest = roundRef.current;
+      const hadNewerLocal = editSeqRef.current !== pollSeq || dirtyRef.current;
+      const merged = applyRemoteRoom(latest, res.room, hadNewerLocal);
+      const mergedSig = contentSignature(merged);
+      const latestSig = contentSignature(latest);
+
+      if (mergedSig !== latestSig) {
+        lastRemoteSigRef.current = mergedSig;
         onMergeRef.current(merged);
       }
     } else if (res.status === 'unchanged') {
-      setStatus('synced');
+      setStatus((prev) => (prev === 'synced' ? prev : 'synced'));
     } else if (res.status === 'expired') {
       setStatus('expired');
     } else {
@@ -295,16 +432,17 @@ export function useLiveSync(
     }
   }, [push]);
 
-  // Debounced push on local edits
+  // Debounced push on local content edits only (never on remote merges or clock-only bumps)
   useEffect(() => {
     if (!active) return;
-    if (mountedSig === lastRemoteSigRef.current) return;
+    if (contentSig === lastRemoteSigRef.current) return;
+    editSeqRef.current += 1;
     dirtyRef.current = true;
     const t = setTimeout(() => {
       void push();
     }, PUSH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [active, mountedSig, push]);
+  }, [active, contentSig, push]);
 
   // Periodic poll + immediate sync on reconnect / tab visibility restore
   useEffect(() => {

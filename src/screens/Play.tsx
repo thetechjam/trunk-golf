@@ -99,8 +99,13 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
   /** Stamps per-cell LWW timestamps on local edits while a live room is active. */
   const commitChange = (next: Round) => {
     if (next.live?.code) {
-      const scoreTs = stampScoreDiff(round, next);
-      onChange({ ...next, live: { ...next.live, scoreTs } });
+      const now = Date.now();
+      const scoreTs = stampScoreDiff(round, next, now);
+      onChange({
+        ...next,
+        updatedAt: Math.max(now, (round.updatedAt ?? 0) + 1),
+        live: { ...next.live, scoreTs },
+      });
     } else {
       onChange(next);
     }

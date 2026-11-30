@@ -50,7 +50,8 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
     <section className="board settlement">
       <div className="board-head">
         <span className="board-title">
-          <CoinIcon size={16} /> Settlement
+          <CoinIcon size={16} />{' '}
+          {mode === 'points' ? 'Points' : mode === 'drinks' ? 'Drinks' : 'Settlement'}
         </span>
         <span className="board-edits">
           {onEditHandicaps && (
@@ -78,7 +79,11 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
       )}
 
       {!settlement.active ? (
-        <div className="board-note">Set a stake above to tally who owes what.</div>
+        <div className="board-note">
+          {mode === 'points'
+            ? 'Set point values above to keep a tally.'
+            : 'Set a stake above to tally who owes what.'}
+        </div>
       ) : (
         <>
           <ol className="board-list net-list">
@@ -89,7 +94,11 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
                 <span
                   className={`net-amount ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}`}
                 >
-                  {p.net === 0 ? '—' : formatMoney(p.net, mode)}
+                  {p.net === 0
+                    ? '—'
+                    : mode === 'points'
+                      ? formatSignedMoney(p.net, mode)
+                      : formatMoney(p.net, mode)}
                 </span>
               </li>
             ))}
@@ -134,13 +143,15 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
             </div>
           )}
 
-          <PaymentList
-            transactions={settlement.transactions}
-            paid={round.paid}
-            onTogglePaid={handleTogglePaid}
-            label={round.course}
-            stakeMode={mode}
-          />
+          {mode !== 'points' && (
+            <PaymentList
+              transactions={settlement.transactions}
+              paid={round.paid}
+              onTogglePaid={handleTogglePaid}
+              label={round.course}
+              stakeMode={mode}
+            />
+          )}
         </>
       )}
     </section>
