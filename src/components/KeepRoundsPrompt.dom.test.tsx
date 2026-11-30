@@ -221,7 +221,7 @@ describe('KeepRoundsPrompt', () => {
       const status = await saveBackup();
       expect(status.textContent).toBe('Backup saved');
       expect(status.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
-      expect(document.activeElement).toBe(status);
+      await waitFor(() => expect(document.activeElement).toBe(status));
       const done = screen.getByRole('button', { name: 'Done' });
       expect(done.className).toBe('btn-secondary');
       expect(status.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

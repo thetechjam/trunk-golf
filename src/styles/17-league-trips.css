@@ -473,6 +473,10 @@
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.cup-edit-names input {
+  font-size: 1rem;
+  min-height: 44px;
+}
 .cup-rosters {
   display: flex;
   flex-direction: column;

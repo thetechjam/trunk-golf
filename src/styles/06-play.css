@@ -767,7 +767,9 @@
   vertical-align: middle;
 }
 .btn-primary.cta-ready {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 65%, transparent), var(--shadow);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--gold) 65%, transparent),
+    0 5px 16px rgba(15, 92, 67, 0.26);
 }
 .vegas-nums {
   flex: 0 0 auto;
@@ -1031,7 +1033,7 @@
   background: var(--gold-ink);
 }
 .live-badge.expired .live-dot {
-  background: var(--danger);
+  background: var(--over-strong);
 }
 @keyframes live-pulse {
   0%,
@@ -1092,8 +1094,8 @@
   color: var(--gold-ink);
 }
 .live-badge.expired {
-  border-color: var(--danger);
-  color: var(--danger);
+  border-color: var(--over-strong);
+  color: var(--over-strong);
 }
 .live-code {
   font-family: var(--font-display);
@@ -1126,7 +1128,7 @@
   gap: 6px;
 }
 .live-end-btn {
-  color: var(--danger);
+  color: var(--over-strong);
   width: 100%;
 }
 

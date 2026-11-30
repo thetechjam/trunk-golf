@@ -46,6 +46,23 @@ Nothing leaves your device unless you do one of these things:
   nothing. Contains data from OpenGolfAPI (opengolfapi.org), © OpenStreetMap
   contributors, ODbL 1.0; the offline list is published under the same licence
   at https://trunk.golf/courses/opengolfapi-us.json.
+- **Nearby courses (optional GPS).** On New Round, tapping "Use GPS — near
+  you" asks your browser for your location once, rounds it to roughly 110 metres
+  and sends it to Trunk's server (a Netlify function at
+  trunk.golf/api/nearby-courses), which looks up nearby golf courses using
+  OpenStreetMap (Nominatim / Overpass) and reverse-geocodes the city via
+  BigDataCloud. Trunk does not store or log your coordinates. Nothing is
+  requested until you tap the button.
+- **Live Links (optional multi-cart / spectator sync).** Only if you tap Live
+  → Start Live Link during a round does Trunk create a temporary 24-hour room
+  in Netlify Blobs (via trunk.golf/api/live-room) holding that round's names,
+  scores and games so buddies with the link can follow along or co-score from
+  Cart 2. Rooms expire automatically after 24 hours of inactivity, or right
+  away when you tap End live link.
+- **Voice quick setup (optional).** Tapping the mic button in Quick fill uses
+  your browser's built-in speech recognition to transcribe text into the box.
+  Trunk never records or uploads audio, and parsing the text runs locally on
+  your device.
 - **Scanning a scorecard.** On New Round, Scan the card sends one photo you
   pick to Trunk's server (a Netlify function at trunk.golf/api/scan-card) and
   on to Anthropic's API, where an AI model reads the pars and stroke indexes
