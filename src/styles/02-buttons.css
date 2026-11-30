@@ -8,13 +8,19 @@ button {
 }
 
 .btn-primary {
-  background: var(--green-600);
+  background: linear-gradient(180deg, #198360 0%, var(--green-700) 100%);
   color: #fff;
   border-radius: var(--radius);
   font-weight: 700;
   padding: 14px 20px;
-  box-shadow: 0 3px 12px rgba(26, 125, 94, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 5px 16px rgba(15, 92, 67, 0.26);
   transition: transform var(--press) var(--ease-out);
+}
+:root.glare .btn-primary {
+  background: var(--green-700);
+  box-shadow: none;
 }
 .btn-primary:active {
   transform: scale(0.98);
@@ -149,8 +155,10 @@ html:has(.screen-foot) {
    aria-disabled — `disabled` was dropping them out of the tab order mid-press.
    Declarations unchanged; only the selector widened. */
 .btn-primary:disabled,
-.btn-primary[aria-disabled='true'] {
-  opacity: 0.5;
+.btn-primary[aria-disabled='true'],
+.btn-secondary:disabled,
+.btn-secondary[aria-disabled='true'] {
+  opacity: 0.45;
   box-shadow: none;
   cursor: default;
 }

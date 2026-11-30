@@ -44,6 +44,35 @@ export const TrunkMark = ({ size = 18, className }: IconProps) => (
   />
 );
 
+/**
+ * Dimensional soft-3D clubhouse art matching `TrunkMark` (public/art/*.png).
+ * Always decorative (`aria-hidden`, empty `alt`): nearby text carries meaning.
+ */
+function ArtImg({ file, size = 48, className }: IconProps & { file: string }) {
+  return (
+    <img
+      src={`${import.meta.env.BASE_URL}art/${file}`}
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden
+      decoding="async"
+      draggable={false}
+      className={className}
+    />
+  );
+}
+
+export const EmptyFlagArt = (props: IconProps) => <ArtImg file="empty-flag.png" {...props} />;
+export const WalkGroupArt = (props: IconProps) => <ArtImg file="walk-group.png" {...props} />;
+export const WalkSettleArt = (props: IconProps) => <ArtImg file="walk-settle.png" {...props} />;
+export const AwardShotArt = (props: IconProps) => <ArtImg file="award-shot.png" {...props} />;
+export const AwardMoneyArt = (props: IconProps) => <ArtImg file="award-money.png" {...props} />;
+export const AwardTroubleArt = (props: IconProps) => <ArtImg file="award-trouble.png" {...props} />;
+export const ModeTripArt = (props: IconProps) => <ArtImg file="mode-trip.png" {...props} />;
+export const ModeScrambleArt = (props: IconProps) => <ArtImg file="mode-scramble.png" {...props} />;
+export const ModeLeagueArt = (props: IconProps) => <ArtImg file="mode-league.png" {...props} />;
+
 /** Golf flag on its pole. */
 export const FlagIcon = ({ size = 18, className }: IconProps) => (
   <svg {...base(size)} className={className}>

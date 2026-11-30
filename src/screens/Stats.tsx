@@ -35,23 +35,23 @@ const listNames = (names: string[]): string =>
 
 /** The scoring-mix chips. Zero counts are dropped rather than shown as "0". */
 function Tally({ tally }: { tally: PlayerStats['tally'] }) {
-  const chips: [string, number, string][] = [
-    ['Eagles', tally.eagles, 'eagles'],
-    ['Birdies', tally.birdies, 'birdies'],
-    ['Pars', tally.pars, 'pars'],
-    ['Bogeys', tally.bogeys, 'bogeys'],
-    ['Worse', tally.others, 'others'],
+  const chips: [string, string, number, string][] = [
+    ['Eagle', 'Eagles', tally.eagles, 'eagles'],
+    ['Birdie', 'Birdies', tally.birdies, 'birdies'],
+    ['Par', 'Pars', tally.pars, 'pars'],
+    ['Bogey', 'Bogeys', tally.bogeys, 'bogeys'],
+    ['Worse', 'Worse', tally.others, 'others'],
   ];
-  const shown = chips.filter(([, n]) => n > 0);
+  const shown = chips.filter(([, , n]) => n > 0);
   if (shown.length === 0) return null;
   return (
     <ul className="stat-tally">
-      {shown.map(([label, n, k]) => (
-        <li key={label}>
+      {shown.map(([one, many, n, k]) => (
+        <li key={many}>
           {/* The chip is the legend for the mix bar above it. */}
           <span className={`mix-swatch mix-${k}`} aria-hidden="true" />
           <span className="stat-tally-n">{n}</span>
-          <span className="stat-tally-l">{label}</span>
+          <span className="stat-tally-l">{n === 1 ? one : many}</span>
         </li>
       ))}
     </ul>

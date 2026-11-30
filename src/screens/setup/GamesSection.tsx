@@ -9,6 +9,7 @@ import { wolfMultiplier, MAX_WOLF_MULTIPLIER } from '../../numberInput';
 import { StakeInput } from '../../components/StakeInput';
 import { STAKE_UNIT } from '../../games/settlement';
 import { handicapSummary, stakesPrompt } from '../../setupSummary';
+import { useEdgeFade } from '../../useEdgeFade';
 
 /** How one side-based game's teams are being picked: 1v1 sides or 2v2 assignments. */
 export interface SidePick {
@@ -21,6 +22,8 @@ export interface SidePick {
 interface Props {
   games: GameType[];
   onToggleGame: (game: GameType) => void;
+  /** Optional 1-tap preset packs that pick games + suggested stakes together. */
+  onApplyPack?: (games: GameType[], stakes: Partial<Record<GameType, number>>) => void;
   namedPlayers: Player[];
   canTeams: boolean;
   /** Whether the gross/net and allowance rows are shown at all. */
@@ -46,9 +49,47 @@ interface Props {
  * stake), a nudge while a selected game has none, the folded-away handicap
  * options, the teams, the options.
  */
+const GAME_PACKS: {
+  id: string;
+  label: string;
+  title: string;
+  games: GameType[];
+  stakes: Partial<Record<GameType, number>>;
+}[] = [
+  {
+    id: 'classic',
+    label: 'Classic · $5/$10',
+    title: 'Classic Saturday: $5 Skins and $10 Nassau',
+    games: ['skins', 'nassau'],
+    stakes: { skins: 5, nassau: 10 },
+  },
+  {
+    id: 'casual',
+    label: 'Casual',
+    title: 'Casual Fun: Stroke Play and Skins, no stakes',
+    games: ['strokePlay', 'skins'],
+    stakes: {},
+  },
+  {
+    id: 'equalizer',
+    label: 'Mixed Skill',
+    title: 'Mixed Skill: Stableford and Junk',
+    games: ['stableford', 'junk'],
+    stakes: {},
+  },
+  {
+    id: 'wolf',
+    label: 'Wolf Pack',
+    title: 'Wolf Pack: $2 Wolf and $5 Skins',
+    games: ['wolf', 'skins'],
+    stakes: { wolf: 2, skins: 5 },
+  },
+];
+
 export function GamesSection({
   games,
   onToggleGame,
+  onApplyPack,
   namedPlayers,
   canTeams,
   showScoring,
@@ -67,6 +108,7 @@ export function GamesSection({
   onOptions,
 }: Props) {
   const [expandedGame, setExpandedGame] = useState<GameType | null>(null);
+  const { ref: packsRef, edge: packsEdge } = useEdgeFade<HTMLDivElement>();
   const showSkins = games.includes('skins');
   const showStableford = games.includes('stableford');
   const showWolf = games.includes('wolf');
@@ -105,9 +147,40 @@ export function GamesSection({
   const hcpSummary = handicapSummary(hcpRows);
   const prompt = stakesPrompt(games, options.stakes);
 
+  const isPackActive = (packGames: GameType[]) =>
+    packGames.length === games.length && packGames.every((g) => games.includes(g));
+
   return (
     <>
       <section className="card">
+        {onApplyPack && (
+          <div className="game-packs-wrap">
+            <span className="game-packs-label">Quick picks</span>
+            <div
+              className="game-packs"
+              ref={packsRef}
+              data-fade={packsEdge}
+              role="group"
+              aria-label="Quick game packs"
+            >
+              {GAME_PACKS.map((pk) => {
+                const active = isPackActive(pk.games);
+                return (
+                  <button
+                    key={pk.id}
+                    type="button"
+                    className={`pack-chip${active ? ' active' : ''}`}
+                    aria-pressed={active}
+                    title={pk.title}
+                    onClick={() => onApplyPack(pk.games, pk.stakes)}
+                  >
+                    {pk.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="game-list">
           {GAMES.map((g) => (
             <div

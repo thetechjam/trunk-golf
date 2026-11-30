@@ -339,6 +339,12 @@
      44px either way, but at 200% text (WCAG 1.4.4) a fixed 44px cut the
      numerals in half. */
   min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1;
   border-radius: var(--r-md);
   border: 1.5px solid var(--line);
   background: var(--bg);
@@ -350,6 +356,21 @@
   /* The most-tapped control in the app — roughly 72 taps a round. Without
      this the :active scale below snapped in and out with no ramp at all. */
   transition: transform var(--press) var(--ease-out);
+}
+.score-chip-num {
+  line-height: 1;
+}
+.score-chip-sub {
+  font-family: var(--font-body);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  line-height: 1;
+}
+.score-chip[aria-checked='true'] .score-chip-sub {
+  color: inherit;
+  opacity: 0.88;
 }
 /* Par gets a quiet anchor so the row is readable without counting. */
 .score-chip.par {
@@ -481,6 +502,9 @@
    `manipulation` drops only that: panning, so the hole swipe in HoleView and
    the dot strip's scroll, and pinch-zoom of the page, are all untouched — the
    viewport's zoom stays the user's (see the Android pinch-zoom fix). */
+.par-pick .seg-btn {
+  white-space: nowrap;
+}
 .score-chip,
 .nav-arrow,
 .hole-dot,

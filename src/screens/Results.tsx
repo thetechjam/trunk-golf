@@ -10,12 +10,13 @@ import { computeSettlement, formatMoney, isPaid } from '../games/settlement';
 import { computeLeague } from '../games/league';
 import { colorMap } from '../player';
 import { courseHandicapFor, usesHandicaps } from '../games/handicap';
-import { TrophyIcon, ShareIcon, PencilIcon } from '../icons';
+import { WalkSettleArt, ShareIcon, PencilIcon } from '../icons';
 import { EditHandicaps } from '../components/EditHandicaps';
 import { EditGames } from '../components/EditGames';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { ShareSheet } from '../lazyScreens';
 import { Awards } from '../components/Awards';
+import { MoneySwingChart } from '../components/MoneySwingChart';
 import { formatRoundDate, formatRoundDateAbsolute } from '../roundDate';
 import { count } from '../plural';
 import { KeepRoundsPrompt } from '../components/KeepRoundsPrompt';
@@ -187,7 +188,7 @@ export function Results({
           <div className="winner-avatars">
             {hero.players.length === 0 ? (
               <span className="winner-emoji">
-                <TrophyIcon size={44} />
+                <WalkSettleArt size={64} className="art-lift" />
               </span>
             ) : (
               hero.players.map((p, i) => (
@@ -241,6 +242,7 @@ export function Results({
             </button>
           )}
           {settles && keepPrompt}
+          {round.status === 'finished' && <MoneySwingChart round={round} />}
           <Awards round={round} />
           <section className="boards">
             {results.map((r) => (

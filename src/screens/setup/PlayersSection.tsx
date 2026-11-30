@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Player } from '../../types';
 import { IndexWarning } from './IndexWarning';
 import { formatHandicap } from '../../games/handicap';
@@ -32,6 +33,13 @@ interface Props {
   indexWaiting: boolean;
 }
 
+const SCORE_ESTIMATES = [
+  { label: 'Shoots ~75', hcp: 3 },
+  { label: 'Shoots ~85', hcp: 12 },
+  { label: 'Shoots ~95', hcp: 22 },
+  { label: 'Shoots ~105+', hcp: 30 },
+] as const;
+
 /** The Players card at the top of New Round. */
 export function PlayersSection({
   players,
@@ -47,8 +55,10 @@ export function PlayersSection({
   onRemove,
   indexWaiting,
 }: Props) {
+  const [showEstimator, setShowEstimator] = useState(false);
   /** The seat row `i` takes in the round: how many named rows sit above it. */
   const seatOf = (i: number) => players.slice(0, i).filter((p) => p.name.trim()).length;
+  const estimateTarget = players.find((p) => p.handicap == null) ?? players[players.length - 1];
 
   return (
     <section className="card">
@@ -167,6 +177,39 @@ export function PlayersSection({
         <RecentChips recent={recent} onAdd={onAddFromRoster} />
       </div>
       {indexWaiting && <IndexWarning />}
+      {showNet && !rated && estimateTarget && (
+        <div className="hcp-est-wrap">
+          <button
+            type="button"
+            className="hcp-est-toggle"
+            aria-expanded={showEstimator}
+            onClick={() => setShowEstimator((v) => !v)}
+          >
+            <span>Don’t know a handicap? Estimate from score</span>
+            <span aria-hidden="true">{showEstimator ? '▾' : '▸'}</span>
+          </button>
+          {showEstimator && (
+            <div className="hcp-est-body">
+              <div className="hcp-est-note">
+                Tap typical 18-hole score for{' '}
+                <strong>{estimateTarget.name.trim() || `Player ${players.indexOf(estimateTarget) + 1}`}</strong>:
+              </div>
+              <div className="hcp-est-chips" role="group" aria-label="Estimate handicap from typical score">
+                {SCORE_ESTIMATES.map((est) => (
+                  <button
+                    key={est.hcp}
+                    type="button"
+                    className="chip hcp-est-chip"
+                    onClick={() => onUpdate(estimateTarget.id, { handicap: est.hcp })}
+                  >
+                    {est.label} → {est.hcp}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {showNet && (
         <p className="hint">
           {rated

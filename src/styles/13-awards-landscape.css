@@ -6,10 +6,18 @@
 }
 .award-row {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 10px;
   padding: 7px 0;
+}
+.award-art {
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(11, 61, 46, 0.16));
+}
+:root.dark .award-art {
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.42));
 }
 .award-row + .award-row {
   border-top: 1px solid var(--line);
@@ -183,6 +191,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       'nav dots'
+      'par par'
       'body body';
     align-items: center;
     column-gap: 14px;
@@ -192,6 +201,9 @@
   }
   .hole-dots {
     grid-area: dots;
+  }
+  .par-pick {
+    grid-area: par;
   }
   .hole-body {
     grid-area: body;

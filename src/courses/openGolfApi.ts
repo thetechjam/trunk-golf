@@ -137,6 +137,18 @@ export interface FetchedCourse {
   listedPar?: number;
 }
 
+/**
+ * Strip broken trademark suffixes ("Pebble Beach Golf Linkstm", "Spyglass Hilltm")
+ * and stray ™/® marks from upstream OpenGolfAPI course names.
+ */
+export function cleanCourseName(raw: string): string {
+  return raw
+    .replace(/([a-z]{3})tm\b/g, '$1')
+    .replace(/[™®]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /** Search courses by name. Returns lightweight hits (no scorecard yet). */
 export async function searchCourses(q: string, signal?: AbortSignal): Promise<CourseHit[]> {
   const data = (await fetchJson(
@@ -149,7 +161,7 @@ export async function searchCourses(q: string, signal?: AbortSignal): Promise<Co
   return (data.courses ?? []).map(
     (c: Record<string, unknown>): CourseHit => ({
       id: String(c.id),
-      name: String(c.name ?? c.course_name ?? 'Unknown course'),
+      name: cleanCourseName(String(c.name ?? c.course_name ?? 'Unknown course')),
       city: (c.city as string) ?? null,
       state: (c.state as string) ?? null,
       par: typeof c.par === 'number' ? c.par : null,
@@ -199,7 +211,12 @@ export async function fetchCourse(id: string, signal?: AbortSignal): Promise<Fet
     .sort((a, b) => a.number - b.number);
 
   const hasStrokeIndex = holes.length > 0 && holes.every((h) => typeof h.strokeIndex === 'number');
-  return { id, name: String(data.course_name ?? data.name ?? ''), holes, hasStrokeIndex };
+  return {
+    id,
+    name: cleanCourseName(String(data.course_name ?? data.name ?? '')),
+    holes,
+    hasStrokeIndex,
+  };
 }
 
 /**

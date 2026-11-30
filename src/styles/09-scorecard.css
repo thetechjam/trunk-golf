@@ -151,6 +151,20 @@
   min-width: 30px;
   white-space: nowrap;
 }
+/* In landscape / desktop (~868px inner width), tighten All 18 hole cells so
+   all 18 holes + OUT + IN + pinned TOT and +/− fit cleanly with zero overlap. */
+@media (orientation: landscape) {
+  .scorecard:not(.compact) th,
+  .scorecard:not(.compact) td {
+    padding-left: 3px;
+    padding-right: 3px;
+    min-width: 26px;
+  }
+  .scorecard:not(.compact) th.sc-nine,
+  .scorecard:not(.compact) td.sc-nine {
+    min-width: 34px;
+  }
+}
 .sc-corner,
 .sc-name {
   position: sticky;
@@ -481,6 +495,13 @@
   width: 100%;
   /* Containing block for the busy label stacked on top of the idle one. */
   position: relative;
+}
+.share-style-seg {
+  margin-bottom: -6px;
+}
+.share-style-seg .seg-btn {
+  min-height: 38px;
+  font-size: var(--fs-md);
 }
 .share-picture-hint {
   margin: 6px 0 0;

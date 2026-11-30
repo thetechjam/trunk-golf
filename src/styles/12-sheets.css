@@ -197,15 +197,22 @@
   }
 }
 
-/* Sheets carry their own cap and must track .app's, or they look pinched
-   against a wider page in landscape. */
+/* Sheets stay comfortable to scan on desktop/tablet — wide enough for forms
+   and QR codes without stretching full-screen and pushing Share QR below the fold. */
 @media (orientation: landscape) {
   .sheet {
-    max-width: 900px;
+    max-width: 580px;
   }
 }
 
 .sheet-head {
+  position: sticky;
+  top: -16px;
+  z-index: 4;
+  background: var(--card);
+  margin: 0 -16px;
+  padding: 6px 16px 10px;
+  border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -456,6 +463,11 @@
 }
 .about-line {
   line-height: 1.4;
+}
+.about a.about-line {
+  color: var(--green-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* ---------- Feedback ---------- */

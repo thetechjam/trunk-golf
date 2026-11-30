@@ -809,6 +809,12 @@
   opacity: 0.45;
   cursor: default;
 }
+:root.glare .seg-btn:disabled {
+  opacity: 0.72;
+}
+:root.glare .seg-btn.active:disabled {
+  opacity: 0.82;
+}
 .seg.small {
   gap: 6px;
   margin-bottom: 0;
@@ -817,6 +823,97 @@
   padding: 8px 6px;
   font-size: var(--fs-sm);
   min-height: 40px;
+}
+
+/* ---------- Quick game packs & casual handicap estimator (Setup) ---------- */
+.game-packs-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.game-packs-label {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.game-packs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+.game-packs::-webkit-scrollbar {
+  display: none;
+}
+.pack-chip {
+  flex: none;
+  padding: 6px 12px;
+  min-height: 36px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform var(--press) var(--ease-out), border-color var(--swap) ease, background-color var(--swap) ease, color var(--swap) ease;
+}
+.pack-chip:active {
+  transform: scale(0.97);
+}
+.pack-chip.active {
+  border-color: var(--green-600);
+  background: var(--green-600);
+  color: #fff;
+}
+:root.dark .pack-chip.active {
+  border-color: var(--fairway);
+  background: color-mix(in srgb, var(--fairway) 18%, var(--card));
+  color: var(--fairway);
+}
+.hcp-est-wrap {
+  margin-top: 8px;
+}
+.hcp-est-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 2px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--green-ink);
+}
+.hcp-est-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.hcp-est-note {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.hcp-est-note strong {
+  color: var(--ink);
+}
+.hcp-est-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hcp-est-chip {
+  background: var(--card);
 }
 .nassau-1v1 {
   display: flex;

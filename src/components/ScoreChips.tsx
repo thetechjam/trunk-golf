@@ -17,6 +17,16 @@ interface Props {
   onPickup?: () => void;
 }
 
+const shortTag = (toPar: number): string => {
+  if (toPar <= -3) return 'ALB';
+  if (toPar === -2) return 'EAG';
+  if (toPar === -1) return 'BRD';
+  if (toPar === 0) return 'PAR';
+  if (toPar === 1) return 'BOG';
+  if (toPar === 2) return 'DBL';
+  return `+${toPar}`;
+};
+
 export function ScoreChips({ name, par, value, onChange, max, pickedUp = false, onPickup }: Props) {
   const [showAll, setShowAll] = useState(false);
   const overflowId = useId();
@@ -55,7 +65,10 @@ export function ScoreChips({ name, par, value, onChange, max, pickedUp = false, 
               className={`score-chip${n === par ? ' par' : ''}`}
               onClick={() => pick(n)}
             >
-              {n}
+              <span className="score-chip-num">{n}</span>
+              <span className="score-chip-sub" aria-hidden="true">
+                {shortTag(n - par)}
+              </span>
             </button>
           ))}
         </div>

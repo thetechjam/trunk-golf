@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Sheet } from './Sheet';
-import { CoinIcon, FlagIcon, ScrambleIcon } from '../icons';
+import { EmptyFlagArt, WalkGroupArt, WalkSettleArt } from '../icons';
 
 interface Props {
   /** The X, the scrim, Escape or a drag on the sheet's grabber or header. */
@@ -15,17 +15,17 @@ const VIDEO = 'https://youtu.be/bUL6qcGF6XI';
 
 const CARDS = [
   {
-    Icon: ScrambleIcon,
+    Icon: WalkGroupArt,
     title: 'Add the group',
     text: 'Names and handicaps, the games you’re playing, and a stake on each.',
   },
   {
-    Icon: FlagIcon,
+    Icon: EmptyFlagArt,
     title: 'Tap the scores',
     text: 'One phone, one tap per player. The money moves every hole.',
   },
   {
-    Icon: CoinIcon,
+    Icon: WalkSettleArt,
     title: 'Settle up',
     text: 'Trunk works out the fewest payments. Share it to the group chat.',
   },
@@ -114,7 +114,7 @@ export function Walkthrough({ onClose, onStart, onRules }: Props) {
       >
         <div className="walk-card" aria-live="polite">
           <div className="walk-icon">
-            <Icon size={36} />
+            <Icon size={72} className="art-lift" />
           </div>
           <p className="walk-step">
             {step + 1} of {CARDS.length}

@@ -9,7 +9,13 @@
 // the same for everybody and the request for it carries no search text.
 
 import type { Hole } from '../types';
-import { COURSE_REQUEST_TIMEOUT_MS, withTimeout, type CourseHit, type FetchedCourse } from './openGolfApi';
+import {
+  cleanCourseName,
+  COURSE_REQUEST_TIMEOUT_MS,
+  withTimeout,
+  type CourseHit,
+  type FetchedCourse,
+} from './openGolfApi';
 
 export const SNAPSHOT_URL = `${import.meta.env.BASE_URL}courses/opengolfapi-us.json`;
 
@@ -123,7 +129,7 @@ export function searchSnapshot(entries: SnapshotEntry[], q: string, limit = 8): 
     const [name, city, state, par] = entries[i].row;
     return {
       id: `${ID_PREFIX}${i}`,
-      name,
+      name: cleanCourseName(name),
       city: city || null,
       state: state || null,
       par: par || null,
@@ -156,7 +162,7 @@ export function courseFromRow(row: SnapshotRow, id: string): FetchedCourse {
   const hasStrokeIndex = holes.length > 0 && holes.every((h) => typeof h.strokeIndex === 'number');
   return {
     id,
-    name,
+    name: cleanCourseName(name),
     holes,
     hasStrokeIndex,
     offline: true,

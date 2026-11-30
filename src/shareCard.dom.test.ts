@@ -104,4 +104,22 @@ describe('the results image', () => {
     expect(titles).toHaveLength(2);
     expect(at('AL WINS')).toBeLessThan(titles[1]);
   });
+
+  it('renders the toggleable clubhouse receipt style with ledger, settlement, and sign-off', async () => {
+    await renderShareCard(round(), 'receipt');
+    const brand = at('TRUNK');
+    const subtitle = at('CLUBHOUSE RECEIPT');
+    const course = at('HALF MOON BAY');
+    const ledger = at('LEDGER');
+    const settlement = at('SETTLEMENT');
+    const pays = at('BO PAYS AL');
+    const signOff = at('SCORED WITH TRUNK · TRUNK.GOLF');
+    expect(brand).toBeLessThan(subtitle);
+    expect(subtitle).toBeLessThan(course);
+    expect(course).toBeLessThan(ledger);
+    expect(ledger).toBeLessThan(settlement);
+    expect(settlement).toBeLessThan(pays);
+    expect(pays).toBeLessThan(signOff);
+    expect(signOff).toBe(drawn.length - 1);
+  });
 });
