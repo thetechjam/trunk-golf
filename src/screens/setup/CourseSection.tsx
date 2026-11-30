@@ -1,6 +1,13 @@
-import { useRef, type Dispatch } from 'react';
+import { useRef, useState, type Dispatch } from 'react';
 import type { SavedCourse } from '../../types';
 import type { FetchedCourse } from '../../courses/openGolfApi';
+import {
+  detectNearbyCourses,
+  resolveCourseByName,
+  supportsGeolocation,
+  type NearbyCourseHit,
+} from '../../courses/nearbyCourses';
+import { matchingTeePreset, teePresetsFor } from '../../courses/teePresets';
 import { CourseSearch } from '../../components/CourseSearch';
 import { ScanCard } from '../../components/ScanCard';
 import { SavedCourseList } from '../../components/SavedCourseList';
@@ -47,6 +54,39 @@ export function CourseSection({
   onElsewhere,
 }: CourseProps) {
   const searchInput = useRef<HTMLInputElement>(null);
+  const [nearby, setNearby] = useState<NearbyCourseHit[]>([]);
+  const [nearbyBusy, setNearbyBusy] = useState(false);
+  const [pickingNearby, setPickingNearby] = useState<string | null>(null);
+  const [nearbyErr, setNearbyErr] = useState<string | null>(null);
+  const canGeo = supportsGeolocation();
+
+  const findNearby = async () => {
+    if (nearbyBusy) return;
+    setNearbyBusy(true);
+    setNearbyErr(null);
+    const res = await detectNearbyCourses();
+    setNearbyBusy(false);
+    if (!res.ok) {
+      if (res.error) setNearbyErr(res.error);
+      return;
+    }
+    setNearby(res.courses);
+  };
+
+  const pickNearby = async (hit: NearbyCourseHit) => {
+    if (pickingNearby) return;
+    setPickingNearby(hit.name);
+    setNearbyErr(null);
+    const full = await resolveCourseByName(hit.name);
+    setPickingNearby(null);
+    if (full) {
+      onPick(full);
+    } else {
+      onCourse(hit.name);
+    }
+    setNearby([]);
+  };
+
   return (
     <>
       {lastCourse && onElsewhere && (
@@ -67,6 +107,50 @@ export function CourseSection({
             Play somewhere else
           </button>
         </p>
+      )}
+
+      {canGeo && (
+        <div className="nearby-wrap">
+          <button
+            type="button"
+            className="nearby-btn"
+            disabled={nearbyBusy}
+            onClick={() => void findNearby()}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 21s-6-5.3-6-11a6 6 0 1 1 12 0c0 5.7-6 11-6 11z" />
+              <circle cx="12" cy="10" r="2.2" />
+            </svg>
+            {nearbyBusy ? 'Finding courses near you…' : 'Use GPS — near you'}
+          </button>
+          {nearbyErr && (
+            <p className="nearby-note" role="status">
+              {nearbyErr}
+            </p>
+          )}
+          {nearby.length > 0 && (
+            <div className="nearby-list" role="list" aria-label="Courses near you">
+              {nearby.map((hit) => (
+                <button
+                  key={hit.name}
+                  type="button"
+                  className="nearby-chip"
+                  disabled={pickingNearby !== null}
+                  onClick={() => void pickNearby(hit)}
+                >
+                  <span className="nearby-chip-name">{hit.name}</span>
+                  <span className="nearby-chip-dist">
+                    {pickingNearby === hit.name
+                      ? 'loading…'
+                      : hit.distanceMiles != null
+                        ? `${hit.distanceMiles} mi`
+                        : [hit.city, hit.state].filter(Boolean).join(', ')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       <CourseSearch value={course} onChange={onCourse} onPick={onPick} inputRef={searchInput} />
@@ -192,6 +276,28 @@ export function HolesSection({
       ) : null}
       {withRating && (
         <>
+          <div className="tee-presets" role="group" aria-label="Tee box presets">
+            <span className="tee-presets-label">Tees:</span>
+            {teePresetsFor(holes).map((t) => {
+              const active = matchingTeePreset(holes, slope, rating) === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`tee-chip${active ? ' active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => dispatch({ type: 'tee', slope: t.slope, rating: t.rating })}
+                >
+                  <span
+                    className={`tee-swatch${t.id === 'white' ? ' light' : ''}`}
+                    style={{ background: t.swatch }}
+                    aria-hidden="true"
+                  />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="rating-row">
             <label className="field small">
               <span>Slope</span>

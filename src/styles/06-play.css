@@ -339,6 +339,7 @@
      44px either way, but at 200% text (WCAG 1.4.4) a fixed 44px cut the
      numerals in half. */
   min-height: 44px;
+  padding: 2px 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -350,7 +351,7 @@
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: var(--fs-2xl);
+  font-size: var(--fs-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   /* The most-tapped control in the app — roughly 72 taps a round. Without
@@ -362,9 +363,9 @@
 }
 .score-chip-sub {
   font-family: var(--font-body);
-  font-size: 0.5625rem;
+  font-size: 0.525rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--muted);
   line-height: 1;
 }
@@ -1154,5 +1155,77 @@
 }
 .live-ended-card h2 {
   margin: 0;
+  font-size: var(--fs-xl);
+}
+
+/* ---------- Play one-screen vertical budget & footer clearance ---------- */
+/* Reclaim non-essential vertical padding on the Play screen so all 4 players
+   sit cleanly above Next Hole without scrolling, and give the bottom of the
+   hole body explicit clearance so the last player's chips never rub against
+   or get intercepted by the sticky footer bar. */
+.screen.play {
+  padding-top: calc(8px + env(safe-area-inset-top));
+  gap: 6px;
+}
+/* Eliminate 300ms double-tap delay across every Play control, including Next Hole. */
+.screen.play button {
+  touch-action: manipulation;
+}
+.screen.play .bar .btn-ghost,
+.screen.play .bar .live-pill {
+  min-height: 40px;
+}
+.screen.play .bar .btn-ghost.icon {
+  min-width: 40px;
+  min-height: 40px;
+}
+.screen.play .view-toggle .seg-btn {
+  padding: 7px 2px;
+  min-height: 40px;
+}
+.screen.play .view-tool {
+  min-width: 40px;
+  min-height: 40px;
+}
+.screen.play .hole-view {
+  gap: 5px;
+}
+.screen.play .hole-nav {
+  padding: 0 6px;
+  gap: 6px;
+}
+.screen.play .nav-arrow {
+  width: 44px;
+  min-height: 40px;
+}
+.screen.play .hole-dots {
+  margin-top: -4px;
+  padding: 0;
+}
+.screen.play .hole-body {
+  gap: 6px;
+  padding-bottom: 24px;
+}
+.screen.play .stepper {
+  padding: 4px 12px 5px 10px;
+  gap: 3px;
+}
+.screen.play .stepper-name {
+  font-size: var(--fs-lg);
+  gap: 7px;
+}
+.screen.play .score-num {
+  font-size: 1.45rem;
+}
+.play-foot {
+  padding-top: 4px;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}
+.play-foot::before {
+  height: 12px;
+}
+.play-foot .btn-primary.big {
+  padding: 12px 18px;
+  min-height: 48px;
   font-size: var(--fs-xl);
 }
