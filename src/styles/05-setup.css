@@ -933,6 +933,33 @@
   flex-direction: column;
   gap: 10px;
 }
+.team-assign-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.team-assign-head .hint-inline {
+  margin: 0;
+}
+.team-balance-btn {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--green-600) 45%, var(--line));
+  background: color-mix(in srgb, var(--green-600) 10%, var(--card));
+  color: var(--green-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.team-balance-btn:active {
+  transform: scale(0.97);
+}
 .assign-row,
 .score-mode-row {
   display: flex;

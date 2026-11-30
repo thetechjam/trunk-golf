@@ -230,6 +230,7 @@
   .hole-body > .steppers,
   .hole-body > .wolf:not(.collapsed),
   .hole-body > .nassau:not(.collapsed),
+  .hole-body > .bbb:not(.collapsed),
   .hole-body > .junk:not(.collapsed) {
     flex-basis: 100%;
   }

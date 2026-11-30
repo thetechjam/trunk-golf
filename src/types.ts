@@ -10,7 +10,15 @@ export type GameType =
   | 'vegas'
   | 'quota'
   | 'junk'
-  | 'nines';
+  | 'nines'
+  | 'sixes'
+  | 'bbb';
+
+/** The three per-hole awards in Bingo Bango Bongo. */
+export type BbbKind = 'bingo' | 'bango' | 'bongo';
+
+/** Claimed Bingo Bango Bongo awards: hole number -> kind -> winning player id. */
+export type BbbClaims = Record<number, Partial<Record<BbbKind, string>>>;
 
 /**
  * The side bets a scorecard cannot see.
@@ -280,6 +288,8 @@ export interface Round {
   presses?: number[];
   /** Claimed junk by hole and player (only used when Junk is active). */
   junk?: JunkClaims;
+  /** Bingo Bango Bongo awards by hole (only used when Bingo Bango Bongo is active). */
+  bbb?: BbbClaims;
   /**
    * League only: hole number -> ids of players who picked up there (an "X").
    *

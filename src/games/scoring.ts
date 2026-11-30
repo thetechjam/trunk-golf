@@ -27,6 +27,7 @@ const NET_CAPABLE: readonly GameType[] = [
   'nassau',
   'vegas',
   'nines',
+  'sixes',
 ];
 
 /** Games where a handicap changes the result at all — the gate for the setup fields. */

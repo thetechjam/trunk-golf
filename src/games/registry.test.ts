@@ -22,6 +22,8 @@ const EVERY_GAME: Record<GameType, true> = {
   quota: true,
   junk: true,
   nines: true,
+  sixes: true,
+  bbb: true,
 };
 
 /** Four players with full cards, teams set for every team game. */
@@ -47,6 +49,7 @@ const fourBall = () => {
     scores: scoresFrom(hs, { p1: card(4), p2: card(5), p3: card(5), p4: card(6) }),
     wolf: { 1: { wolfPlayerId: 'p1', choice: { type: 'lone' } }, 2: { wolfPlayerId: 'p2', choice: { type: 'partner', partnerId: 'p3' } } },
     junk: { 3: { p2: ['sandie'], p4: ['greenie', 'barkie'] } },
+    bbb: { 1: { bingo: 'p1', bango: 'p3', bongo: 'p4' } },
   });
 };
 

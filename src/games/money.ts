@@ -32,9 +32,11 @@ export function holeSwing(round: Round, holeNumber: number): Record<string, numb
   // junk was the only money that moved.
   const junk = round.junk && { ...round.junk };
   if (junk) delete junk[holeNumber];
+  const bbb = round.bbb && { ...round.bbb };
+  if (bbb) delete bbb[holeNumber];
   const pickups = round.pickups && { ...round.pickups };
   if (pickups) delete pickups[holeNumber];
-  const withoutHole = computeSettlement({ ...round, scores, junk, pickups }).totals;
+  const withoutHole = computeSettlement({ ...round, scores, junk, bbb, pickups }).totals;
 
   const swing: Record<string, number> = {};
   for (const p of round.players) {
@@ -84,6 +86,7 @@ export function moneyTrajectory(round: Round): MoneyTrajectory {
       ...round,
       scores: onHoles(round.scores) as Round['scores'],
       junk: onHoles(round.junk),
+      bbb: onHoles(round.bbb),
       pickups: onHoles(round.pickups),
     }).totals;
 

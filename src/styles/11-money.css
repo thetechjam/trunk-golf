@@ -186,7 +186,8 @@
 /* ---- Collapsed game cards (Play → Hole tab) ---- */
 .wolf.collapsed,
 .nassau.collapsed,
-.junk.collapsed {
+.junk.collapsed,
+.bbb.collapsed {
   display: flex;
   align-items: center;
   gap: 8px;

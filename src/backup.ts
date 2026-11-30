@@ -207,6 +207,7 @@ function repairRound(v: Round): Round {
       ? {}
       : { presses: Array.isArray(r.presses) ? r.presses.filter((p) => typeof p === 'number') : [] }),
     ...(r.junk === undefined ? {} : { junk: obj(r.junk) as Round['junk'] }),
+    ...(r.bbb === undefined ? {} : { bbb: obj(r.bbb) as Round['bbb'] }),
     ...(r.pickups === undefined ? {} : { pickups: obj(r.pickups) as Round['pickups'] }),
     ...(r.shots === undefined ? {} : { shots: obj(r.shots) as Round['shots'] }),
   };

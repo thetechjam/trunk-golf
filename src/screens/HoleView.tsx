@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Round, Hole, JunkClaims, WolfChoice } from '../types';
+import type { Round, Hole, JunkClaims, BbbClaims, WolfChoice } from '../types';
 import { PlayerScoreRow } from '../components/PlayerScoreRow';
 import { WolfControls } from '../components/WolfControls';
 import { NassauControls } from '../components/NassauControls';
 import { JunkControls } from '../components/JunkControls';
+import { BbbControls } from '../components/BbbControls';
 import { VegasStrip } from '../components/VegasStrip';
 import { MatchStrip } from '../components/MatchStrip';
+import { SixesStrip } from '../components/SixesStrip';
 import { ScrambleShots } from '../components/ScrambleShots';
 import { CoinIcon } from '../icons';
 import { isScramble } from '../games/scramble';
@@ -34,6 +36,7 @@ interface Props {
   onWolf: (choice: WolfChoice) => void;
   onPresses: (presses: number[]) => void;
   onJunk: (junk: JunkClaims) => void;
+  onBbb?: (bbb: BbbClaims) => void;
   /** Rewrites this hole's par on the round. Absent when the card is read-only. */
   onPar?: (holeNumber: number, par: number) => void;
   /** Scramble only: credits one shot on this hole to a member of a team. */
@@ -45,7 +48,7 @@ const PARS = [3, 4, 5, 6];
 
 export function HoleView({
   round, hole, idx, dir, highlightId, holeComplete, holePartial, onGo, onScore, onPickup, onWolf,
-  onPresses, onJunk, onPar, onShot,
+  onPresses, onJunk, onBbb, onPar, onShot,
 }: Props) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   // Whether the par picker is open. Local to this hole: a swipe remounts the
@@ -202,6 +205,7 @@ export function HoleView({
           <NassauControls round={round} hole={hole} onChange={onPresses} />
         )}
         {round.games.includes('vegas') && <VegasStrip round={round} hole={hole} />}
+        {round.games.includes('sixes') && <SixesStrip round={round} hole={hole} />}
         {riding > 1 && (
           <div className="vegas-strip skins-strip collapsed" role="status">
             <CoinIcon size={14} />
@@ -218,6 +222,9 @@ export function HoleView({
         )}
         {round.games.includes('junk') && (
           <JunkControls round={round} hole={hole} onChange={onJunk} />
+        )}
+        {round.games.includes('bbb') && onBbb && (
+          <BbbControls round={round} hole={hole} onChange={onBbb} />
         )}
         <section className="steppers">
           {round.players.map((p, i) => (

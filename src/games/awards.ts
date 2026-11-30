@@ -248,6 +248,7 @@ function moneyByHole(round: Round): { hole: number; net: Record<string, number> 
       ...round,
       scores,
       junk: onHoles(round.junk),
+      bbb: onHoles(round.bbb),
       pickups: onHoles(round.pickups),
     }).totals;
 
