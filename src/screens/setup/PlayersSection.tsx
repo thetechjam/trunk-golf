@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Player } from '../../types';
+import type { Player, SavedCrew } from '../../types';
 import { IndexWarning } from './IndexWarning';
 import { formatHandicap } from '../../games/handicap';
 import type { RosterEntry } from '../../roster';
@@ -19,6 +19,11 @@ interface Props {
   /** Last round's crew, or empty when the list already matches it. */
   crew: RosterEntry[];
   onUseCrew: () => void;
+  /** User-named saved groups (e.g. "Saturday Foursome") for 1-tap recall. */
+  savedCrews?: SavedCrew[];
+  onLoadSavedCrew?: (crew: SavedCrew) => void;
+  onSaveCrew?: (name: string) => void;
+  onDeleteCrew?: (id: string) => void;
   /** Known players not yet on the list. */
   recent: RosterEntry[];
   onAddFromRoster: (entry: RosterEntry) => void;
@@ -48,6 +53,10 @@ export function PlayersSection({
   derivedHandicap,
   crew,
   onUseCrew,
+  savedCrews = [],
+  onLoadSavedCrew,
+  onSaveCrew,
+  onDeleteCrew,
   recent,
   onAddFromRoster,
   onUpdate,
@@ -56,6 +65,9 @@ export function PlayersSection({
   indexWaiting,
 }: Props) {
   const [showEstimator, setShowEstimator] = useState(false);
+  const [savingCrew, setSavingCrew] = useState(false);
+  const [crewName, setCrewName] = useState('');
+  const namedCount = players.filter((p) => p.name.trim()).length;
   /** The seat row `i` takes in the round: how many named rows sit above it. */
   const seatOf = (i: number) => players.slice(0, i).filter((p) => p.name.trim()).length;
   const estimateTarget = players.find((p) => p.handicap == null) ?? players[players.length - 1];
@@ -64,6 +76,32 @@ export function PlayersSection({
     <section className="card">
       <h2>Players</h2>
       <CrewChip crew={crew} onUseCrew={onUseCrew} />
+      {savedCrews.length > 0 && onLoadSavedCrew && (
+        <div className="saved-crews" role="group" aria-label="Saved crews">
+          {savedCrews.map((c) => (
+            <span key={c.id} className="saved-crew-pill">
+              <button
+                type="button"
+                className="saved-crew-load"
+                onClick={() => onLoadSavedCrew(c)}
+                aria-label={`Load saved crew ${c.name} (${c.members.length} players)`}
+              >
+                {c.name} <span className="saved-crew-n">{c.members.length}</span>
+              </button>
+              {onDeleteCrew && (
+                <button
+                  type="button"
+                  className="saved-crew-del"
+                  aria-label={`Delete saved crew ${c.name}`}
+                  onClick={() => onDeleteCrew(c.id)}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {players.map((p, i) => (
         <div key={p.id} className="player-row">
           {/* Coloured by place among the named rows, which is the seat the
@@ -176,6 +214,54 @@ export function PlayersSection({
         </button>
         <RecentChips recent={recent} onAdd={onAddFromRoster} />
       </div>
+      {onSaveCrew && namedCount >= 2 && (
+        <div className="save-crew-wrap">
+          {savingCrew ? (
+            <form
+              className="save-crew-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!crewName.trim()) return;
+                onSaveCrew(crewName.trim());
+                setCrewName('');
+                setSavingCrew(false);
+              }}
+            >
+              <input
+                type="text"
+                className="save-crew-input"
+                value={crewName}
+                onChange={(e) => setCrewName(e.target.value)}
+                placeholder="Crew name (e.g. Saturday 4)"
+                maxLength={32}
+                aria-label="Crew name"
+                autoFocus
+              />
+              <button type="submit" className="btn-secondary small" disabled={!crewName.trim()}>
+                Save
+              </button>
+              <button
+                type="button"
+                className="btn-ghost small"
+                onClick={() => {
+                  setSavingCrew(false);
+                  setCrewName('');
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="save-crew-trigger"
+              onClick={() => setSavingCrew(true)}
+            >
+              + Save as crew
+            </button>
+          )}
+        </div>
+      )}
       {indexWaiting && <IndexWarning />}
       {showNet && !rated && estimateTarget && (
         <div className="hcp-est-wrap">

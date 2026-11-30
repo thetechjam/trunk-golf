@@ -1,9 +1,20 @@
 import { useMemo, useState } from 'react';
-import { getDistinct, listRounds, markDistinct, mergePeople, ALIASES_KEY, DISTINCT_KEY, ROUNDS_KEY } from '../storage';
+import {
+  getDistinct,
+  listRounds,
+  markDistinct,
+  mergePeople,
+  saveRounds,
+  ALIASES_KEY,
+  DISTINCT_KEY,
+  ROUNDS_KEY,
+} from '../storage';
 import { notSavedReason } from '../notSaved';
 import { MergeInto, SamePersonNudge } from '../components/SamePerson';
 import { likelySame, pairKey } from '../people';
 import { computeStats, countsForStats, formatToPar, type PlayerStats } from '../stats';
+import { computeRunningTab, settleTabRounds } from '../runningTab';
+import { PaymentList } from '../components/PaymentList';
 import {
   searchRounds,
   searchPlayers,
@@ -15,7 +26,7 @@ import { formatMoney, formatSignedMoney } from '../games/settlement';
 import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { seatColor } from '../player';
-import { ChartIcon, XIcon } from '../icons';
+import { ChartIcon, CoinIcon, XIcon } from '../icons';
 import { MixBar, TrendLine } from '../components/StatCharts';
 import { nameKey } from '../people';
 import { computeSeason, seasonYear } from '../season';
@@ -294,6 +305,21 @@ export function Stats({ onBack }: Props) {
     return y == null ? null : computeSeason(counted, y);
   }, [counted, year]);
   const seasonShown = query.trim() === '' && season && season.moneyRounds > 0 ? season : null;
+  const runningTab = useMemo(
+    () => (query.trim() === '' && year === 'all' ? computeRunningTab(counted) : null),
+    [counted, query, year]
+  );
+
+  const handleSettleTab = () => {
+    if (!runningTab || runningTab.roundIds.length === 0) return;
+    const changed = settleTabRounds(counted, runningTab.roundIds);
+    if (changed.length === 0) return;
+    const ok = saveRounds(changed);
+    setSaveFailed(
+      ok ? null : `Those rounds weren’t marked settled. ${notSavedReason(ROUNDS_KEY)}`
+    );
+    setCounted(read());
+  };
 
   return (
     <div className="screen stats">
@@ -419,6 +445,30 @@ export function Stats({ onBack }: Props) {
                     setDistinct(getDistinct());
                   }}
                 />
+              )}
+
+              {runningTab && runningTab.transactions.length > 0 && (
+                <section className="board running-tab" aria-label="Running tab">
+                  <div className="board-head">
+                    <span className="board-title">
+                      <CoinIcon size={16} /> Running Tab
+                    </span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={handleSettleTab}
+                    >
+                      Mark tab settled
+                    </button>
+                  </div>
+                  <p className="running-tab-sub">
+                    Open balances across {plural(runningTab.roundCount, 'unpaid round')} (trips settled separately).
+                  </p>
+                  <PaymentList
+                    transactions={runningTab.transactions}
+                    label="Trunk running tab"
+                  />
+                </section>
               )}
 
               {seasonShown && (

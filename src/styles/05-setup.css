@@ -988,6 +988,81 @@
 .stake-mode-bar .seg {
   flex: 0 1 220px;
 }
+.saved-crews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.saved-crew-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--green-600) 40%, var(--line));
+  background: color-mix(in srgb, var(--green-600) 8%, var(--card));
+  overflow: hidden;
+}
+.saved-crew-load {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.saved-crew-n {
+  padding: 1px 5px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--green-600) 16%, transparent);
+  color: var(--green-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+}
+.saved-crew-del {
+  min-width: 28px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-md);
+  line-height: 1;
+  cursor: pointer;
+}
+.save-crew-wrap {
+  margin-top: 8px;
+}
+.save-crew-trigger {
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--green-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+.save-crew-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.save-crew-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+}
 .assign-row,
 .score-mode-row {
   display: flex;

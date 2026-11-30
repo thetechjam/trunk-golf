@@ -44,6 +44,14 @@
      the number shrink rather than push the row wider than the viewport. */
   min-width: 0;
 }
+.running-tab {
+  margin-top: 2px;
+}
+.running-tab-sub {
+  margin: -4px 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
 .stat-sum-n {
   font-family: var(--font-display);
   font-size: var(--fs-3xl);
