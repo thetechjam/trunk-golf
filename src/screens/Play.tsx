@@ -523,7 +523,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
         <HoleTicker
           round={round}
           hole={hole}
-          swing={swing}
+          swing={null}
           onOpenMoney={() => {
             setMode('board');
             setCardEdit(null);
@@ -538,6 +538,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           hole={hole}
           idx={idx}
           dir={dir}
+          swing={swing}
           highlightId={highlightId}
           holeComplete={holeComplete}
           holePartial={holePartial}
@@ -694,6 +695,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
             mode === 'hole' && scoredHere > 0 && scoredHere < totalPlayers;
           return last ? (
             <button
+              type="button"
               className={`btn-primary big${holeReady ? ' cta-ready' : ''}`}
               onClick={() => justEdited() || tryFinish()}
             >
@@ -706,6 +708,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
             </button>
           ) : (
             <button
+              type="button"
               className={`btn-primary big${holeReady ? ' cta-ready' : ''}`}
               onClick={() => justEdited() || tryNext()}
             >

@@ -13,6 +13,7 @@ button {
   border-radius: var(--radius);
   font-weight: 700;
   padding: 14px 20px;
+  touch-action: manipulation;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 5px 16px rgba(15, 92, 67, 0.26);
@@ -130,6 +131,7 @@ html:has(.screen-foot) {
   font-weight: 700;
   padding: 14px 20px;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform var(--press) var(--ease-out);
 }
 .btn-secondary:active {

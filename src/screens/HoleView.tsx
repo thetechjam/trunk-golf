@@ -9,6 +9,7 @@ import { VegasStrip } from '../components/VegasStrip';
 import { MatchStrip } from '../components/MatchStrip';
 import { SixesStrip } from '../components/SixesStrip';
 import { ScrambleShots } from '../components/ScrambleShots';
+import { SwingTicker } from '../components/MoneyTicker';
 import { CoinIcon } from '../icons';
 import { isScramble } from '../games/scramble';
 import { strokeIndexMap, strokesReceivedOnHole, usesHandicaps, courseHandicapFor } from '../games/handicap';
@@ -25,6 +26,8 @@ interface Props {
   hole: Hole;
   idx: number;
   dir: 'next' | 'prev';
+  /** Per-hole money swing once all players have scored this hole (shown below steppers). */
+  swing?: Record<string, number> | null;
   highlightId: string | null;
   holeComplete: boolean[];
   /** Some scores in, not everyone's. */
@@ -47,7 +50,7 @@ interface Props {
 const PARS = [3, 4, 5, 6];
 
 export function HoleView({
-  round, hole, idx, dir, highlightId, holeComplete, holePartial, onGo, onScore, onPickup, onWolf,
+  round, hole, idx, dir, swing, highlightId, holeComplete, holePartial, onGo, onScore, onPickup, onWolf,
   onPresses, onJunk, onBbb, onPar, onShot,
 }: Props) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -321,6 +324,7 @@ export function HoleView({
             </PlayerScoreRow>
           ))}
         </section>
+        {swing && <SwingTicker round={round} hole={hole} swing={swing} />}
       </div>
     </div>
   );
