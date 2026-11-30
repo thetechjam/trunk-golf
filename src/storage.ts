@@ -1,4 +1,4 @@
-import type { Round, SavedCourse } from './types';
+import type { Round, SavedCourse, SavedCrew } from './types';
 import { kv } from './kv';
 import { applyAliases, withAlias, mergeInRounds, nameKey, pairKey, type Aliases, type PeopleData } from './people';
 
@@ -13,6 +13,7 @@ export const COURSES_KEY = 'press.courses.v1';
 export const SETTINGS_KEY = 'press.settings.v1';
 export const ALIASES_KEY = 'press.aliases.v1';
 export const DISTINCT_KEY = 'press.distinct.v1';
+export const CREWS_KEY = 'press.crews.v1';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -438,7 +439,38 @@ export class RestoreUndoError extends Error {
  * failed restore from a successful one and say why. If any key could not be
  * put back, throws `RestoreUndoError` instead, carrying that error as `cause`.
  */
-export function writeAll(rounds: Round[], courses: SavedCourse[], people?: PeopleData): void {
+/** Saved recurring player crews, most recently updated first. */
+export function listCrews(): SavedCrew[] {
+  try {
+    const raw = kv.getItem(CREWS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedCrew[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && Array.isArray(c.members))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+export function saveCrew(crew: SavedCrew): boolean {
+  const all = listCrews().filter((c) => c.id !== crew.id);
+  all.unshift({ ...crew, name: crew.name.trim(), updatedAt: Date.now() });
+  return tryWrite(CREWS_KEY, JSON.stringify(all));
+}
+
+export function deleteCrew(id: string): boolean {
+  const all = listCrews().filter((c) => c.id !== id);
+  return tryWrite(CREWS_KEY, JSON.stringify(all));
+}
+
+export function writeAll(
+  rounds: Round[],
+  courses: SavedCourse[],
+  people?: PeopleData,
+  crews?: SavedCrew[]
+): void {
   const written = new Map<string, string | null>();
   const write = (key: string, value: string) => {
     const prev = kv.getItem(key);
@@ -455,6 +487,7 @@ export function writeAll(rounds: Round[], courses: SavedCourse[], people?: Peopl
     }
     write(ROUNDS_KEY, JSON.stringify(rounds.map((r) => applyAliases(r, aliases))));
     write(COURSES_KEY, JSON.stringify(courses));
+    if (crews) write(CREWS_KEY, JSON.stringify(crews));
   } catch (err) {
     const stuck: string[] = [];
     for (const [key, prev] of written) {

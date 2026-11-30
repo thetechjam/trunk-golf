@@ -1,7 +1,8 @@
-import type { Round, SavedCourse } from './types';
+import type { Round, SavedCourse, SavedCrew } from './types';
 import {
   listRounds,
   listCourses,
+  listCrews,
   writeAll,
   getAliases,
   getDistinct,
@@ -47,6 +48,8 @@ export interface BackupFile {
   appVersion: string;
   rounds: Round[];
   courses: SavedCourse[];
+  /** Saved recurring player crews. Optional for backwards compatibility. */
+  crews?: SavedCrew[];
   /**
    * Who is who: spellings merged into one person and pairs answered "two
    * people". Optional, and added without a format bump — a reader that
@@ -61,7 +64,8 @@ export function buildBackup(
   courses: SavedCourse[],
   appVersion: string,
   now: Date = new Date(),
-  people?: PeopleData
+  people?: PeopleData,
+  crews?: SavedCrew[]
 ): BackupFile {
   const file: BackupFile = {
     app: 'press',
@@ -71,6 +75,7 @@ export function buildBackup(
     rounds,
     courses,
   };
+  if (crews?.length) file.crews = crews;
   if (people && (Object.keys(people.aliases).length || people.distinct.length)) file.people = people;
   return file;
 }
@@ -89,7 +94,14 @@ export type BackupOffer = { ok: true } | { ok: false; aborted: boolean };
  * the user closing that sheet, which is a decision rather than a failure.
  */
 export async function offerBackup(now: Date = new Date()): Promise<BackupOffer> {
-  const file = buildBackup(listRounds(), listCourses(), __APP_VERSION__, now, currentPeople());
+  const file = buildBackup(
+    listRounds(),
+    listCourses(),
+    __APP_VERSION__,
+    now,
+    currentPeople(),
+    listCrews()
+  );
   const name = backupFilename(now);
   const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
   const asFile = new File([blob], name, { type: 'application/json' });
@@ -256,6 +268,7 @@ export function parseBackup(text: string): ParseResult {
   const rounds = rawRounds.filter(isRound).map(repairRound);
   const courses = rawCourses.filter(isCourse);
   const people = readPeople(raw.people);
+  const crews = readCrews(raw.crews);
 
   return {
     ok: true,
@@ -268,9 +281,44 @@ export function parseBackup(text: string): ParseResult {
       appVersion: typeof raw.appVersion === 'string' ? raw.appVersion : '',
       rounds,
       courses,
+      ...(crews?.length ? { crews } : {}),
       ...(people ? { people } : {}),
     },
   };
+}
+
+function readCrews(v: unknown): SavedCrew[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: SavedCrew[] = [];
+  for (const c of v) {
+    if (!isObject(c) || typeof c.id !== 'string' || !c.id || typeof c.name !== 'string' || !c.name.trim())
+      continue;
+    if (!Array.isArray(c.members)) continue;
+    const members = c.members
+      .filter((m): m is Record<string, unknown> => isObject(m) && typeof m.name === 'string' && !!m.name.trim())
+      .map((m) => ({
+        name: (m.name as string).trim(),
+        ...(typeof m.handicap === 'number' && Number.isFinite(m.handicap) ? { handicap: m.handicap } : {}),
+        ...(typeof m.index === 'number' && Number.isFinite(m.index) ? { index: m.index } : {}),
+      }));
+    if (members.length === 0) continue;
+    out.push({
+      id: c.id,
+      name: c.name.trim(),
+      members,
+      updatedAt: typeof c.updatedAt === 'number' && Number.isFinite(c.updatedAt) ? c.updatedAt : 0,
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+function mergeCrews(existing: SavedCrew[], incoming: SavedCrew[]): SavedCrew[] {
+  const byId = new Map(existing.map((c) => [c.id, c]));
+  for (const c of incoming) {
+    const mine = byId.get(c.id);
+    if (!mine || c.updatedAt > mine.updatedAt) byId.set(c.id, c);
+  }
+  return [...byId.values()];
 }
 
 export interface MergeReport {
@@ -385,10 +433,11 @@ export function restoreBackup(text: string): RestoreResult {
   const people = parsed.file.people
     ? mergePeopleData(currentPeople(), parsed.file.people)
     : { people: undefined, added: 0 };
+  const crews = parsed.file.crews ? mergeCrews(listCrews(), parsed.file.crews) : undefined;
 
   try {
     // One write for all of it, so the names merge with the rounds or not at all.
-    writeAll(rounds.rounds, courses.courses, people.people);
+    writeAll(rounds.rounds, courses.courses, people.people, crews);
   } catch (err) {
     return { ok: false, error: restoreFailureMessage(err) };
   }

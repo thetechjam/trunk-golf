@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Player } from '../../types';
+import type { Player, SavedCrew } from '../../types';
 import { IndexWarning } from './IndexWarning';
 import { formatHandicap } from '../../games/handicap';
 import type { RosterEntry } from '../../roster';
@@ -19,6 +19,11 @@ interface Props {
   /** Last round's crew, or empty when the list already matches it. */
   crew: RosterEntry[];
   onUseCrew: () => void;
+  /** User-named saved groups (e.g. "Saturday Foursome") for 1-tap recall. */
+  savedCrews?: SavedCrew[];
+  onLoadSavedCrew?: (crew: SavedCrew) => void;
+  onSaveCrew?: (name: string) => void;
+  onDeleteCrew?: (id: string) => void;
   /** Known players not yet on the list. */
   recent: RosterEntry[];
   onAddFromRoster: (entry: RosterEntry) => void;
@@ -48,6 +53,10 @@ export function PlayersSection({
   derivedHandicap,
   crew,
   onUseCrew,
+  savedCrews = [],
+  onLoadSavedCrew,
+  onSaveCrew,
+  onDeleteCrew,
   recent,
   onAddFromRoster,
   onUpdate,
@@ -56,14 +65,84 @@ export function PlayersSection({
   indexWaiting,
 }: Props) {
   const [showEstimator, setShowEstimator] = useState(false);
+  const [savingCrew, setSavingCrew] = useState(false);
+  const [crewName, setCrewName] = useState('');
+  const namedCount = players.filter((p) => p.name.trim()).length;
   /** The seat row `i` takes in the round: how many named rows sit above it. */
   const seatOf = (i: number) => players.slice(0, i).filter((p) => p.name.trim()).length;
   const estimateTarget = players.find((p) => p.handicap == null) ?? players[players.length - 1];
 
   return (
     <section className="card">
-      <h2>Players</h2>
+      <div className="players-head">
+        <h2>Players</h2>
+        {onSaveCrew && namedCount >= 2 && (
+          <button
+            type="button"
+            className={`save-crew-pill${savingCrew ? ' active' : ''}`}
+            aria-expanded={savingCrew}
+            onClick={() => {
+              setSavingCrew((v) => !v);
+              setCrewName('');
+            }}
+          >
+            {savingCrew ? 'Close' : 'Save crew'}
+          </button>
+        )}
+      </div>
+      {savingCrew && onSaveCrew && (
+        <form
+          className="save-crew-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!crewName.trim()) return;
+            onSaveCrew(crewName.trim());
+            setCrewName('');
+            setSavingCrew(false);
+          }}
+        >
+          <input
+            type="text"
+            className="save-crew-input"
+            value={crewName}
+            onChange={(e) => setCrewName(e.target.value)}
+            placeholder="Crew name (e.g. Saturday 4)"
+            maxLength={32}
+            aria-label="Crew name"
+            autoFocus
+          />
+          <button type="submit" className="btn-secondary small" disabled={!crewName.trim()}>
+            Save
+          </button>
+        </form>
+      )}
       <CrewChip crew={crew} onUseCrew={onUseCrew} />
+      {savedCrews.length > 0 && onLoadSavedCrew && (
+        <div className="saved-crews" role="group" aria-label="Saved crews">
+          {savedCrews.map((c) => (
+            <span key={c.id} className="saved-crew-pill">
+              <button
+                type="button"
+                className="saved-crew-load"
+                onClick={() => onLoadSavedCrew(c)}
+                aria-label={`Load saved crew ${c.name} (${c.members.length} players)`}
+              >
+                {c.name} <span className="saved-crew-n">{c.members.length}</span>
+              </button>
+              {onDeleteCrew && (
+                <button
+                  type="button"
+                  className="saved-crew-del"
+                  aria-label={`Delete saved crew ${c.name}`}
+                  onClick={() => onDeleteCrew(c.id)}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {players.map((p, i) => (
         <div key={p.id} className="player-row">
           {/* Coloured by place among the named rows, which is the seat the
@@ -171,43 +250,47 @@ export function PlayersSection({
           they spent 50px of a screen that was already scrolling with every
           row collapsed. */}
       <div className="add-row">
-        <button className="btn-ghost add" onClick={onAdd}>
+        <button type="button" className="add player-action-btn add-player-btn" onClick={onAdd}>
           + Add player
         </button>
-        <RecentChips recent={recent} onAdd={onAddFromRoster} />
-      </div>
-      {indexWaiting && <IndexWarning />}
-      {showNet && !rated && estimateTarget && (
-        <div className="hcp-est-wrap">
+        {showNet && !rated && estimateTarget && (
           <button
             type="button"
-            className="hcp-est-toggle"
+            className={`player-action-btn est-hcp-btn${showEstimator ? ' active' : ''}`}
             aria-expanded={showEstimator}
             onClick={() => setShowEstimator((v) => !v)}
           >
-            <span>Don’t know a handicap? Estimate from score</span>
-            <span aria-hidden="true">{showEstimator ? '▾' : '▸'}</span>
+            Estimate HCP {showEstimator ? '▾' : '▸'}
           </button>
-          {showEstimator && (
-            <div className="hcp-est-body">
-              <div className="hcp-est-note">
-                Tap typical 18-hole score for{' '}
-                <strong>{estimateTarget.name.trim() || `Player ${players.indexOf(estimateTarget) + 1}`}</strong>:
-              </div>
-              <div className="hcp-est-chips" role="group" aria-label="Estimate handicap from typical score">
-                {SCORE_ESTIMATES.map((est) => (
-                  <button
-                    key={est.hcp}
-                    type="button"
-                    className="chip hcp-est-chip"
-                    onClick={() => onUpdate(estimateTarget.id, { handicap: est.hcp })}
-                  >
-                    {est.label} → {est.hcp}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+        )}
+        <RecentChips recent={recent} onAdd={onAddFromRoster} />
+      </div>
+      {indexWaiting && <IndexWarning />}
+      {showNet && !rated && estimateTarget && showEstimator && (
+        <div className="hcp-est-body">
+          <div className="hcp-est-note">
+            Tap typical 18-hole score for{' '}
+            <strong>
+              {estimateTarget.name.trim() || `Player ${players.indexOf(estimateTarget) + 1}`}
+            </strong>
+            :
+          </div>
+          <div
+            className="hcp-est-chips"
+            role="group"
+            aria-label="Estimate handicap from typical score"
+          >
+            {SCORE_ESTIMATES.map((est) => (
+              <button
+                key={est.hcp}
+                type="button"
+                className="chip hcp-est-chip"
+                onClick={() => onUpdate(estimateTarget.id, { handicap: est.hcp })}
+              >
+                {est.label} → {est.hcp}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {showNet && (

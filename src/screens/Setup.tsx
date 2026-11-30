@@ -1,12 +1,23 @@
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { todayIso } from '../roundDate';
-import type { Round, Player, GameType, TeamSetup, RoundTrip } from '../types';
+import type { Round, Player, GameType, TeamSetup, RoundTrip, SavedCrew } from '../types';
 import { DEFAULT_OPTIONS } from '../types';
 import { GAMES } from '../games';
 import { canScoreNet, usesHandicap } from '../games/scoring';
 import { wolfForHole } from '../games/wolf';
 import { effectiveSide, assignmentOf, type Assign } from '../components/TeamPicker';
-import { uid, listRounds, listCourses, getAliases, mergePeople, ALIASES_KEY, ROUNDS_KEY } from '../storage';
+import {
+  uid,
+  listRounds,
+  listCourses,
+  listCrews,
+  saveCrew,
+  deleteCrew,
+  getAliases,
+  mergePeople,
+  ALIASES_KEY,
+  ROUNDS_KEY,
+} from '../storage';
 import { notSavedReason } from '../notSaved';
 import { SetupRow } from '../components/SetupRow';
 import { TripPicker } from '../components/TripPicker';
@@ -268,7 +279,46 @@ export function Setup({
     index: e.index,
   });
 
+  const [savedCrews, setSavedCrews] = useState<SavedCrew[]>(listCrews);
+
   const useCrew = () => setPlayers(crew.map(recalled));
+
+  const loadSavedCrew = (c: SavedCrew) => {
+    setPlayers(
+      c.members.map((m) => ({
+        id: uid(),
+        name: m.name,
+        handicap: m.handicap,
+        index: m.index,
+      }))
+    );
+  };
+
+  const handleSaveCrew = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const members = players
+      .filter((p) => p.name.trim())
+      .map((p) => ({
+        name: p.name.trim(),
+        ...(p.handicap != null ? { handicap: wholeStrokes(p.handicap) } : {}),
+        ...(p.index != null ? { index: p.index } : {}),
+      }));
+    if (members.length < 2) return;
+    const existing = savedCrews.find((c) => nameKey(c.name) === nameKey(clean));
+    saveCrew({
+      id: existing?.id ?? uid(),
+      name: clean,
+      members,
+      updatedAt: Date.now(),
+    });
+    setSavedCrews(listCrews());
+  };
+
+  const handleDeleteCrew = (id: string) => {
+    deleteCrew(id);
+    setSavedCrews(listCrews());
+  };
 
   const addFromRoster = (e: RosterEntry) => setPlayers((ps) => placePlayer(ps, recalled(e)));
 
@@ -544,6 +594,10 @@ export function Setup({
         derivedHandicap={derived.derivedHandicap}
         crew={crewMatches ? [] : crew}
         onUseCrew={useCrew}
+        savedCrews={savedCrews}
+        onLoadSavedCrew={loadSavedCrew}
+        onSaveCrew={handleSaveCrew}
+        onDeleteCrew={handleDeleteCrew}
         recent={recent}
         onAddFromRoster={addFromRoster}
         onUpdate={updatePlayer}

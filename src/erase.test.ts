@@ -4,11 +4,13 @@ import { PERSISTED_KEYS } from './native';
 import {
   saveRound,
   saveCourse,
+  saveCrew,
   saveSettings,
   mergePeople,
   markDistinct,
   listRounds,
   listCourses,
+  listCrews,
   getSettings,
   getAliases,
   getDistinct,
@@ -42,6 +44,12 @@ vi.stubGlobal('localStorage', {
 function fillEverything(): void {
   saveRound({ ...makeRound(), id: 'r1', course: 'Pebble Beach' });
   saveCourse({ id: 'c1', name: 'Pebble Beach', holes: makeRound().holes });
+  saveCrew({
+    id: 'crew-1',
+    name: 'Saturday 4',
+    members: [{ name: 'Al' }, { name: 'Bo' }],
+    updatedAt: 1,
+  });
   saveSettings({ glare: true, reporterName: 'Al' });
   mergePeople('Al', 'Alex');
   markDistinct('Mike', 'Mike S');
@@ -77,6 +85,7 @@ describe('eraseEverything', () => {
     await eraseEverything();
     expect(listRounds()).toEqual([]);
     expect(listCourses()).toEqual([]);
+    expect(listCrews()).toEqual([]);
     expect(getSettings()).toEqual(DEFAULT_SETTINGS);
     expect(getAliases()).toEqual({});
     expect(getDistinct().size).toBe(0);

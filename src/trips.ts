@@ -1,4 +1,4 @@
-import type { Round, RoundTrip } from './types';
+import type { Round, RoundTrip, TripCup } from './types';
 import {
   computeSettlement,
   formatMoney,
@@ -8,6 +8,8 @@ import {
   type Transaction,
 } from './games/settlement';
 import { computeSkins } from './games/skins';
+import { matchSegmentSides, resolveSides } from './games/matchPlay';
+import { nassauTeams } from './games/nassau';
 import { formatToPar } from './stats';
 import { nameKey } from './people';
 import { daysSince } from './roundDate';
@@ -59,6 +61,7 @@ export function listTrips(rounds: Round[]): Trip[] {
         id,
         name: named.trip!.name,
         ...(named.trip?.paid?.length ? { paid: named.trip.paid } : {}),
+        ...(named.trip?.cup ? { cup: named.trip.cup } : {}),
         rounds: sorted,
         first: sorted[sorted.length - 1].date,
         last: sorted[0].date,
@@ -179,6 +182,7 @@ export const withTrip = (round: Round, trip: RoundTrip | null): Round => {
   if (!trip) return rest;
   const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
   if (trip.paid?.length) next.paid = trip.paid;
+  if (trip.cup) next.cup = trip.cup;
   return { ...rest, trip: next };
 };
 
@@ -350,4 +354,137 @@ export function computeTripAwards(trip: Trip, ledger: TripLedger): TripAward[] {
   }
 
   return awards.slice(0, 3);
+}
+
+/** Unique player names appearing across a trip's rounds (preserving latest spelling). */
+export function tripPlayerNames(trip: Trip): string[] {
+  const seen = new Map<string, string>();
+  const oldestFirst = [...trip.rounds].sort((a, b) => -newestFirst(a, b));
+  for (const r of oldestFirst) {
+    if (isScramble(r)) continue;
+    for (const p of r.players) {
+      const clean = p.name.trim();
+      const k = norm(clean);
+      if (k) seen.set(k, clean);
+    }
+  }
+  return [...seen.values()];
+}
+
+/** Creates a default Ryder Cup configuration splitting the trip's players across two teams. */
+export function createDefaultTripCup(trip: Trip): TripCup {
+  const names = tripPlayerNames(trip);
+  const rosters: Record<string, 'A' | 'B'> = {};
+  names.forEach((n, i) => {
+    rosters[norm(n)] = i % 2 === 0 ? 'A' : 'B';
+  });
+  return {
+    teamA: 'Team Pine',
+    teamB: 'Team Gold',
+    rosters,
+    points: {},
+  };
+}
+
+export interface TripCupRoundScore {
+  roundId: string;
+  a: number;
+  b: number;
+  source: 'manual' | 'auto' | 'unset';
+}
+
+export interface TripCupStanding {
+  teamA: string;
+  teamB: string;
+  totalA: number;
+  totalB: number;
+  status: string;
+  byRound: TripCupRoundScore[];
+}
+
+/** Formats Ryder Cup points with crisp half-point glyph: 2.5 -> "2½", 0.5 -> "½". */
+export function formatCupPoints(n: number): string {
+  const whole = Math.floor(n);
+  const half = Math.abs(n - whole - 0.5) < 1e-6;
+  if (half) return whole === 0 ? '½' : `${whole}½`;
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+}
+
+/**
+ * Auto-derives 1 cup point (or 0.5 / 0.5 for a halve) when a round plays
+ * Match Play or Nassau between pure Team A and Team B sides.
+ */
+function autoRoundCupPoints(round: Round, cup: TripCup): { a: number; b: number } | null {
+  const sideTeam = (ids: string[]): 'A' | 'B' | null => {
+    const teams = new Set(
+      ids
+        .map((id) => round.players.find((p) => p.id === id)?.name ?? '')
+        .map((name) => cup.rosters[norm(name)])
+        .filter((t): t is 'A' | 'B' => t === 'A' || t === 'B')
+    );
+    return teams.size === 1 ? [...teams][0] : null;
+  };
+
+  for (const game of ['matchPlay', 'nassau'] as const) {
+    if (!round.games.includes(game)) continue;
+    const { a, b } = game === 'nassau' ? nassauTeams(round) : resolveSides(round, round.options.matchPlay);
+    const tA = sideTeam(a.ids);
+    const tB = sideTeam(b.ids);
+    if (!tA || !tB || tA === tB) continue;
+
+    const res = matchSegmentSides(round, round.holes, a, b, game);
+    if (res.holesPlayed === 0) continue;
+    if (res.winner === 'A') return tA === 'A' ? { a: 1, b: 0 } : { a: 0, b: 1 };
+    if (res.winner === 'B') return tB === 'A' ? { a: 1, b: 0 } : { a: 0, b: 1 };
+    if (res.holesPlayed === res.totalHoles && res.margin === 0) return { a: 0.5, b: 0.5 };
+  }
+  return null;
+}
+
+/** Computes cumulative Ryder Cup standings across all rounds on a trip. */
+export function computeTripCup(trip: Trip): TripCupStanding | null {
+  const cup = trip.cup;
+  if (!cup) return null;
+
+  let totalA = 0;
+  let totalB = 0;
+  const byRound: TripCupRoundScore[] = [];
+
+  for (const r of trip.rounds) {
+    const manual = cup.points?.[r.id];
+    if (manual && (manual.a > 0 || manual.b > 0)) {
+      totalA += manual.a;
+      totalB += manual.b;
+      byRound.push({ roundId: r.id, a: manual.a, b: manual.b, source: 'manual' });
+      continue;
+    }
+    const auto = autoRoundCupPoints(r, cup);
+    if (auto) {
+      totalA += auto.a;
+      totalB += auto.b;
+      byRound.push({ roundId: r.id, a: auto.a, b: auto.b, source: 'auto' });
+      continue;
+    }
+    byRound.push({ roundId: r.id, a: 0, b: 0, source: 'unset' });
+  }
+
+  let status: string;
+  if (totalA === 0 && totalB === 0) {
+    status = 'No cup points awarded yet';
+  } else if (totalA === totalB) {
+    status = `All square at ${formatCupPoints(totalA)}`;
+  } else if (totalA > totalB) {
+    status = `${cup.teamA} leads ${formatCupPoints(totalA)}–${formatCupPoints(totalB)}`;
+  } else {
+    status = `${cup.teamB} leads ${formatCupPoints(totalB)}–${formatCupPoints(totalA)}`;
+  }
+
+  return {
+    teamA: cup.teamA,
+    teamB: cup.teamB,
+    totalA,
+    totalB,
+    status,
+    byRound,
+  };
 }

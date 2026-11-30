@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Round, RoundTrip } from '../types';
+import type { Round, RoundTrip, TripCup } from '../types';
 import {
   ALIASES_KEY,
   DISTINCT_KEY,
@@ -12,13 +12,17 @@ import {
 } from '../storage';
 import { notSavedReason } from '../notSaved';
 import { SamePersonNudge } from '../components/SamePerson';
-import { likelySame } from '../people';
+import { likelySame, nameKey } from '../people';
 import {
   computeTripAwards,
+  computeTripCup,
+  createDefaultTripCup,
   findTrip,
+  formatCupPoints,
   tripCandidates,
   tripDates,
   tripLedger,
+  tripPlayerNames,
   tripSettleText,
   withTrip,
 } from '../trips';
@@ -28,7 +32,7 @@ import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { PaymentList } from '../components/PaymentList';
 import { RoundCard } from '../components/RoundCard';
-import { CoinIcon, ShareIcon, StarIcon } from '../icons';
+import { CoinIcon, ShareIcon, StarIcon, TrophyIcon } from '../icons';
 import { renderTripCard } from '../tripCard';
 
 export { tripDates };
@@ -74,6 +78,8 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
     () => (trip && ledger ? computeTripAwards(trip, ledger) : []),
     [trip, ledger]
   );
+  const cupStanding = useMemo(() => (trip ? computeTripCup(trip) : null), [trip]);
+  const [editingCup, setEditingCup] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -126,11 +132,23 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
     );
   }
 
+  const metaOf = (over: Partial<RoundTrip> = {}): RoundTrip => {
+    const next: RoundTrip = {
+      id: trip.id,
+      name: over.name ?? trip.name,
+    };
+    const paid = 'paid' in over ? over.paid : trip.paid;
+    if (paid?.length) next.paid = paid;
+    const cup = 'cup' in over ? over.cup : trip.cup;
+    if (cup) next.cup = cup;
+    return next;
+  };
+
   const rename = () => {
     const name = draft.trim();
     if (name && name !== trip.name) {
       // A refused rename keeps the form up with the typed name in it.
-      if (!save(trip.rounds.map((r) => withTrip(r, { id: trip.id, name, paid: trip.paid })))) return;
+      if (!save(trip.rounds.map((r) => withTrip(r, metaOf({ name }))))) return;
     }
     setRenaming(false);
   };
@@ -142,14 +160,26 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
     save([
       withTrip(
         r,
-        r.trip?.id === trip.id ? null : { id: trip.id, name: trip.name, paid: trip.paid }
+        r.trip?.id === trip.id ? null : metaOf()
       ),
     ]);
   };
 
   const handleTogglePaid = (tx: Transaction) => {
     const nextPaid = togglePaid(trip.paid, tx);
-    save(trip.rounds.map((r) => withTrip(r, { id: trip.id, name: trip.name, paid: nextPaid })));
+    save(trip.rounds.map((r) => withTrip(r, metaOf({ paid: nextPaid }))));
+  };
+
+  const saveCup = (cup: TripCup | undefined) => {
+    save(trip.rounds.map((r) => withTrip(r, metaOf({ cup }))));
+  };
+
+  const setRoundCupPoints = (roundId: string, pts: { a: number; b: number } | null) => {
+    if (!trip.cup) return;
+    const nextPoints = { ...(trip.cup.points ?? {}) };
+    if (pts) nextPoints[roundId] = pts;
+    else delete nextPoints[roundId];
+    saveCup({ ...trip.cup, points: nextPoints });
   };
 
   const shareImage = async () => {
@@ -342,6 +372,165 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
         )}
       </section>
 
+      {trip.cup && cupStanding ? (
+        <section className="board cup-board" aria-label="Ryder Cup standings">
+          <div className="board-head">
+            <h2 className="board-title">
+              <TrophyIcon size={16} /> Ryder Cup
+            </h2>
+            <button type="button" className="link-btn" onClick={() => setEditingCup((v) => !v)}>
+              {editingCup ? 'Done' : 'Edit teams'}
+            </button>
+          </div>
+
+          <div className="cup-scoreboard">
+            <div className="cup-team">
+              <span className="cup-team-name">{cupStanding.teamA}</span>
+              <span className="cup-team-pts">{formatCupPoints(cupStanding.totalA)}</span>
+            </div>
+            <span className="cup-vs" aria-hidden="true">vs</span>
+            <div className="cup-team right">
+              <span className="cup-team-name">{cupStanding.teamB}</span>
+              <span className="cup-team-pts">{formatCupPoints(cupStanding.totalB)}</span>
+            </div>
+          </div>
+
+          {cupStanding.totalA + cupStanding.totalB > 0 && (
+            <div className="cup-bar" aria-hidden="true">
+              <span
+                className="cup-bar-a"
+                style={{
+                  width: `${(cupStanding.totalA / (cupStanding.totalA + cupStanding.totalB)) * 100}%`,
+                }}
+              />
+            </div>
+          )}
+          <p className="cup-status">{cupStanding.status}</p>
+
+          {editingCup && (
+            <div className="cup-edit">
+              <div className="cup-edit-names">
+                <label className="field">
+                  <span>Team A</span>
+                  <input
+                    value={trip.cup.teamA}
+                    maxLength={24}
+                    onChange={(e) => saveCup({ ...trip.cup!, teamA: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>Team B</span>
+                  <input
+                    value={trip.cup.teamB}
+                    maxLength={24}
+                    onChange={(e) => saveCup({ ...trip.cup!, teamB: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="cup-rosters">
+                {tripPlayerNames(trip).map((name, i) => {
+                  const k = nameKey(name);
+                  const side = trip.cup!.rosters[k] ?? 'A';
+                  return (
+                    <div key={k} className="cup-roster-row">
+                      <PlayerAvatar name={name} color={colorOf(name, i)} size={22} />
+                      <span className="cup-roster-name">{name}</span>
+                      <div className="seg small">
+                        {(['A', 'B'] as const).map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className={`seg-btn${side === s ? ' active' : ''}`}
+                            aria-pressed={side === s}
+                            onClick={() =>
+                              saveCup({
+                                ...trip.cup!,
+                                rosters: { ...trip.cup!.rosters, [k]: s },
+                              })
+                            }
+                          >
+                            {s === 'A' ? trip.cup!.teamA || 'Team A' : trip.cup!.teamB || 'Team B'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="link-btn cup-remove"
+                onClick={() => {
+                  saveCup(undefined);
+                  setEditingCup(false);
+                }}
+              >
+                Turn off Ryder Cup
+              </button>
+            </div>
+          )}
+
+          <div className="cup-rounds">
+            {trip.rounds.map((r) => {
+              const entry = cupStanding.byRound.find((x) => x.roundId === r.id);
+              const isA = entry?.source === 'manual' && entry.a === 1 && entry.b === 0;
+              const isHalf = entry?.source === 'manual' && entry.a === 0.5 && entry.b === 0.5;
+              const isB = entry?.source === 'manual' && entry.a === 0 && entry.b === 1;
+              return (
+                <div key={r.id} className="cup-round-row">
+                  <div className="cup-round-info">
+                    <strong>{r.course || 'Round'}</strong>
+                    <span>
+                      {formatRoundDate(r.date)}
+                      {entry?.source === 'auto'
+                        ? ` · auto ${formatCupPoints(entry.a)}–${formatCupPoints(entry.b)}`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="cup-round-btns" role="group" aria-label={`Cup point for ${r.course || 'Round'}`}>
+                    <button
+                      type="button"
+                      className={`cup-pt-btn${isA ? ' active' : ''}`}
+                      aria-pressed={isA}
+                      onClick={() => setRoundCupPoints(r.id, isA ? null : { a: 1, b: 0 })}
+                    >
+                      {trip.cup!.teamA.slice(0, 10) || 'A'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`cup-pt-btn${isHalf ? ' active' : ''}`}
+                      aria-pressed={isHalf}
+                      onClick={() => setRoundCupPoints(r.id, isHalf ? null : { a: 0.5, b: 0.5 })}
+                    >
+                      ½–½
+                    </button>
+                    <button
+                      type="button"
+                      className={`cup-pt-btn${isB ? ' active' : ''}`}
+                      aria-pressed={isB}
+                      onClick={() => setRoundCupPoints(r.id, isB ? null : { a: 0, b: 1 })}
+                    >
+                      {trip.cup!.teamB.slice(0, 10) || 'B'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <button
+          type="button"
+          className="trip-cup-start"
+          onClick={() => {
+            saveCup(createDefaultTripCup(trip));
+            setEditingCup(true);
+          }}
+        >
+          <TrophyIcon size={15} /> Track a Ryder Cup team match on this trip
+        </button>
+      )}
+
       {tripAwards.length > 0 && (
         <section className="board awards trip-awards" aria-label="Trip superlatives">
           <div className="board-head">
@@ -382,12 +571,7 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
           <button
             type="button"
             className="btn-secondary trip-next-round"
-            onClick={() =>
-              onStartRound(
-                { id: trip.id, name: trip.name, ...(trip.paid?.length ? { paid: trip.paid } : {}) },
-                trip.rounds[0]
-              )
-            }
+            onClick={() => onStartRound(metaOf(), trip.rounds[0])}
           >
             Start next round
           </button>

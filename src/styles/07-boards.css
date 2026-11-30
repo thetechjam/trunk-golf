@@ -546,7 +546,8 @@
   border: none;
   background: none;
   padding: 6px 0;
-  font-size: var(--fs-sm);
+  /* 16px prevents iOS Safari from auto-zooming the viewport on focus. */
+  font-size: 1rem;
   color: var(--ink);
 }
 .venmo-handle-field input:focus {

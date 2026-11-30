@@ -275,11 +275,37 @@ export interface GameOptions {
  * name it. The name rides along so a round that arrives on another phone can
  * say which trip it was part of.
  */
+export interface SavedCrewMember {
+  name: string;
+  handicap?: number;
+  index?: number;
+}
+
+/** A named recurring group of players (e.g. "Saturday Foursome") for 1-tap Setup loading. */
+export interface SavedCrew {
+  id: string;
+  name: string;
+  members: SavedCrewMember[];
+  updatedAt: number;
+}
+
+/** Multi-round Ryder Cup style team competition layered onto a Trip. */
+export interface TripCup {
+  teamA: string;
+  teamB: string;
+  /** Normalized player name (nameKey) -> 'A' | 'B'. */
+  rosters: Record<string, 'A' | 'B'>;
+  /** Optional explicit cup points per round id (e.g. { a: 1, b: 0 } or { a: 0.5, b: 0.5 }). */
+  points?: Record<string, { a: number; b: number }>;
+}
+
 export interface RoundTrip {
   id: string;
   name: string;
   /** Settled transfer keys (`paymentKey`) on the trip's combined settle-up. */
   paid?: string[];
+  /** Optional Ryder Cup team competition across the trip's rounds. */
+  cup?: TripCup;
 }
 
 export interface Round {
