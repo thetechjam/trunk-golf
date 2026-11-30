@@ -26,6 +26,7 @@ import { holdHomeScreenCard } from '../homeScreenHold';
 import { ScrambleBoard } from '../components/ScrambleBoard';
 import { isScramble, scrambleSummaryLines } from '../games/scramble';
 import { winnerHero } from '../winnerHero';
+import { StartOwnCard } from '../components/StartOwnCard';
 
 interface Props {
   round: Round;
@@ -42,6 +43,10 @@ interface Props {
    * once, there, rather than on every finished round opened from the history.
    */
   justFinished?: boolean;
+  /** Opens New Round, offered under a round that was sent here. */
+  onStartOwn?: () => void;
+  /** Opens the event board this round is part of. */
+  onEvent?: () => void;
 }
 
 function buildSummary(round: Round): string {
@@ -130,6 +135,8 @@ export function Results({
   onKeep,
   onTrip,
   justFinished,
+  onStartOwn,
+  onEvent,
 }: Props) {
   const [showHcp, setShowHcp] = useState(false);
   const [showGames, setShowGames] = useState(false);
@@ -353,6 +360,20 @@ export function Results({
       <button className="btn-primary big share-open" onClick={() => setSharing(true)}>
         <ShareIcon size={18} /> Share
       </button>
+
+      {round.event?.code && onEvent && (
+        <button type="button" className="btn-secondary big" onClick={onEvent}>
+          {round.event.name} event board
+        </button>
+      )}
+
+      {/* Somebody else's round, opened from a link: under it, a round of their own. */}
+      {unkept && onStartOwn && (
+        <StartOwnCard
+          onStart={onStartOwn}
+          text="Trunk kept this score and worked out who pays who. It does the same for your group, free, with no account and nothing to install."
+        />
+      )}
 
       {showHcp && (
         <EditHandicaps round={round} onChange={onChange} onClose={() => setShowHcp(false)} />

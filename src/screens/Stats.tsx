@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import {
   getDistinct,
   listRounds,
@@ -31,6 +31,8 @@ import { MixBar, TrendLine } from '../components/StatCharts';
 import { nameKey } from '../people';
 import { computeSeason, seasonYear } from '../season';
 import { SeasonCard } from '../components/SeasonCard';
+import { computeWrapped } from '../wrapped';
+import { WrappedSheet } from '../lazyScreens';
 
 interface Props {
   onBack: () => void;
@@ -305,6 +307,14 @@ export function Stats({ onBack }: Props) {
     return y == null ? null : computeSeason(counted, y);
   }, [counted, year]);
   const seasonShown = query.trim() === '' && season && season.moneyRounds > 0 ? season : null;
+  // The same year, as a card for the group chat. Offered whenever the year
+  // has enough rounds to be worth one, money or not.
+  const wrapped = useMemo(() => {
+    if (query.trim() !== '') return null;
+    const y = seasonYear(counted, year);
+    return y == null ? null : computeWrapped(counted, y);
+  }, [counted, year, query]);
+  const [showWrapped, setShowWrapped] = useState(false);
   const runningTab = useMemo(
     () => (query.trim() === '' && year === 'all' ? computeRunningTab(counted) : null),
     [counted, query, year]
@@ -479,6 +489,13 @@ export function Stats({ onBack }: Props) {
                 />
               )}
 
+              {wrapped && (
+                <button type="button" className="wrapped-open" onClick={() => setShowWrapped(true)}>
+                  <span className="wrapped-open-eyebrow">The year in one card</span>
+                  <span className="wrapped-open-title">{wrapped.year} Wrapped ›</span>
+                </button>
+              )}
+
               {cards.map(({ p, color }) => (
                 <PlayerCard
                   key={p.key}
@@ -503,6 +520,11 @@ export function Stats({ onBack }: Props) {
             </>
           )}
         </>
+      )}
+      {showWrapped && wrapped && (
+        <Suspense fallback={null}>
+          <WrappedSheet wrapped={wrapped} onClose={() => setShowWrapped(false)} />
+        </Suspense>
       )}
     </div>
   );

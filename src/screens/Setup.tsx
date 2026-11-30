@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { todayIso } from '../roundDate';
-import type { Round, Player, GameType, TeamSetup, RoundTrip, SavedCrew } from '../types';
+import type { Round, Player, GameType, TeamSetup, RoundTrip, RoundEvent, SavedCrew } from '../types';
 import { DEFAULT_OPTIONS } from '../types';
 import { GAMES } from '../games';
 import { canScoreNet, usesHandicap } from '../games/scoring';
@@ -61,6 +61,16 @@ interface Props {
   startTrip?: boolean;
   /** Opened from a Trip screen's "Start next round": pre-attaches the round to that trip. */
   initialTrip?: RoundTrip | null;
+  /**
+   * This round is one group in an event. The round is stamped with it, and
+   * `template` — the event's own card, when joining one that exists — is the
+   * course the screen opens on. Read on mount only.
+   */
+  event?: SetupEvent | null;
+}
+
+export interface SetupEvent extends RoundEvent {
+  template?: Round;
 }
 
 /**
@@ -78,6 +88,7 @@ export function Setup({
   again = null,
   startTrip = false,
   initialTrip = null,
+  event = null,
 }: Props) {
   // What the group played last time: the games, the stakes and the options
   // start where they were left, the way the players already did, and so does
@@ -89,7 +100,7 @@ export function Setup({
     return {
       seed: again ? seedFrom(again) : null,
       remembered: lastSetup(again ? [again] : rounds),
-      course: courseStateFromRound(again ?? lastCourseRound(rounds), listCourses()),
+      course: courseStateFromRound(again ?? event?.template ?? lastCourseRound(rounds), listCourses()),
     };
   });
   const { seed, remembered } = start0;
@@ -100,7 +111,7 @@ export function Setup({
   // the remembered ones. Tied to the card, not the name: typing a new name
   // over it keeps last time's card, and the note has to say so rather than
   // vanish on the first keystroke. Cleared once another card replaces it.
-  const [cardFromLast, setCardFromLast] = useState(() => rememberedCourse !== '');
+  const [cardFromLast, setCardFromLast] = useState(() => rememberedCourse !== '' && !event?.template);
   const [players, setPlayers] = useState<Player[]>(() =>
     seed && seed.players.length > 0
       ? seed.players
@@ -580,6 +591,9 @@ export function Setup({
       wolf: {},
       presses: [],
       ...(trip ? { trip } : {}),
+      ...(event
+        ? { event: { name: event.name, pots: event.pots, ...(event.code ? { code: event.code } : {}) } }
+        : {}),
       status: 'in_progress',
     };
 
@@ -648,6 +662,15 @@ export function Setup({
           {rememberedCourse
             ? 'Same players, course and games as last time. Change anything, then start.'
             : 'Same players and games as last time. Change anything, then start.'}
+        </p>
+      )}
+
+      {event && (
+        <p className="hint-inline event-hint">
+          <strong>{event.name}.</strong>{' '}
+          {event.template
+            ? 'The course is the event’s. Add your own group, and any games you want between yourselves.'
+            : 'Set up your own group and the course. The other groups get a link once you start.'}
         </p>
       )}
 
@@ -720,9 +743,13 @@ export function Setup({
           <GamesSection
             games={games}
             onToggleGame={toggleGame}
-            onApplyPack={(packGames, packStakes) => {
+            onApplyPack={(packGames, packStakes, packMode) => {
               setGames(packGames);
-              setOptions((o) => ({ ...o, stakes: packStakes }));
+              setOptions((o) => ({
+                ...o,
+                stakes: packStakes,
+                ...(packMode ? { stakeMode: packMode } : {}),
+              }));
             }}
             namedPlayers={namedPlayers}
             canTeams={canTeams}

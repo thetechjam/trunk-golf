@@ -24,7 +24,11 @@ interface Props {
   games: GameType[];
   onToggleGame: (game: GameType) => void;
   /** Optional 1-tap preset packs that pick games + suggested stakes together. */
-  onApplyPack?: (games: GameType[], stakes: Partial<Record<GameType, number>>) => void;
+  onApplyPack?: (
+    games: GameType[],
+    stakes: Partial<Record<GameType, number>>,
+    stakeMode?: StakeMode
+  ) => void;
   namedPlayers: Player[];
   canTeams: boolean;
   /** Whether the gross/net and allowance rows are shown at all. */
@@ -57,7 +61,18 @@ const GAME_PACKS: {
   title: string;
   games: GameType[];
   stakes: Partial<Record<GameType, number>>;
+  stakeMode?: StakeMode;
 }[] = [
+  {
+    // First, because it is the one for somebody who has never played a side
+    // game: the card, a points game that forgives a bad hole, and no money.
+    id: 'scoreOnly',
+    label: 'Just keep score',
+    title: 'Just keep score: Stroke Play and Stableford for points, no money',
+    games: ['strokePlay', 'stableford'],
+    stakes: {},
+    stakeMode: 'points',
+  },
   {
     id: 'classic',
     label: 'Classic · $5/$10',
@@ -189,7 +204,7 @@ export function GamesSection({
                     className={`pack-chip${active ? ' active' : ''}`}
                     aria-pressed={active}
                     title={pk.title}
-                    onClick={() => onApplyPack(pk.games, pk.stakes)}
+                    onClick={() => onApplyPack(pk.games, pk.stakes, pk.stakeMode)}
                   >
                     {pk.label}
                   </button>

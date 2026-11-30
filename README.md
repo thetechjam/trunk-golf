@@ -8,10 +8,11 @@ phone, and Trunk does the math — live leaderboards and running money totals
 while you play, then a settle-up summary at the end.
 
 No accounts, no sign-up, nothing to install from a store. It runs in your
-browser, works offline, and keeps your rounds on your device. Three optional
+browser, works offline, and keeps your rounds on your device. Four optional
 features talk to small Netlify serverless functions when you tap them —
-*Scan the card* (scorecard OCR), *Nearby courses* (GPS course auto-detect), and
-*Live Link* (ephemeral 24-hour spectator / Cart 2 co-scoring rooms) — see
+*Scan the card* (scorecard OCR), *Nearby courses* (GPS course auto-detect),
+*Live Link* (ephemeral 24-hour spectator / Cart 2 co-scoring rooms) and
+*Events* (a 24-hour board over several groups' Live Links) — see
 [PRIVACY.md](./PRIVACY.md) for exactly what leaves the device and when.
 
 **▶️ Live app: [trunk.golf](https://trunk.golf)**
@@ -81,6 +82,20 @@ played on every shot after it. The Board and Results keep a Tee shots card per
 team: each player's drives against the minimum, and a plain note when every
 drive left is spoken for or the minimum can no longer be met.
 
+## Events
+
+For a big game across several groups, Home's **Event** row names the event and
+two optional buy-in pots — skins across the field, and low score — then opens
+New Round for the organizer's own group. Starting that round turns on its Live
+Link and creates an event link (`#event=CODE`) to send to one person in each
+other group; they tap **Score my group** and get New Round with the course
+filled in. The event board ranks the whole field against par, counts a skin
+once every group has played the hole, and shows what each pot is paying
+(winner-take-all up to five players, 60/40 from six, 50/30/20 from twelve, ties
+split). Each group's own games stay on its own card. Event boards last 24
+hours and need signal; a group that starts with none scores as usual and joins
+from the card's **Event** button later.
+
 ## Settling up
 
 Play for **Cash ($)**, **Points**, or **Drinks**. Set a stake per game and Trunk
@@ -99,6 +114,14 @@ A finished round hands out a few superlatives — Shot of the Day, The Snowman,
 The ATM, Sandbagger, Wolf's Gamble — ranked by how notable they are and capped
 so no one player takes the whole card. They show on the Results screen and on
 the shared scoreboard image, and each one cites the number behind it.
+
+## Wrapped and the sample round
+
+Any year with three counted rounds gets a **Wrapped** card on Stats — rounds,
+holes, money moved, and who was The Bank and the ATM of the Year — and Home
+offers it from mid-November to the end of January. An empty Home offers **Try a
+sample round**: nine holes, six already scored, skins riding, and nothing
+saved.
 
 ## Sharing & Live Links
 
@@ -195,8 +218,10 @@ pure-function scoring engine in [`src/games/`](./src/games), kept separate from
 the UI so the math is unit-tested independently. Deployed to Netlify on every
 push to `main`.
 
-The app itself has no database or accounts. Three optional Netlify Functions
-support opt-in features: [`scan-card.mts`](./netlify/functions/scan-card.mts)
+The app itself has no database or accounts. Four optional Netlify Functions
+support opt-in features (the fourth,
+[`live-event.mts`](./netlify/functions/live-event.mts), lists the live rooms
+of the groups in an event): [`scan-card.mts`](./netlify/functions/scan-card.mts)
 (stateless scorecard photo OCR),
 [`nearby-courses.mts`](./netlify/functions/nearby-courses.mts) (stateless GPS
 course lookup), and [`live-room.mts`](./netlify/functions/live-room.mts)
