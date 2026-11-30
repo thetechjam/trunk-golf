@@ -487,30 +487,59 @@
   gap: 10px;
 }
 
-/* Two picture CTAs in the Share sheet, stacked, each with a line saying what
-   it actually produces — "Results" and "Scorecard" side by side said nothing
-   about the difference. */
+.share-mode-tabs {
+  margin-bottom: 12px;
+}
+.share-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.share-format-seg .seg-btn {
+  min-height: 36px;
+  font-size: var(--fs-sm);
+}
+.share-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 152px;
+  max-height: 248px;
+  padding: 10px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  overflow: hidden;
+}
+.share-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 226px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--r-md);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+.share-preview-fallback {
+  margin: 0;
+  padding: 12px 16px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  line-height: 1.45;
+}
+.share-link-panel .btn-primary {
+  width: 100%;
+}
+.share-link-panel .send-note {
+  margin: 0;
+}
 .share-picture .btn-primary,
 .share-picture .btn-secondary {
   width: 100%;
   /* Containing block for the busy label stacked on top of the idle one. */
   position: relative;
-}
-.share-style-seg {
-  margin-bottom: -6px;
-}
-.share-style-seg .seg-btn {
-  min-height: 38px;
-  font-size: var(--fs-md);
-}
-.share-picture-hint {
-  margin: 6px 0 0;
-  text-align: center;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-.share-picture + .share-picture {
-  margin-top: 16px;
 }
 
 /* The rule between sending a picture of the result and sending the round. */

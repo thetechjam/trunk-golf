@@ -68,10 +68,10 @@ describe('one team', () => {
   });
 
   it('puts whose drives were used in the text it shares', async () => {
-    vi.mocked(renderShareCard).mockRejectedValueOnce(new Error('no canvas'));
+    vi.mocked(renderShareCard).mockRejectedValue(new Error('no canvas'));
     show(one);
     await userEvent.click(screen.getByRole('button', { name: 'Share' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Share results' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Share Scoreboard' }));
     await waitFor(() => expect(written).toHaveLength(1));
     expect(written[0]).toContain('Tee shots: Jesse 2, Sam 1, Al 0');
     expect(written[0]).toContain('via Trunk · trunk.golf');

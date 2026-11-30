@@ -75,31 +75,38 @@ describe('the foot of the screen', () => {
     }
   });
 
-  it('puts both pictures and the round’s own link in the sheet', async () => {
+  it('splits image sharing and sending the round itself into two clean tabs', async () => {
     show();
     await userEvent.click(screen.getByRole('button', { name: 'Share' }));
 
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByRole('button', { name: 'Share results' })).toBeTruthy();
-    expect(within(sheet).getByRole('button', { name: 'Share scorecard' })).toBeTruthy();
-    // What each one actually produces, which "Results" and "Scorecard" side by
-    // side never said.
-    expect(within(sheet).getByText('The scoreboard, as an image')).toBeTruthy();
-    expect(within(sheet).getByText('Every hole, as an image')).toBeTruthy();
-    // And, below the rule, the round itself.
-    expect(within(sheet).getByText(/or send the round itself/i)).toBeTruthy();
+    // Tab 1 (Image & Text) has a 3-way format picker, one primary share button, and copy text.
+    expect(within(sheet).getByRole('tab', { name: 'Image & Text' })).toBeTruthy();
+    expect(within(sheet).getByRole('tab', { name: 'Send Round' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Scoreboard' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Receipt' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Scorecard' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Share Scoreboard' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Copy text summary' })).toBeTruthy();
+
+    // Switching format updates the single primary CTA.
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Scorecard' }));
+    expect(within(sheet).getByRole('button', { name: 'Share Scorecard' })).toBeTruthy();
+
+    // Tab 2 (Send Round) holds the QR code and offline round link.
+    await userEvent.click(within(sheet).getByRole('tab', { name: 'Send Round' }));
     await waitFor(() =>
-      expect(within(sheet).getByRole('button', { name: 'Send the link' })).toBeTruthy()
+      expect(within(sheet).getByRole('button', { name: 'Send round link' })).toBeTruthy()
     );
   });
 
   it('still falls back to text when a picture cannot be built', async () => {
     // The button for this was dropped because the fallback already fires on
     // its own. That is only true while it actually does.
-    vi.mocked(renderShareCard).mockRejectedValueOnce(new Error('no canvas'));
+    vi.mocked(renderShareCard).mockRejectedValue(new Error('no canvas'));
     show();
     await userEvent.click(screen.getByRole('button', { name: 'Share' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Share results' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Share Scoreboard' }));
 
     await waitFor(() => expect(written).toHaveLength(1));
     expect(written[0]).toContain('Half Moon Bay');
