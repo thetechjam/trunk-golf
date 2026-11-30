@@ -402,6 +402,10 @@ export function EditGames({ round, onChange, onClose }: Props) {
               setError(null);
               setMatch((m) => ({ ...m, assign: { ...m.assign, [id]: v } }));
             }}
+            onAssignAll={(assign) => {
+              setError(null);
+              setMatch((m) => ({ ...m, assign }));
+            }}
           />
         )}
 
@@ -421,6 +425,10 @@ export function EditGames({ round, onChange, onClose }: Props) {
             onAssign={(id, v) => {
               setError(null);
               setVegasAssign((a) => ({ ...a, [id]: v }));
+            }}
+            onAssignAll={(assign) => {
+              setError(null);
+              setVegasAssign(assign);
             }}
           />
         )}
@@ -449,6 +457,10 @@ export function EditGames({ round, onChange, onClose }: Props) {
             onAssign={(id, v) => {
               setError(null);
               setNassau((n) => ({ ...n, assign: { ...n.assign, [id]: v } }));
+            }}
+            onAssignAll={(assign) => {
+              setError(null);
+              setNassau((n) => ({ ...n, assign }));
             }}
           />
         )}

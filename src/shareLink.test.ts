@@ -874,3 +874,32 @@ describe('a scramble over a link', () => {
     });
   });
 });
+
+describe('sixes and bingo bango bongo over a link', () => {
+  it('remaps bbb player ids and preserves sixes & bbb settlement', async () => {
+    const base = fullRound();
+    const round: Round = {
+      ...base,
+      games: ['sixes', 'bbb'],
+      options: { ...base.options, stakes: { sixes: 10, bbb: 2 } },
+      bbb: {
+        1: { bingo: ID[0], bango: ID[2], bongo: ID[3] },
+        5: { bingo: ID[1], bongo: ID[0] },
+      },
+    };
+    const packed = packRound(round)!;
+    const raw = JSON.stringify(packed);
+    for (const id of ID) expect(raw).not.toContain(id);
+
+    const payload = await encodeRound(round);
+    const decoded = await decodeRound(payload!);
+    if (!decoded.ok) throw new Error(decoded.error);
+    expect(decoded.round.bbb).toEqual({
+      1: { bingo: 'p0', bango: 'p2', bongo: 'p3' },
+      5: { bingo: 'p1', bongo: 'p0' },
+    });
+    const beforeNet = Object.values(computeSettlement(round).totals);
+    const afterNet = Object.values(computeSettlement(decoded.round).totals);
+    expect(afterNet).toEqual(beforeNet);
+  });
+});

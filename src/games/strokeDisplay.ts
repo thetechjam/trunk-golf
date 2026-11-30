@@ -3,6 +3,7 @@ import { playingHandicap } from './handicap';
 import { netFor } from './scoring';
 import { matchStrokesFor, resolveSides } from './matchPlay';
 import { nassauTeams } from './nassau';
+import { sixesSegments } from './sixes';
 
 /**
  * Which handicap the stroke markers on the Hole tab and the Card are drawn
@@ -58,6 +59,13 @@ export function dotHandicapFor(round: Round, playerId: string): number {
     const { a, b } = nassauTeams(round);
     const strokes = matchStrokesFor(round, a, b, 'nassau');
     if (playerId in strokes) return strokes[playerId];
+  }
+  if (round.games.includes('sixes') && netFor(round, 'sixes')) {
+    const seg = sixesSegments(round)[0];
+    if (seg) {
+      const strokes = matchStrokesFor(round, seg.a, seg.b, 'sixes');
+      if (playerId in strokes) return strokes[playerId];
+    }
   }
   return 0;
 }

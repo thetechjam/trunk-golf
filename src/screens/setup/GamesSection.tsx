@@ -40,6 +40,7 @@ interface Props {
   // Vegas is 2v2 only — there is no side to choose, just who is with whom.
   vegasAssign: Assign;
   onVegasAssign: (id: string, v: 'A' | 'B' | '-') => void;
+  onVegasAssignAll?: (next: Assign) => void;
   options: GameOptions;
   onOptions: (next: GameOptions) => void;
 }
@@ -73,8 +74,8 @@ const GAME_PACKS: {
   {
     id: 'equalizer',
     label: 'Mixed Skill',
-    title: 'Mixed Skill: Stableford and Junk',
-    games: ['stableford', 'junk'],
+    title: 'Mixed Skill: Bingo Bango Bongo and Stableford',
+    games: ['bbb', 'stableford'],
     stakes: {},
   },
   {
@@ -104,6 +105,7 @@ export function GamesSection({
   onNassau,
   vegasAssign,
   onVegasAssign,
+  onVegasAssignAll,
   options,
   onOptions,
 }: Props) {
@@ -134,9 +136,11 @@ export function GamesSection({
     // handbook's 90% for a four-ball, 100% otherwise — the same
     // fallback `matchAllowanceFor` uses, so the row tells the truth.
     const fourBall =
-      (g === 'matchPlay' && match.mode === '2v2') || (g === 'nassau' && nassau.mode === '2v2');
+      (g === 'matchPlay' && match.mode === '2v2') ||
+      (g === 'nassau' && nassau.mode === '2v2') ||
+      g === 'sixes';
     const fallback =
-      g === 'matchPlay' || g === 'nassau'
+      g === 'matchPlay' || g === 'nassau' || g === 'sixes'
         ? fourBall
           ? MATCH_ALLOWANCE.fourBall
           : MATCH_ALLOWANCE.singles
@@ -330,6 +334,7 @@ export function GamesSection({
           onSideB={(sideB) => onMatch({ sideB })}
           assign={match.assign}
           onAssign={(id, v) => onMatch({ assign: { ...match.assign, [id]: v } })}
+          onAssignAll={(assign) => onMatch({ assign })}
         />
       )}
 
@@ -347,6 +352,7 @@ export function GamesSection({
           onSideB={() => {}}
           assign={vegasAssign}
           onAssign={onVegasAssign}
+          onAssignAll={onVegasAssignAll}
         />
       )}
 
@@ -363,6 +369,7 @@ export function GamesSection({
           onSideB={(sideB) => onNassau({ sideB })}
           assign={nassau.assign}
           onAssign={(id, v) => onNassau({ assign: { ...nassau.assign, [id]: v } })}
+          onAssignAll={(assign) => onNassau({ assign })}
         />
       )}
 

@@ -1,6 +1,7 @@
 import type { Player } from '../types';
 import { PlayerAvatar } from './PlayerAvatar';
 import { playerColor } from '../player';
+import { balancedAssign, canAutoBalance } from '../games/teamBalance';
 
 export type Assign = Record<string, 'A' | 'B' | '-'>;
 
@@ -32,6 +33,8 @@ interface Props {
   onSideB: (id: string) => void;
   assign: Assign;
   onAssign: (id: string, v: 'A' | 'B' | '-') => void;
+  /** Optional bulk setter enabling 1-tap Auto-balance by handicap in 2v2 mode. */
+  onAssignAll?: (next: Assign) => void;
 }
 
 export function TeamPicker({
@@ -47,9 +50,11 @@ export function TeamPicker({
   onSideB,
   assign,
   onAssign,
+  onAssignAll,
 }: Props) {
   const effA = effectiveSide(players, sideA, 0);
   const effB = effectiveSide(players, sideB, 1);
+  const showBalance = Boolean(onAssignAll && canAutoBalance(players));
 
   return (
     <section className="card">
@@ -98,7 +103,19 @@ export function TeamPicker({
         </div>
       ) : (
         <div className="team-assign">
-          <p className="hint-inline">Assign exactly 2 players to each team.</p>
+          <div className="team-assign-head">
+            <p className="hint-inline">Assign exactly 2 players to each team.</p>
+            {showBalance && (
+              <button
+                type="button"
+                className="team-balance-btn"
+                aria-label={`Auto-balance ${label.toLowerCase()} by handicap`}
+                onClick={() => onAssignAll!(balancedAssign(players, assign))}
+              >
+                Auto-balance
+              </button>
+            )}
+          </div>
           {players.map((p, i) => (
             <div key={p.id} className="assign-row">
               <PlayerAvatar name={nameOrPlaceholder(p, i)} color={playerColor(i)} size={24} />

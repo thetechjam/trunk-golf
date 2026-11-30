@@ -616,6 +616,7 @@ export function Setup({
             onNassau={(patch) => setNassau((n) => ({ ...n, ...patch }))}
             vegasAssign={vegasAssign}
             onVegasAssign={(id, v) => setVegasAssign((a) => ({ ...a, [id]: v }))}
+            onVegasAssignAll={setVegasAssign}
             options={options}
             onOptions={setOptions}
           />

@@ -1,4 +1,6 @@
 import type {
+  BbbClaims,
+  BbbKind,
   GameOptions,
   GameType,
   Hole,
@@ -19,6 +21,7 @@ import type {
 import { DEFAULT_OPTIONS } from './types';
 import { GAMES } from './games';
 import { isJunkKind } from './games/junk';
+import { isBbbKind } from './games/bbb';
 import { MAX_MEMBERS, MAX_TEAMS, MIN_MEMBERS } from './games/scramble';
 import { parseRoundDate } from './roundDate';
 
@@ -141,6 +144,8 @@ interface PackedRound {
   w?: Record<number, WolfHole>;
   /** Claimed junk, hole -> player index -> kinds. */
   j?: JunkClaims;
+  /** Bingo Bango Bongo claims, hole -> kind -> player index. */
+  b?: BbbClaims;
   /** League pick-ups ("X"), hole -> player indexes. */
   x?: Record<number, string[]>;
   /**
@@ -183,12 +188,12 @@ interface PackedRound {
  * what would catch a sixth place being added later.
  */
 function mapPlayerIds<
-  T extends Pick<Round, 'options' | 'wolf' | 'scores' | 'junk' | 'pickups' | 'shots'>,
+  T extends Pick<Round, 'options' | 'wolf' | 'scores' | 'junk' | 'bbb' | 'pickups' | 'shots'>,
 >(
   round: T,
   to: (id: string) => string
 ): Required<Pick<Round, 'options' | 'wolf' | 'scores'>> &
-  Pick<Round, 'junk' | 'pickups' | 'shots'> {
+  Pick<Round, 'junk' | 'bbb' | 'pickups' | 'shots'> {
   const team = (t: TeamSetup | undefined): TeamSetup | undefined =>
     t && { mode: t.mode, teamA: t.teamA.map(to), teamB: t.teamB.map(to) };
 
@@ -258,6 +263,18 @@ function mapPlayerIds<
     }
   }
 
+  let bbb: BbbClaims | undefined;
+  if (round.bbb) {
+    bbb = {};
+    for (const [hole, onHole] of Object.entries(round.bbb)) {
+      const mapped: Partial<Record<BbbKind, string>> = {};
+      for (const [kind, id] of Object.entries(onHole)) {
+        if (typeof id === 'string') mapped[kind as BbbKind] = to(id);
+      }
+      if (Object.keys(mapped).length) bbb[Number(hole)] = mapped;
+    }
+  }
+
   // Pick-ups decide league holes, and are keyed by player id like the rest.
   let pickups: Record<number, string[]> | undefined;
   if (round.pickups) {
@@ -278,7 +295,7 @@ function mapPlayerIds<
     }
   }
 
-  return { options, wolf, scores, junk, pickups, shots };
+  return { options, wolf, scores, junk, bbb, pickups, shots };
 }
 
 /* ------------------------------------------------------------------ *
@@ -298,7 +315,7 @@ export function packRound(round: Round): PackedRound | null {
   // already inconsistent; passing it through would silently drop a score.
   const to = (id: string): string => index.get(id) ?? id;
 
-  const { options, wolf, scores, junk, pickups, shots } = mapPlayerIds(round, to);
+  const { options, wolf, scores, junk, bbb, pickups, shots } = mapPlayerIds(round, to);
 
   const strings: string[] = [];
   for (let i = 0; i < round.players.length; i += 1) {
@@ -331,6 +348,7 @@ export function packRound(round: Round): PackedRound | null {
   if (round.course) packed.c = round.course;
   if (Object.keys(wolf).length) packed.w = wolf;
   if (junk && Object.keys(junk).length) packed.j = junk;
+  if (bbb && Object.keys(bbb).length) packed.b = bbb;
   if (pickups && Object.keys(pickups).length) packed.x = pickups;
   const sh = packShots(shots, index);
   if (sh) packed.sh = sh;
@@ -626,6 +644,23 @@ function readJunk(v: unknown, playerCount: number): JunkClaims | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Bingo Bango Bongo claims out of a payload: hole -> kind -> player position. */
+function readBbb(v: unknown, playerCount: number): BbbClaims | undefined {
+  if (!isObject(v)) return undefined;
+  const known = indexChecker(playerCount);
+  const out: BbbClaims = {};
+  for (const [hole, entry] of Object.entries(v)) {
+    const n = Number(hole);
+    if (!Number.isInteger(n) || !isObject(entry)) continue;
+    const onHole: Partial<Record<BbbKind, string>> = {};
+    for (const [kind, id] of Object.entries(entry)) {
+      if (isBbbKind(kind) && known(id)) onHole[kind] = id;
+    }
+    if (Object.keys(onHole).length) out[n] = onHole;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /**
  * League pick-ups out of a payload: hole -> player positions, keeping only
  * positions somebody occupies. Same posture as `readJunk` — a pick-up Trunk
@@ -748,6 +783,7 @@ export function unpackRound(raw: unknown): UnpackResult {
       wolf: readWolf(raw.w, players.length),
       scores: {},
       junk: readJunk(raw.j, players.length),
+      bbb: readBbb(raw.b, players.length),
       pickups: readPickups(raw.x, players.length),
       shots: readShots(raw.sh, options.scramble),
     },
@@ -768,6 +804,7 @@ export function unpackRound(raw: unknown): UnpackResult {
     status: raw.f === 1 ? 'finished' : 'in_progress',
   };
   if (mapped.junk) round.junk = mapped.junk;
+  if (mapped.bbb) round.bbb = mapped.bbb;
   if (mapped.pickups) round.pickups = mapped.pickups;
   if (mapped.shots) round.shots = mapped.shots;
   if (typeof raw.c === 'string' && raw.c) round.course = raw.c;

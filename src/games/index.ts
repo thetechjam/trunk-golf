@@ -9,6 +9,8 @@ import { computeVegas, vegasMoney } from './vegas';
 import { computeQuota, quotaMoney } from './quota';
 import { computeJunk, junkMoney } from './junk';
 import { computeNines, ninesMoney } from './nines';
+import { computeSixes, sixesMoney } from './sixes';
+import { computeBbb, bbbMoney } from './bbb';
 import type { MoneyFn } from './moneyModels';
 import { isScramble } from './scramble';
 
@@ -127,6 +129,25 @@ export const GAMES: GameMeta[] = [
     compute: computeNines,
     unit: 'point',
     money: ninesMoney,
+  },
+  {
+    id: 'sixes',
+    label: 'Sixes (6-6-6)',
+    blurb: '4-player round robin. Rotating 2v2 partners every 6 holes.',
+    minPlayers: 4,
+    maxPlayers: 4,
+    compute: computeSixes,
+    unit: 'segment',
+    money: sixesMoney,
+  },
+  {
+    id: 'bbb',
+    label: 'Bingo Bango Bongo',
+    blurb: 'First on the green, closest to the pin, first in the hole.',
+    minPlayers: 2,
+    compute: computeBbb,
+    unit: 'point',
+    money: bbbMoney,
   },
 ];
 

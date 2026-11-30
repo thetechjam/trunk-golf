@@ -56,6 +56,12 @@ function cells(round: Round): Map<Cell, string> {
       out.set(`j:${hole}:${position}`, [...kinds].sort().join(','));
     }
   }
+  for (const [hole, onHole] of Object.entries(round.bbb ?? {})) {
+    for (const [kind, id] of Object.entries(onHole ?? {})) {
+      const position = typeof id === 'string' ? at.get(id) : undefined;
+      if (position !== undefined) out.set(`b:${hole}:${kind}`, String(position));
+    }
+  }
   // A pick-up changes who won a league hole without changing the score (it
   // is recorded as a 9 either way), so two copies that differ only here are
   // not the same round.

@@ -76,6 +76,7 @@ export interface RoundOverrides {
   wolf?: Round['wolf'];
   presses?: number[];
   junk?: Round['junk'];
+  bbb?: Round['bbb'];
   pickups?: Round['pickups'];
   /** The course's figures, which turn a player's Index into strokes. */
   slope?: number;
@@ -101,6 +102,7 @@ export function makeRound(o: RoundOverrides = {}): Round {
     wolf: o.wolf ?? {},
     presses: o.presses,
     junk: o.junk,
+    bbb: o.bbb,
     pickups: o.pickups,
     slope: o.slope,
     rating: o.rating,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, Suspense } from 'react';
-import type { JunkClaims, Round, WolfChoice } from '../types';
+import type { BbbClaims, JunkClaims, Round, WolfChoice } from '../types';
 import { LEAGUE_MAX_SCORE, pickedUp } from '../games/league';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { Leaderboard } from '../components/Leaderboard';
@@ -230,6 +230,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
       holes: round.holes.map((h) => (h.number === holeNumber ? { ...h, par } : h)),
     });
   const setJunk = (junk: JunkClaims) => onChange({ ...round, junk });
+  const setBbb = (bbb: BbbClaims) => onChange({ ...round, bbb });
 
   const setWolf = (choice: WolfChoice) => {
     const wolfPlayerId =
@@ -488,6 +489,7 @@ export function Play({ round, onChange, onFinish, onExit }: Props) {
           onWolf={setWolf}
           onPresses={setPresses}
           onJunk={setJunk}
+          onBbb={setBbb}
           onPar={setPar}
           onShot={(teamId, shot, member) =>
             onChange(creditShot(round, hole.number, teamId, shot, member))
