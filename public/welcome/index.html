@@ -153,6 +153,9 @@ h2.display { font-size: clamp(38px, 4.6vw, 60px); color: var(--ink); }
 .shot { display: flex; justify-content: center; }
 .shot .phone { position: static; width: 300px; transform: none; }
 .shot .card { width: min(400px, 100%); border-radius: 14px; box-shadow: 0 30px 60px rgba(11,61,46,0.3); transform: rotate(-1.5deg); }
+.card-pair { position: relative; width: min(440px, 100%); padding-bottom: 34px; }
+.card-pair .card-board { width: 64%; border-radius: 14px; box-shadow: 0 26px 52px rgba(11,61,46,0.28); transform: rotate(-2.5deg); }
+.card-pair .card-receipt { position: absolute; right: 0; top: 34px; width: 58%; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 24px 48px rgba(11,61,46,0.22); transform: rotate(3deg); }
 .feature h2 { font-size: clamp(34px, 4vw, 52px); }
 .feature p { font-size: 18px; color: var(--ink-soft); margin: 16px 0 0; max-width: 30em; }
 .ticks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; }
@@ -165,6 +168,14 @@ h2.display { font-size: clamp(38px, 4.6vw, 60px); color: var(--ink); }
 .ledger div { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; font-size: 17px; }
 .ledger div + div { border-top: 1px solid var(--line); }
 .ledger b { font-weight: 600; color: var(--over); font-size: 20px; }
+
+/* Group & Trips strip */
+.group-strip { background: var(--paper); }
+.group-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.gcard { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 26px 24px; }
+.gcard .tag { display: inline-block; color: var(--green-700); border-color: rgba(20,105,78,0.35); margin-bottom: 12px; }
+.gcard h3 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; font-size: 24px; margin: 0 0 8px; }
+.gcard p { margin: 0; color: var(--ink-soft); font-size: 16px; }
 
 /* Privacy */
 .privacy { background: var(--paper); }
@@ -203,7 +214,7 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
   .phone-front { left: 2%; }
   .game-grid { grid-template-columns: repeat(2, 1fr); }
   .proof ul { grid-template-columns: repeat(2, 1fr); }
-  .steps, .privacy-grid { grid-template-columns: 1fr; }
+  .steps, .group-grid, .privacy-grid { grid-template-columns: 1fr; }
   .awards { grid-template-columns: repeat(2, 1fr); }
   .feature { grid-template-columns: 1fr; gap: 36px; }
   .feature.flip .shot { order: 0; }
@@ -227,6 +238,8 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
   .awards { grid-template-columns: 1fr; }
   .shot .phone { width: 250px; }
   .shot .card { width: 90%; transform: rotate(-1deg); }
+  .card-pair { width: 92%; padding-bottom: 24px; }
+  .card-pair .card-receipt { top: 24px; }
   section { padding: 60px 0; }
 }
 </style>
@@ -325,9 +338,9 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
       <h2 class="display">One phone. One tap each.</h2>
     </div>
     <div class="steps">
-      <div class="step"><h3>Set the game</h3><p>Add the group and their handicaps. Search for the course, load one you saved, or scan the printed card for pars and stroke indexes.</p></div>
-      <div class="step"><h3>Tap the scores</h3><p>One scorekeeper, one tap per player. The money ticker at the top moves the moment a hole is in.</p></div>
-      <div class="step"><h3>Settle up</h3><p>Trunk boils every bet down to the fewest payments that square the group. Send the board to the group chat.</p></div>
+      <div class="step"><h3>Set the game</h3><p>Say or type the round ("Me, Alex, Ben, Dan at Pebble, $5 skins"), auto-detect nearby courses by GPS with tee presets, recall a saved crew, or scan the printed card. Play for cash, points, or drinks.</p></div>
+      <div class="step"><h3>Tap the scores</h3><p>One scorekeeper, one tap per player — or share a zero-app Live Link so Cart 2 watches live or enters their own scores. The money strip updates every hole.</p></div>
+      <div class="step"><h3>Settle up</h3><p>Trunk boils every bet down to the fewest payments that square the group. Pay via Venmo, Cash App, Apple Cash, Zelle, or split straight on the bar tab.</p></div>
     </div>
   </div>
 </section>
@@ -343,14 +356,19 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
         <p>Nobody has to do sums on the 14th tee. The Board shows who's up, who's down and which game did it, after every hole.</p>
         <ul class="ticks">
           <li>A running total per player: <span class="money up">+$71</span> <span class="money down">&minus;$61</span></li>
-          <li>Each game broken out, so the argument has a number in it</li>
+          <li>Each game broken out, with a hole-by-hole Money Swing chart on Results</li>
           <li>Stakes editable mid-round, when the back nine needs more on it</li>
         </ul>
       </div>
     </div>
 
     <div class="feature flip">
-      <div class="shot"><img class="card" src="/welcome/scoreboard.webp" width="640" height="1458" loading="lazy" alt="The shareable scoreboard image: settlement, Nassau, Skins, Junk and awards on dark green felt"></div>
+      <div class="shot">
+        <div class="card-pair">
+          <img class="card-board" src="/welcome/scoreboard.webp" width="640" height="1458" loading="lazy" alt="The shareable scoreboard image: settlement, Nassau, Skins, Junk and awards on dark green felt">
+          <img class="card-receipt" src="/welcome/receipt.webp" width="520" height="1104" loading="lazy" alt="The Clubhouse Thermal Receipt image: itemized ledger, settlement, games and awards formatted for group chats">
+        </div>
+      </div>
       <div>
         <p class="eyebrow" style="color:var(--green-700)">Settling up</p>
         <h2 class="display">Keep your friends honest.</h2>
@@ -361,7 +379,7 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
           <div><span>Cy pays Di</span><b>$24</b></div>
         </div>
         <ul class="ticks">
-          <li>Share a scoreboard card, a thermal clubhouse receipt, a scorecard, or plain text</li>
+          <li>Share an Augusta scoreboard card, a thermal clubhouse receipt, a scorecard, or plain text</li>
           <li>Settle via Venmo, Cash App, Apple Cash, Zelle, or split straight on the bar tab</li>
           <li>Send a zero-app live link for Cart 2, or hand the round over by QR code</li>
         </ul>
@@ -373,11 +391,11 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
       <div>
         <p class="eyebrow" style="color:var(--green-700)">Handicaps</p>
         <h2 class="display">Net, done by the book.</h2>
-        <p>Enter a Handicap Index and Trunk works out what each player gets on this course, then drops the strokes on the right holes.</p>
+        <p>Enter a Handicap Index — or just pick what you usually shoot (~85, ~95, ~105) — and Trunk drops the strokes on the right holes.</p>
         <ul class="ticks">
           <li>Strokes fall by stroke index, with a second on the hardest holes when the handicap runs past eighteen</li>
-          <li>Match play and Nassau follow the Rules of Handicapping: low man plays off scratch</li>
-          <li>Four-ball allowances cut to 90%, the way the book says</li>
+          <li>Match play, Nassau and Sixes follow the Rules of Handicapping: low man off scratch, 90% in four-ball</li>
+          <li>One-tap Auto-Balance for 2v2 teams, plus smart game picks when handicaps are spread wide</li>
         </ul>
       </div>
     </div>
@@ -385,7 +403,34 @@ footer .credit { flex-basis: 100%; font-size: 12.5px; color: rgba(244,247,242,0.
   </div>
 </section>
 
-<section style="padding-top:0">
+<section class="group-strip" id="group">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Beyond one round</p>
+      <h2 class="display">Built for the whole group.</h2>
+      <p>Still zero logins and zero app downloads — whether it's a Saturday foursome or a four-day buddies trip.</p>
+    </div>
+    <div class="group-grid">
+      <article class="gcard">
+        <span class="tag">Multi-cart</span>
+        <h3>Zero-App Live Links</h3>
+        <p>Text a live link on the first tee so Cart 2 watches the leaderboard update in real time — or co-scores their own players — right in Safari or Chrome. Rooms expire automatically in 24 hours.</p>
+      </article>
+      <article class="gcard">
+        <span class="tag">Weekend trips</span>
+        <h3>Trips &amp; Ryder Cup</h3>
+        <p>Roll three or four rounds into one combined settle-up so money only moves once on Sunday, and track two-team Ryder Cup points across every round of the trip.</p>
+      </article>
+      <article class="gcard">
+        <span class="tag">Regular games</span>
+        <h3>Saved Crews &amp; Running Tab</h3>
+        <p>Save your regular foursome for one-tap setup, check head-to-head rivalries on Stats, and carry unpaid balances week to week in the Running Tab.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section>
   <div class="wrap">
     <div class="section-head">
       <p class="eyebrow">Awards</p>
