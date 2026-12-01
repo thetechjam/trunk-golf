@@ -198,8 +198,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     [pastRounds]
   );
 
+  const defaultPreset = initialPreset ?? presets[0] ?? null;
+
   const initialCourse = useMemo(
-    () => initialLeagueCourse(pastRounds, courses, initialPreset),
+    () => initialLeagueCourse(pastRounds, courses, defaultPreset),
     // Seeded on mount only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -207,6 +209,13 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   const rememberedCourse = initialCourse?.fromLastRound ? initialCourse.course : '';
   const [cardFromLast, setCardFromLast] = useState(() => rememberedCourse !== '');
   const [course, setCourse] = useState(() => initialCourse?.course ?? '');
+  /**
+   * Collapses the course search / scan / saved-course picker once a league
+   * course is already set (e.g. recalled from last Thursday or a saved league
+   * preset), keeping Front 9 / Back 9 and the Teams front and center while
+   * letting you tap "Change" anytime.
+   */
+  const [coursePickerOpen, setCoursePickerOpen] = useState(() => !initialCourse?.course);
   /**
    * The course's slope and rating, carried only so saving a course from here
    * does not wipe figures it already had. A league night does not use them:
@@ -227,11 +236,11 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   const [startHole, setStartHole] = useState(() => (initialCourse?.nine === 'back' ? 10 : 1));
   const [rules, setRules] = useState<ResolvedLeagueRules>(() => {
     const seedRules =
-      initialPreset?.rules ?? pastRounds.find((r) => !!r.options.league)?.options.league?.rules;
+      defaultPreset?.rules ?? pastRounds.find((r) => !!r.options.league)?.options.league?.rules;
     return resolveLeagueRules(seedRules);
   });
   const [activePresetName, setActivePresetName] = useState<string>(
-    () => initialPreset?.name ?? ''
+    () => defaultPreset?.name ?? ''
   );
   const [rulesOpen, setRulesOpen] = useState(false);
   const [savingPreset, setSavingPreset] = useState(false);
@@ -359,7 +368,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setHoles(makeHoles('front'));
     setStartHole(1);
     setSavedNote('');
-    courseInputRef.current?.focus();
+    setCoursePickerOpen(true);
+    setTimeout(() => courseInputRef.current?.focus(), 0);
   };
 
   const loadCourse = (c: SavedCourse) => {
@@ -370,6 +380,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setSlope(c.slope);
     setRating(c.rating);
     setRatingHoles(c.holes.length);
+    setCoursePickerOpen(false);
     setSavedNote(`Loaded "${c.name}" — ${nine === 'back' ? 'back 9' : 'front 9'}`);
   };
   const saveFavorite = () => {
@@ -445,6 +456,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       setSlope(p.course.slope);
       setRating(p.course.rating);
       setRatingHoles(p.course.holes.length);
+      setCoursePickerOpen(false);
     }
     setPresetNote(`Loaded "${p.name}"`);
     setError('');
@@ -493,6 +505,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setRatingHoles(undefined);
     const applied = sliceCourseHoles(c.holes, 9, { nine });
     setHoles(applied);
+    setCoursePickerOpen(false);
     setError('');
     const label = nine === 'back' ? 'back 9' : 'front 9';
     // The offline course list fills holes it has no entry for at par 4; name
@@ -521,6 +534,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setRating(undefined);
     setRatingHoles(undefined);
     setHoles(applied);
+    setCoursePickerOpen(false);
     setCourseDetailOpen(true);
     setError('');
     const named = c.name ? `"${c.name}" ` : '';
@@ -916,84 +930,107 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
         </SetupRow>
       </section>
 
-      {/* One unified Course card: search / GPS / scan / saved courses, plus the
-          Front 9 / Back 9 switch and collapsible Pars & Stroke Index grid. */}
+      {/* One unified Course card: collapses search / GPS / scan / saved courses
+          once a league course is already set, keeping Front 9 / Back 9 and
+          Pars & Stroke Index immediately reachable while letting you tap
+          "Change" whenever you play somewhere else. */}
       <section className="card league-course">
-        <div className="players-head">
-          <h2>Course · {nine === 'back' ? 'Back 9' : 'Front 9'}</h2>
-          {canGeo && (
-            <button
-              type="button"
-              className="nearby-btn"
-              disabled={nearbyBusy}
-              onClick={() => void findNearby()}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 21s-6-5.3-6-11a6 6 0 1 1 12 0c0 5.7-6 11-6 11z" />
-                <circle cx="12" cy="10" r="2.2" />
-              </svg>
-              {nearbyBusy ? 'Finding…' : 'Near you'}
-            </button>
-          )}
+        <div className="league-course-head">
+          <div className="league-course-title">
+            <h2>{course.trim() || 'Course'}</h2>
+            <span className="league-course-sub">
+              {nine === 'back' ? 'Back 9 (holes 10–18)' : 'Front 9 (holes 1–9)'}
+            </span>
+          </div>
+          <div className="league-course-head-actions">
+            {coursePickerOpen && canGeo && (
+              <button
+                type="button"
+                className="nearby-btn"
+                disabled={nearbyBusy}
+                onClick={() => void findNearby()}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 21s-6-5.3-6-11a6 6 0 1 1 12 0c0 5.7-6 11-6 11z" />
+                  <circle cx="12" cy="10" r="2.2" />
+                </svg>
+                {nearbyBusy ? 'Finding…' : 'Near you'}
+              </button>
+            )}
+            {course.trim() && (
+              <button
+                type="button"
+                className={`save-crew-pill${coursePickerOpen ? ' active' : ''}`}
+                aria-expanded={coursePickerOpen}
+                onClick={() => setCoursePickerOpen((o) => !o)}
+              >
+                {coursePickerOpen ? 'Done' : 'Change'}
+              </button>
+            )}
+          </div>
         </div>
 
-        {cardFromLast && rememberedCourse && (
-          <p className="hint-inline course-same">
-            {course.trim() === rememberedCourse
-              ? 'Same course as last league night.'
-              : `Pars and indexes are still from ${rememberedCourse}.`}{' '}
-            <button type="button" className="btn-ghost" onClick={clearRememberedCourse}>
-              Play somewhere else
-            </button>
-          </p>
-        )}
+        {coursePickerOpen && (
+          <div className="league-course-picker">
+            {cardFromLast && rememberedCourse && (
+              <p className="hint-inline course-same">
+                {course.trim() === rememberedCourse
+                  ? 'Same course as last league night.'
+                  : `Pars and indexes are still from ${rememberedCourse}.`}{' '}
+                <button type="button" className="btn-ghost" onClick={clearRememberedCourse}>
+                  Play somewhere else
+                </button>
+              </p>
+            )}
 
-        {nearbyErr && (
-          <p className="nearby-note" role="status">
-            {nearbyErr}
-          </p>
-        )}
-        {nearby.length > 0 && (
-          <div className="nearby-list" role="list" aria-label="Courses near you">
-            {nearby.map((hit) => (
-              <button
-                key={hit.name}
-                type="button"
-                className="nearby-chip"
-                disabled={pickingNearby !== null}
-                onClick={() => void pickNearby(hit)}
-              >
-                <span className="nearby-chip-name">{hit.name}</span>
-                <span className="nearby-chip-dist">
-                  {pickingNearby === hit.name
-                    ? 'loading…'
-                    : hit.distanceMiles != null
-                      ? `${hit.distanceMiles} mi`
-                      : [hit.city, hit.state].filter(Boolean).join(', ')}
-                </span>
-              </button>
-            ))}
+            {nearbyErr && (
+              <p className="nearby-note" role="status">
+                {nearbyErr}
+              </p>
+            )}
+            {nearby.length > 0 && (
+              <div className="nearby-list" role="list" aria-label="Courses near you">
+                {nearby.map((hit) => (
+                  <button
+                    key={hit.name}
+                    type="button"
+                    className="nearby-chip"
+                    disabled={pickingNearby !== null}
+                    onClick={() => void pickNearby(hit)}
+                  >
+                    <span className="nearby-chip-name">{hit.name}</span>
+                    <span className="nearby-chip-dist">
+                      {pickingNearby === hit.name
+                        ? 'loading…'
+                        : hit.distanceMiles != null
+                          ? `${hit.distanceMiles} mi`
+                          : [hit.city, hit.state].filter(Boolean).join(', ')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <CourseSearch
+              value={course}
+              onChange={setCourse}
+              onPick={loadFromApi}
+              inputRef={courseInputRef}
+              placeholder="Course name (e.g. Deerfield)"
+            />
+
+            <ScanCard courseName={course} onApply={loadFromScan} />
+
+            <SavedCourseList
+              courses={courses}
+              onLoad={loadCourse}
+              onSend={(c) => setSendingCourse(c)}
+              onRemove={removeCourse}
+            />
           </div>
         )}
 
-        <CourseSearch
-          value={course}
-          onChange={setCourse}
-          onPick={loadFromApi}
-          inputRef={courseInputRef}
-          placeholder="Course name (e.g. Deerfield)"
-        />
-
-        <ScanCard courseName={course} onApply={loadFromScan} />
-
-        <SavedCourseList
-          courses={courses}
-          onLoad={loadCourse}
-          onSend={(c) => setSendingCourse(c)}
-          onRemove={removeCourse}
-        />
-
-        <div className="league-nine-block">
+        <div className={`league-nine-block${coursePickerOpen ? '' : ' compact'}`}>
           <div className="seg">
             {(['front', 'back'] as const).map((n) => (
               <button

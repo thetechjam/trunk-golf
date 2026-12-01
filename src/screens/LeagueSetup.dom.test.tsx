@@ -412,6 +412,12 @@ describe('league setup polish & presets', () => {
     const user = userEvent.setup();
     show();
 
+    // Course picker starts collapsed onto the remembered league course, with a
+    // Change button to open search / saved courses whenever needed.
+    expect(screen.getByRole('heading', { name: 'Thursday Night Muni' })).toBeTruthy();
+    expect(document.querySelector('.course-search input')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Change' }));
     expect((document.querySelector('.course-search input') as HTMLInputElement).value).toBe(
       'Thursday Night Muni'
     );
@@ -420,6 +426,33 @@ describe('league setup polish & presets', () => {
     await user.click(screen.getByRole('button', { name: /Last week.*Jesse & Sam/ }));
     expect(nameFields()[0].value).toBe('Jesse');
     expect(nameFields()[1].value).toBe('Sam');
+  });
+
+  it('auto-loads a saved league preset collapsed onto its course on future visits', async () => {
+    localStorage.setItem(
+      'press.league.presets.v1',
+      JSON.stringify([
+        {
+          id: 'lp-deerfield',
+          name: 'Deerfield Thursday',
+          course: { name: 'Deerfield', holes },
+          rules: { teamFormat: 'combined' },
+          updatedAt: 10,
+        },
+      ])
+    );
+    const user = userEvent.setup();
+    show([]);
+
+    expect(screen.getByRole('heading', { name: 'Deerfield Thursday' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Deerfield' })).toBeTruthy();
+    expect(document.querySelector('.course-search input')).toBeNull();
+    expect(screen.getByText(/Combined net/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    expect((document.querySelector('.course-search input') as HTMLInputElement).value).toBe(
+      'Deerfield'
+    );
   });
 
   it('lets users customize league rules and skip auto A/B ordering', async () => {

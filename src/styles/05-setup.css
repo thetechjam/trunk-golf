@@ -376,8 +376,40 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+.league-nine-block.compact {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
 .league-nine-block > .setup-row {
   margin-top: 6px;
+}
+.league-course-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.league-course-title {
+  min-width: 0;
+}
+.league-course-title h2 {
+  margin: 0;
+}
+.league-course-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.league-course-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.league-course-picker {
+  margin-top: 10px;
 }
 .start-hole-grid.nine {
   grid-template-columns: repeat(9, minmax(0, 1fr));
