@@ -1,4 +1,4 @@
-import type { Round, SavedCourse, SavedCrew } from './types';
+import type { Round, SavedCourse, SavedCrew, SavedLeaguePreset } from './types';
 import { kv } from './kv';
 import { applyAliases, withAlias, mergeInRounds, nameKey, pairKey, type Aliases, type PeopleData } from './people';
 
@@ -14,6 +14,7 @@ export const SETTINGS_KEY = 'press.settings.v1';
 export const ALIASES_KEY = 'press.aliases.v1';
 export const DISTINCT_KEY = 'press.distinct.v1';
 export const CREWS_KEY = 'press.crews.v1';
+export const LEAGUE_PRESETS_KEY = 'press.league.presets.v1';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -549,6 +550,35 @@ export function saveCrew(crew: SavedCrew): boolean {
 export function deleteCrew(id: string): boolean {
   const all = listCrews().filter((c) => c.id !== id);
   return tryWrite(CREWS_KEY, JSON.stringify(all));
+}
+
+/** Saved league templates (name + optional course + rules), most recently updated first. */
+export function listLeaguePresets(): SavedLeaguePreset[] {
+  try {
+    const raw = kv.getItem(LEAGUE_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (p): p is SavedLeaguePreset =>
+          !!p && typeof p === 'object' && typeof (p as SavedLeaguePreset).id === 'string' && typeof (p as SavedLeaguePreset).name === 'string'
+      )
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+export function saveLeaguePreset(preset: SavedLeaguePreset): boolean {
+  const all = listLeaguePresets().filter((p) => p.id !== preset.id);
+  all.unshift({ ...preset, name: preset.name.trim(), updatedAt: Date.now() });
+  return tryWrite(LEAGUE_PRESETS_KEY, JSON.stringify(all));
+}
+
+export function deleteLeaguePreset(id: string): boolean {
+  const all = listLeaguePresets().filter((p) => p.id !== id);
+  return tryWrite(LEAGUE_PRESETS_KEY, JSON.stringify(all));
 }
 
 export function writeAll(

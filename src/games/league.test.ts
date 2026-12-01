@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { canCallLeagueMatch, computeLeague, leagueStrokesOnHole } from './league';
+import {
+  canCallLeagueMatch,
+  cleanLeagueRules,
+  computeLeague,
+  leagueRulesSummary,
+  leagueStrokesOnHole,
+} from './league';
 import { makeRound, player, holes, scoresFrom } from './testFixtures';
 import type { LeagueSetup } from '../types';
 
@@ -673,5 +679,114 @@ describe("a brand-new player's first league night", () => {
     const set = round();
     set.players[0] = { ...set.players[0], handicap: 7 };
     expect(computeLeague(set).provisional).toEqual([]);
+  });
+});
+
+describe('configurable league rules', () => {
+  const hs = holes(9);
+
+  it('supports per-match stroke baselines while keeping Team off low of all four', () => {
+    const r = makeRound({
+      // A players: Al (2) v Cy (4) -> Cy gets 2 in A.
+      // B players: Bo (12) v Di (16) -> Di gets 4 in B (instead of both capping at 9 off Al's 2!).
+      players: [
+        player('p1', 'Al', 2),
+        player('p2', 'Bo', 12),
+        player('p3', 'Cy', 4),
+        player('p4', 'Di', 16),
+      ],
+      holes: hs,
+      options: {
+        league: {
+          ...league(1),
+          rules: { strokeBaseline: 'match' },
+        },
+      },
+    });
+    const res = computeLeague(r);
+    const a = res.matches.find((m) => m.key === 'A')!;
+    const b = res.matches.find((m) => m.key === 'B')!;
+    const team = res.matches.find((m) => m.key === 'team')!;
+    expect(a.strokes).toEqual([{ name: 'Cy', strokes: 2 }]);
+    expect(b.strokes).toEqual([{ name: 'Di', strokes: 4 }]);
+    expect(team.strokes).toEqual([
+      { name: 'Bo', strokes: 9 },
+      { name: 'Cy', strokes: 2 },
+      { name: 'Di', strokes: 9 },
+    ]);
+    // leagueStrokesOnHole stays in sync with computeLeague: Bo gets T but not B.
+    expect(leagueStrokesOnHole(r, hs[0])['p2']).toEqual(['T']);
+    expect(leagueStrokesOnHole(r, hs[0])['p4']).toEqual(['B', 'T']);
+  });
+
+  it('supports combined net team scoring', () => {
+    const r = makeRound({
+      players: [
+        player('p1', 'Al', 0),
+        player('p2', 'Bo', 0),
+        player('p3', 'Cy', 0),
+        player('p4', 'Di', 0),
+      ],
+      holes: hs,
+      options: {
+        league: {
+          ...league(1),
+          rules: { teamFormat: 'combined' },
+        },
+      },
+      // Hole 1: Team 1 = 3 + 7 = 10, Team 2 = 4 + 4 = 8.
+      // Better ball would give Hole 1 to Team 1 (3 < 4), combined gives it to Team 2 (8 < 10).
+      scores: scoresFrom(hs, {
+        p1: [3],
+        p2: [7],
+        p3: [4],
+        p4: [4],
+      }),
+    });
+    const team = computeLeague(r).matches.find((m) => m.key === 'team')!;
+    expect(team.status).toContain('Team 2');
+    expect(team.status).toContain('1 UP');
+  });
+
+  it('supports uncapped strokes and uncapped hole scores', () => {
+    const r = makeRound({
+      players: [
+        player('p1', 'Al', 0),
+        player('p2', 'Bo', 12),
+        player('p3', 'Cy', 0),
+        player('p4', 'Di', 0),
+      ],
+      holes: hs,
+      options: {
+        league: {
+          ...league(1),
+          rules: { maxStrokes: null, maxScore: null },
+        },
+      },
+      // Hole 1 (SI 1): Bo gets 2 strokes (12 on 9 holes), scores 11 -> net 9 vs Di's 10 -> Bo goes 1 UP!
+      scores: scoresFrom(hs, {
+        p1: [4],
+        p2: [11],
+        p3: [4],
+        p4: [10],
+      }),
+    });
+    const b = computeLeague(r).matches.find((m) => m.key === 'B')!;
+    expect(b.strokes).toEqual([{ name: 'Bo', strokes: 12 }]);
+    expect(b.status).toContain('Bo');
+    expect(b.status).toContain('1 UP');
+  });
+
+  it('summarizes and cleans league rules cleanly', () => {
+    expect(leagueRulesSummary()).toBe('Low of 4 · Better ball · Cap 9');
+    expect(
+      leagueRulesSummary({
+        strokeBaseline: 'match',
+        teamFormat: 'combined',
+        maxScore: null,
+        maxStrokes: null,
+      })
+    ).toBe('Per match · Combined net · No cap');
+    expect(cleanLeagueRules({ strokeBaseline: 'foursome', teamFormat: 'bestBall' })).toBeUndefined();
   });
 });

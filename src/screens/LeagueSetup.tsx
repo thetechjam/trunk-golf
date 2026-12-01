@@ -1,29 +1,70 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { todayIso } from '../roundDate';
-import type { Round, Player, Hole, SavedCourse, LeagueTeam } from '../types';
+import type {
+  Round,
+  Player,
+  Hole,
+  SavedCourse,
+  LeagueTeam,
+  LeagueRules,
+  SavedLeaguePreset,
+} from '../types';
 import { DEFAULT_OPTIONS } from '../types';
-import { uid, listCourses, saveCourse, deleteCourse, listRounds, getAliases, COURSES_KEY } from '../storage';
-import { nameKey, resolveName } from '../people';
+import {
+  uid,
+  listCourses,
+  saveCourse,
+  deleteCourse,
+  listRounds,
+  listLeaguePresets,
+  saveLeaguePreset,
+  deleteLeaguePreset,
+  getAliases,
+  COURSES_KEY,
+  LEAGUE_PRESETS_KEY,
+} from '../storage';
+import { nameKey, peopleOn, resolveName } from '../people';
 import { notSavedReason } from '../notSaved';
 import { CourseSearch } from '../components/CourseSearch';
+import { ScanCard } from '../components/ScanCard';
 import { SavedCourseList } from '../components/SavedCourseList';
 import { ParGrid } from '../components/ParGrid';
 import { StrokeIndexNote } from '../components/StrokeIndexNote';
+import { RecentChips } from '../components/RosterChips';
 import { sliceCourseHoles, type FetchedCourse } from '../courses/openGolfApi';
+import {
+  detectNearbyCourses,
+  resolveCourseByName,
+  supportsGeolocation,
+  type NearbyCourseHit,
+} from '../courses/nearbyCourses';
 import { strokeIndexProblem } from '../games/strokeIndex';
-import { courseToSave } from './setup/courseState';
-import { StarIcon, GearIcon, TrophyIcon } from '../icons';
+import { courseToSave, mergeNineIntoCard } from './setup/courseState';
+import { StarIcon, GearIcon, TrophyIcon, ShareIcon } from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { SetupRow } from '../components/SetupRow';
 import { LeagueHcpHelper } from '../components/LeagueHcpHelper';
+import {
+  cleanLeagueRules,
+  leagueRulesSummary,
+  resolveLeagueRules,
+  LEAGUE_MAX_SCORE,
+  LEAGUE_MAX_SHOTS,
+  type ResolvedLeagueRules,
+} from '../games/league';
 import { leagueHistory } from '../games/leagueHandicap';
 import { leagueCourseSummary } from '../setupSummary';
+import { buildRoster, type RosterEntry } from '../roster';
+import { wholeStrokes } from '../numberInput';
+import { SendRound } from '../lazyScreens';
 
 interface Props {
   onCancel: () => void;
   onStart: (round: Round) => void;
   /** Absent where there is nowhere to go, e.g. in tests that do not need it. */
   onStandings?: () => void;
+  /** Arriving or selected league preset to prefill course + rules on mount. */
+  initialPreset?: SavedLeaguePreset | null;
 }
 
 interface TeamState {
@@ -52,13 +93,120 @@ const swapped = (t: TeamState): boolean =>
 /** The team with its lower handicap in the A slot. */
 const inOrder = (t: TeamState): TeamState => (swapped(t) ? { a: t.b, b: t.a } : t);
 
-export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
-  // The way to the season table, offered once there is a season to show.
+interface InitialLeagueCourse {
+  course: string;
+  nine: Nine;
+  holes: Hole[];
+  source: Hole[] | null;
+  slope: number | undefined;
+  rating: number | undefined;
+  ratingHoles: number | undefined;
+  fromLastRound: boolean;
+}
+
+function courseFromPreset(preset: SavedLeaguePreset): InitialLeagueCourse | null {
+  const c = preset.course;
+  if (!c || !c.name.trim() || c.holes.length === 0) return null;
+  const applied = sliceCourseHoles(c.holes, 9, { nine: 'front' });
+  return {
+    course: c.name.trim(),
+    nine: 'front',
+    holes: applied,
+    source: c.holes.length >= 18 ? sliceCourseHoles(c.holes, 18) : null,
+    slope: c.slope,
+    rating: c.rating,
+    ratingHoles: c.holes.length,
+    fromLastRound: false,
+  };
+}
+
+/**
+ * Recalls the course from the most recent league night so regulars don't have
+ * to reload their home course every week. Un-rotates shotgun-started holes
+ * back into 1–9 / 10–18 order and attaches the saved 18-hole card behind it
+ * when available so flipping Front 9 / Back 9 loads the other nine cleanly.
+ */
+function initialLeagueCourse(
+  rounds: Round[],
+  saved: SavedCourse[],
+  preset?: SavedLeaguePreset | null
+): InitialLeagueCourse | null {
+  if (preset) {
+    const fromP = courseFromPreset(preset);
+    if (fromP) return fromP;
+  }
+  const last = rounds.find((r) => !!r.options.league);
+  const name = last?.course?.trim();
+  if (!last || !name || last.holes.length !== 9) return null;
+  const ordered = [...last.holes].sort((a, b) => a.number - b.number).map((h) => ({ ...h }));
+  const nine: Nine = ordered[0].number >= 10 ? 'back' : 'front';
+  const match = saved.find(
+    (c) => c.name.trim().toLowerCase() === name.toLowerCase() && c.holes.length >= 18
+  );
+  const source =
+    match &&
+    sliceCourseHoles(match.holes, 9, { nine }).every(
+      (h, i) => h.number === ordered[i].number && h.par === ordered[i].par
+    )
+      ? sliceCourseHoles(match.holes, 18)
+      : null;
+  return {
+    course: name,
+    nine,
+    holes: ordered,
+    source,
+    slope: match?.slope,
+    rating: match?.rating,
+    ratingHoles: match ? match.holes.length : undefined,
+    fromLastRound: true,
+  };
+}
+
+/** Team 1's two player names from the most recent league night, if both were named. */
+function lastTeamOneNames(rounds: Round[]): [string, string] | null {
+  const last = rounds.find((r) => !!r.options.league);
+  const t0 = last?.options.league?.teams[0];
+  if (!last || !t0) return null;
+  const nameOf = (id: string, absentSlot: 'a' | 'b') =>
+    t0.absent === absentSlot
+      ? (t0.absentName?.trim() ?? '')
+      : (last.players.find((p) => p.id === id)?.name.trim() ?? '');
+  const a = nameOf(t0.aId, 'a');
+  const b = nameOf(t0.bId, 'b');
+  return a && b ? [a, b] : null;
+}
+
+/** Recent roster prioritized with players who have played league nights first. */
+function buildLeagueRoster(rounds: Round[]): RosterEntry[] {
+  const leagueRounds = rounds.filter((r) => !!r.options.league);
+  const leagueEntries = buildRoster(leagueRounds);
+  const allEntries = buildRoster(rounds);
+  const seen = new Set(leagueEntries.map((e) => nameKey(e.name)));
+  const rest = allEntries.filter((e) => !seen.has(nameKey(e.name)));
+  return [...leagueEntries, ...rest];
+}
+
+export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = null }: Props) {
+  // Read once on mount so history-derived hints and chips never shift mid-typing.
+  const [pastRounds] = useState<Round[]>(() => listRounds());
+  const [courses, setCourses] = useState<SavedCourse[]>(() => listCourses());
+  const [presets, setPresets] = useState<SavedLeaguePreset[]>(() => listLeaguePresets());
+  const aliases = useMemo(() => getAliases(), []);
+
   const leagueNights = useMemo(
-    () => listRounds().filter((r) => r.options.league && r.status === 'finished').length,
+    () => pastRounds.filter((r) => r.options.league && r.status === 'finished').length,
+    [pastRounds]
+  );
+
+  const initialCourse = useMemo(
+    () => initialLeagueCourse(pastRounds, courses, initialPreset),
+    // Seeded on mount only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
-  const [course, setCourse] = useState('');
+  const rememberedCourse = initialCourse?.fromLastRound ? initialCourse.course : '';
+  const [cardFromLast, setCardFromLast] = useState(() => rememberedCourse !== '');
+  const [course, setCourse] = useState(() => initialCourse?.course ?? '');
   /**
    * The course's slope and rating, carried only so saving a course from here
    * does not wipe figures it already had. A league night does not use them:
@@ -67,22 +215,38 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
    * no longer asks for either — entered, they turned every league handicap
    * into the wrong number.
    */
-  const [slope, setSlope] = useState<number | undefined>();
-  const [rating, setRating] = useState<number | undefined>();
-  const [ratingHoles, setRatingHoles] = useState<number | undefined>();
-  const [nine, setNine] = useState<Nine>('front');
-  const [holes, setHoles] = useState<Hole[]>(makeHoles('front'));
+  const [slope, setSlope] = useState<number | undefined>(() => initialCourse?.slope);
+  const [rating, setRating] = useState<number | undefined>(() => initialCourse?.rating);
+  const [ratingHoles, setRatingHoles] = useState<number | undefined>(() => initialCourse?.ratingHoles);
+  const [nine, setNine] = useState<Nine>(() => initialCourse?.nine ?? 'front');
+  const [holes, setHoles] = useState<Hole[]>(() => initialCourse?.holes ?? makeHoles('front'));
   // Full scorecard behind the current nine (18 holes when loaded from a course),
   // so switching Front/Back re-slices the correct pars/indexes instead of just
   // relabeling. Null when holes were entered by hand.
-  const [source, setSource] = useState<Hole[] | null>(null);
-  const [startHole, setStartHole] = useState(1);
+  const [source, setSource] = useState<Hole[] | null>(() => initialCourse?.source ?? null);
+  const [startHole, setStartHole] = useState(() => (initialCourse?.nine === 'back' ? 10 : 1));
+  const [rules, setRules] = useState<ResolvedLeagueRules>(() => {
+    const seedRules =
+      initialPreset?.rules ?? pastRounds.find((r) => !!r.options.league)?.options.league?.rules;
+    return resolveLeagueRules(seedRules);
+  });
+  const [activePresetName, setActivePresetName] = useState<string>(
+    () => initialPreset?.name ?? ''
+  );
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetNameInput, setPresetNameInput] = useState('');
+  const [presetNote, setPresetNote] = useState('');
+  const [sendingPreset, setSendingPreset] = useState<SavedLeaguePreset | null>(null);
+
   const [teams, setTeams] = useState<TeamState[]>([
     { a: newPlayer(), b: newPlayer() },
     { a: newPlayer(), b: newPlayer() },
   ]);
-  const [courses, setCourses] = useState<SavedCourse[]>(listCourses());
-  const [savedNote, setSavedNote] = useState('');
+  const [lastTeam, setLastTeam] = useState(0);
+  const [savedNote, setSavedNote] = useState(() =>
+    initialPreset ? `Loaded "${initialPreset.name}"` : ''
+  );
   const [error, setError] = useState('');
   // The pars/stroke-index grid is the biggest block on this screen and is
   // almost always left at its defaults, but the Front/Back toggle above it is
@@ -90,12 +254,55 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
   // keeps that toggle reachable without scrolling past 200px of selects.
   const [courseDetailOpen, setCourseDetailOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [sendingCourse, setSendingCourse] = useState<SavedCourse | null>(null);
   /** Brand-new players whose handicap tonight's score will set (by player id). */
   const [firstNight, setFirstNight] = useState<string[]>([]);
   /** Which teams have the "player short tonight?" control open. */
   const [shortOpen, setShortOpen] = useState<boolean[]>([false, false]);
-  // Read once: the league nights this phone has seen, for handicap hints.
-  const pastRounds = useMemo(() => listRounds(), []);
+
+  // Nearby GPS course lookup
+  const courseInputRef = useRef<HTMLInputElement>(null);
+  const [nearby, setNearby] = useState<NearbyCourseHit[]>([]);
+  const [nearbyBusy, setNearbyBusy] = useState(false);
+  const [pickingNearby, setPickingNearby] = useState<string | null>(null);
+  const [nearbyErr, setNearbyErr] = useState<string | null>(null);
+  const canGeo = supportsGeolocation();
+
+  // Roster autocomplete & recent player chips
+  const roster = useMemo(() => buildLeagueRoster(pastRounds), [pastRounds]);
+  const knownNames = useMemo(() => {
+    const seen = new Map<string, string>();
+    const ordered = [
+      ...pastRounds.filter((r) => !!r.options.league),
+      ...pastRounds.filter((r) => !r.options.league),
+    ];
+    for (const r of ordered) {
+      for (const p of peopleOn(r)) {
+        const k = nameKey(p.name);
+        if (k && !seen.has(k)) seen.set(k, p.name.trim());
+      }
+    }
+    return [...seen.values()];
+  }, [pastRounds]);
+  const lastPair = useMemo(() => lastTeamOneNames(pastRounds), [pastRounds]);
+  const inForm = new Set(
+    teams.flatMap((t) => [nameKey(t.a.name), nameKey(t.b.name)]).filter(Boolean)
+  );
+  const openSlotIn = (ti: number): 'a' | 'b' | null => {
+    const t = teams[ti];
+    if (!t) return null;
+    if (t.absent !== 'a' && !t.a.name.trim()) return 'a';
+    if (t.absent !== 'b' && !t.b.name.trim()) return 'b';
+    return null;
+  };
+  const chipTarget = [lastTeam, 0, 1].find((ti) => openSlotIn(ti) !== null);
+  const recent =
+    chipTarget === undefined ? [] : roster.filter((e) => !inForm.has(nameKey(e.name)));
+  const showLastPair =
+    lastPair !== null &&
+    !teams[0].a.name.trim() &&
+    !teams[0].b.name.trim() &&
+    !teams[0].absent;
 
   const switchNine = (n: Nine) => {
     setNine(n);
@@ -115,12 +322,48 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
       ts.map((t, i) => (i === ti ? { ...t, [role]: { ...t[role], ...patch } } : t))
     );
 
+  const addFromRoster = (ti: number, entry: RosterEntry) => {
+    const slot = openSlotIn(ti);
+    if (!slot) return;
+    updatePlayer(ti, slot, { name: entry.name });
+  };
+
+  const useLastPair = () => {
+    if (!lastPair) return;
+    setTeams((ts) =>
+      ts.map((t, i) =>
+        i === 0
+          ? {
+              ...t,
+              a: { ...t.a, name: lastPair[0] },
+              b: { ...t.b, name: lastPair[1] },
+            }
+          : t
+      )
+    );
+  };
+
   const setPar = (n: number, par: number) =>
     setHoles((hs) => hs.map((h) => (h.number === n ? { ...h, par } : h)));
   const setSI = (n: number, si: number | undefined) =>
     setHoles((hs) => hs.map((h) => (h.number === n ? { ...h, strokeIndex: si } : h)));
 
+  const clearRememberedCourse = () => {
+    setCardFromLast(false);
+    setCourse('');
+    setSource(null);
+    setSlope(undefined);
+    setRating(undefined);
+    setRatingHoles(undefined);
+    setNine('front');
+    setHoles(makeHoles('front'));
+    setStartHole(1);
+    setSavedNote('');
+    courseInputRef.current?.focus();
+  };
+
   const loadCourse = (c: SavedCourse) => {
+    setCardFromLast(false);
     setCourse(c.name);
     setSource(c.holes);
     setHoles(sliceCourseHoles(c.holes, 9, { nine }));
@@ -162,6 +405,76 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
     setCourses(listCourses());
   };
 
+  const buildCurrentPreset = (name: string, existingId?: string): SavedLeaguePreset => {
+    const courseName = course.trim();
+    let bundledCourse: SavedLeaguePreset['course'];
+    if (courseName) {
+      const fullHoles =
+        source && source.length > holes.length
+          ? mergeNineIntoCard(source, holes, nine)
+          : holes.map((h) => ({ number: h.number, par: h.par, strokeIndex: h.strokeIndex }));
+      bundledCourse = {
+        name: courseName,
+        holes: fullHoles,
+        ...(slope != null ? { slope } : {}),
+        ...(rating != null && (ratingHoles ?? holes.length) === fullHoles.length ? { rating } : {}),
+      };
+    }
+    const cleaned = cleanLeagueRules(rules);
+    return {
+      id: existingId ?? uid(),
+      name: name.trim(),
+      ...(bundledCourse ? { course: bundledCourse } : {}),
+      ...(cleaned ? { rules: cleaned } : {}),
+      updatedAt: Date.now(),
+    };
+  };
+
+  const applyPreset = (p: SavedLeaguePreset) => {
+    setActivePresetName(p.name);
+    setRules(resolveLeagueRules(p.rules));
+    if (p.course && p.course.holes.length > 0) {
+      setCardFromLast(false);
+      setCourse(p.course.name);
+      const nextSource = p.course.holes.length >= 18 ? sliceCourseHoles(p.course.holes, 18) : null;
+      setSource(nextSource);
+      const nextNine: Nine = nextSource ? nine : 'front';
+      setNine(nextNine);
+      setHoles(sliceCourseHoles(p.course.holes, 9, { nine: nextNine }));
+      setStartHole(nextNine === 'back' ? 10 : 1);
+      setSlope(p.course.slope);
+      setRating(p.course.rating);
+      setRatingHoles(p.course.holes.length);
+    }
+    setPresetNote(`Loaded "${p.name}"`);
+    setError('');
+  };
+
+  const saveCurrentPreset = (andShare: boolean) => {
+    const name = presetNameInput.trim();
+    if (!name) return;
+    const existing = presets.find((p) => p.name.trim().toLowerCase() === name.toLowerCase());
+    const preset = buildCurrentPreset(name, existing?.id);
+    if (!saveLeaguePreset(preset)) {
+      setError(`Not saved. This league preset wasn’t kept. ${notSavedReason(LEAGUE_PRESETS_KEY)}`);
+      return;
+    }
+    setPresets(listLeaguePresets());
+    setActivePresetName(preset.name);
+    setSavingPreset(false);
+    setPresetNameInput('');
+    setPresetNote(`Saved "${preset.name}"`);
+    setError('');
+    if (andShare) setSendingPreset(preset);
+  };
+
+  const removePreset = (id: string) => {
+    if (!deleteLeaguePreset(id)) {
+      setError(`Not saved. That league preset wasn’t deleted. ${notSavedReason(LEAGUE_PRESETS_KEY, true)}`);
+    }
+    setPresets(listLeaguePresets());
+  };
+
   const loadFromApi = (c: FetchedCourse) => {
     const need = nine === 'back' ? 18 : 9;
     if (c.holes.length < need) {
@@ -170,6 +483,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
       );
       return;
     }
+    setCardFromLast(false);
     setCourse(c.name);
     setSource(c.holes);
     // Search carries no slope or rating. The last saved course's, left in
@@ -194,6 +508,57 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
     );
   };
 
+  const loadFromScan = (c: FetchedCourse) => {
+    setCardFromLast(false);
+    const backOnly = c.holes.length <= 9 && c.holes[0]?.number === 10;
+    const nextNine: Nine = backOnly ? 'back' : c.holes.length < 18 ? 'front' : nine;
+    const applied = sliceCourseHoles(c.holes, 9, { nine: nextNine });
+    if (c.name) setCourse(c.name);
+    setNine(nextNine);
+    setStartHole(applied[0]?.number ?? (nextNine === 'back' ? 10 : 1));
+    setSource(c.holes.length >= 18 ? sliceCourseHoles(c.holes, 18) : null);
+    setSlope(undefined);
+    setRating(undefined);
+    setRatingHoles(undefined);
+    setHoles(applied);
+    setCourseDetailOpen(true);
+    setError('');
+    const named = c.name ? `"${c.name}" ` : '';
+    setSavedNote(
+      applied.some((h) => typeof h.strokeIndex === 'number')
+        ? `Loaded ${named}from your photo — check pars & stroke index`
+        : `Loaded ${named}from your photo — par only`
+    );
+  };
+
+  const findNearby = async () => {
+    if (nearbyBusy) return;
+    setNearbyBusy(true);
+    setNearbyErr(null);
+    const res = await detectNearbyCourses();
+    setNearbyBusy(false);
+    if (!res.ok) {
+      if (res.error) setNearbyErr(res.error);
+      return;
+    }
+    setNearby(res.courses);
+  };
+
+  const pickNearby = async (hit: NearbyCourseHit) => {
+    if (pickingNearby) return;
+    setPickingNearby(hit.name);
+    setNearbyErr(null);
+    const full = await resolveCourseByName(hit.name);
+    setPickingNearby(null);
+    if (full) {
+      loadFromApi(full);
+    } else {
+      setCardFromLast(false);
+      setCourse(hit.name);
+    }
+    setNearby([]);
+  };
+
   const start = () => {
     // Everyone who is actually there. An absent slot needs no name or number.
     const allPlayers = teams.flatMap((t) =>
@@ -206,11 +571,11 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
     // are one record there: both nights' points land on a single "Mike".
     // New Round's check, names merged before included; an absent slot that
     // was named counts too, since its forfeit is recorded under that name.
-    const aliases = getAliases();
+    const liveAliases = getAliases();
     const seen = new Map<string, string>();
     for (const t of teams) {
       for (const r of ['a', 'b'] as const) {
-        const typed = resolveName(t[r].name, aliases).trim();
+        const typed = resolveName(t[r].name, liveAliases).trim();
         const k = nameKey(typed);
         if (!k) continue;
         const other = seen.get(k);
@@ -230,18 +595,16 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
       return setError('Enter a handicap for every player — league scoring needs it.');
     }
 
-    // League rule: the low handicap players of each team are matched against
-    // each other. So the lower of each pair plays A, whichever slot they were
-    // typed into; a tie keeps the order entered. The player list follows, so
-    // the Hole tab reads A, B, A, B like the setup did.
-    const ordered = teams.map((t) => inOrder(t));
+    // When autoOrderAB is enabled (default), the lower handicap of each team
+    // plays A, whichever slot they were typed into; a tie keeps the order entered.
+    const ordered = rules.autoOrderAB ? teams.map((t) => inOrder(t)) : teams;
     const players: Player[] = ordered
       .flatMap((t) => (['a', 'b'] as const).filter((r) => t.absent !== r).map((r) => t[r]))
       .map((p) => ({
         id: p.id,
         name: p.name.trim(),
         // A first-night player carries no number: tonight's score sets it.
-        handicap: firstNight.includes(p.id) ? undefined : p.handicap,
+        handicap: firstNight.includes(p.id) ? undefined : wholeStrokes(p.handicap),
       }));
     const leagueTeam = (t: TeamState): LeagueTeam => {
       const team: LeagueTeam = {
@@ -261,6 +624,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
     // Finish button all follow the array order, so this is the whole feature.
     const si = holes.findIndex((h) => h.number === startHole);
     const playOrder = si <= 0 ? holes : [...holes.slice(si), ...holes.slice(0, si)];
+    const cleanedRules: LeagueRules | undefined = cleanLeagueRules(rules);
 
     const round: Round = {
       id: uid(),
@@ -277,6 +641,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
           // League standard: each match (A, B, Team) is worth 1 point.
           pointsPerMatch: 1,
           teams: [leagueTeam(ordered[0]), leagueTeam(ordered[1])],
+          ...(cleanedRules ? { rules: cleanedRules } : {}),
           ...(() => {
             const ids = players
               .filter((p) => firstNight.includes(p.id))
@@ -294,6 +659,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
   };
 
   const siProblem = strokeIndexProblem(holes);
+  const cappedAtNine = rules.maxScore !== null || rules.maxStrokes !== null;
 
   return (
     <div className="screen setup">
@@ -320,23 +686,143 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
         </button>
       )}
 
+      {presets.length > 0 && (
+        <section className="card league-presets-card">
+          <h2>Saved leagues</h2>
+          <div className="saved-crews league-presets" role="group" aria-label="Saved league setups">
+            {presets.map((p) => (
+              <span
+                key={p.id}
+                className={`saved-crew-pill${activePresetName.toLowerCase() === p.name.toLowerCase() ? ' active' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="saved-crew-load"
+                  onClick={() => applyPreset(p)}
+                  aria-label={`Load league preset ${p.name}`}
+                >
+                  {p.name}
+                </button>
+                <button
+                  type="button"
+                  className="saved-crew-share"
+                  onClick={() => setSendingPreset(p)}
+                  aria-label={`Share league preset ${p.name}`}
+                  title="Share link or QR"
+                >
+                  <ShareIcon size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="saved-crew-del"
+                  aria-label={`Delete league preset ${p.name}`}
+                  onClick={() => removePreset(p.id)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          {presetNote && <p className="hint-inline">{presetNote}</p>}
+        </section>
+      )}
+
       {/* One card for where you are playing, as New Round's Course row is:
           the field and the saved courses under it. Bare on the page, the
           field read as belonging to nothing. */}
       <section className="card league-course">
+        {cardFromLast && rememberedCourse && (
+          <p className="hint-inline course-same">
+            {course.trim() === rememberedCourse
+              ? 'Same course as last league night.'
+              : `Pars and indexes are still from ${rememberedCourse}.`}{' '}
+            <button type="button" className="btn-ghost" onClick={clearRememberedCourse}>
+              Play somewhere else
+            </button>
+          </p>
+        )}
+
+        {canGeo && (
+          <div className="nearby-wrap">
+            <button
+              type="button"
+              className="nearby-btn"
+              disabled={nearbyBusy}
+              onClick={() => void findNearby()}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 21s-6-5.3-6-11a6 6 0 1 1 12 0c0 5.7-6 11-6 11z" />
+                <circle cx="12" cy="10" r="2.2" />
+              </svg>
+              {nearbyBusy ? 'Finding courses near you…' : 'Use GPS — near you'}
+            </button>
+            {nearbyErr && (
+              <p className="nearby-note" role="status">
+                {nearbyErr}
+              </p>
+            )}
+            {nearby.length > 0 && (
+              <div className="nearby-list" role="list" aria-label="Courses near you">
+                {nearby.map((hit) => (
+                  <button
+                    key={hit.name}
+                    type="button"
+                    className="nearby-chip"
+                    disabled={pickingNearby !== null}
+                    onClick={() => void pickNearby(hit)}
+                  >
+                    <span className="nearby-chip-name">{hit.name}</span>
+                    <span className="nearby-chip-dist">
+                      {pickingNearby === hit.name
+                        ? 'loading…'
+                        : hit.distanceMiles != null
+                          ? `${hit.distanceMiles} mi`
+                          : [hit.city, hit.state].filter(Boolean).join(', ')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <CourseSearch
           value={course}
           onChange={setCourse}
           onPick={loadFromApi}
-          placeholder="Thursday Night League"
+          inputRef={courseInputRef}
+          placeholder="Course name (e.g. Deerfield)"
         />
 
-        <SavedCourseList courses={courses} onLoad={loadCourse} onRemove={removeCourse} />
+        <ScanCard courseName={course} onApply={loadFromScan} />
+
+        <SavedCourseList
+          courses={courses}
+          onLoad={loadCourse}
+          onSend={(c) => setSendingCourse(c)}
+          onRemove={removeCourse}
+        />
       </section>
+
+      {knownNames.length > 0 && (
+        <datalist id="league-known-names">
+          {knownNames.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+      )}
 
       {teams.map((t, ti) => (
         <section key={ti} className="card">
           <h2>Team {ti + 1}</h2>
+          {ti === 0 && showLastPair && lastPair && (
+            <button type="button" className="crew-chip" onClick={useLastPair}>
+              <span className="crew-chip-title">Last week</span>
+              <span className="crew-chip-names">
+                {lastPair[0]} &amp; {lastPair[1]}
+              </span>
+            </button>
+          )}
           {(['a', 'b'] as const).map((role) => {
             const away = t.absent === role;
             const who = `team ${ti + 1}'s ${role.toUpperCase()} player`;
@@ -351,7 +837,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
                   <input
                     className="player-name"
                     value={t[role].name}
+                    onFocus={() => setLastTeam(ti)}
                     onChange={(e) => updatePlayer(ti, role, { name: e.target.value })}
+                    list="league-known-names"
+                    autoComplete="off"
                     placeholder={away ? 'Who’s missing? (optional)' : `${role.toUpperCase()} player`}
                     aria-label={`Name of ${who}`}
                   />
@@ -370,13 +859,17 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
                     <input
                       className="player-hcp"
                       type="number"
-                      inputMode="numeric"
+                      step={1}
                       value={t[role].handicap ?? ''}
                       onChange={(e) =>
                         updatePlayer(ti, role, {
                           handicap: e.target.value === '' ? undefined : Number(e.target.value),
                         })
                       }
+                      onBlur={() => {
+                        const whole = wholeStrokes(t[role].handicap);
+                        if (whole !== t[role].handicap) updatePlayer(ti, role, { handicap: whole });
+                      }}
                       placeholder="HCP"
                       aria-label={`Handicap for ${who}`}
                     />
@@ -386,7 +879,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
                   !firstNight.includes(t[role].id) &&
                   t[role].name.trim() &&
                   (() => {
-                    const history = leagueHistory(pastRounds, t[role].name);
+                    const resolved = resolveName(t[role].name, aliases);
+                    const history = leagueHistory(pastRounds, resolved);
                     const blank = t[role].handicap == null;
                     // Quiet once a number is in, unless there is history to
                     // compare it with.
@@ -406,6 +900,9 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
               </div>
             );
           })}
+          {chipTarget === ti && recent.length > 0 && (
+            <RecentChips recent={recent} onAdd={(e) => addFromRoster(ti, e)} />
+          )}
           {/* League rule: a team one player short still plays. The one who
               is there plays their own opponent and the team point; the
               missing player's match is forfeited. */}
@@ -450,7 +947,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
               tonight’s score over par sets their handicap and every match is re-scored.
             </p>
           )}
-          {swapped(t) && (
+          {rules.autoOrderAB && swapped(t) && (
             <p className="hint-inline" role="status">
               {t.b.name.trim() || 'The B player'} has the lower handicap, so plays A — the low
               handicaps of each team play each other.
@@ -501,6 +998,185 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
         {savedNote && <p className="hint-inline">{savedNote}</p>}
       </section>
 
+      <SetupRow
+        label="League rules"
+        summary={leagueRulesSummary(rules)}
+        open={rulesOpen}
+        onToggle={() => setRulesOpen((o) => !o)}
+      >
+        <div className="league-rules-body">
+          <div className="league-rule-item">
+            <span className="hcp-calc-cap">Stroke baseline</span>
+            <div className="seg" role="group" aria-label="League stroke baseline">
+              <button
+                type="button"
+                className={`seg-btn${rules.strokeBaseline === 'foursome' ? ' active' : ''}`}
+                aria-pressed={rules.strokeBaseline === 'foursome'}
+                onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'foursome' }))}
+              >
+                Low of all 4
+              </button>
+              <button
+                type="button"
+                className={`seg-btn${rules.strokeBaseline === 'match' ? ' active' : ''}`}
+                aria-pressed={rules.strokeBaseline === 'match'}
+                onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'match' }))}
+              >
+                Per match
+              </button>
+            </div>
+            <p className="hint-inline">
+              {rules.strokeBaseline === 'foursome'
+                ? 'Lowest handicap in the foursome plays off 0 in A, B, and Team.'
+                : 'A and B singles each play off the lower of their two players; Team off low of all 4.'}
+            </p>
+          </div>
+
+          <div className="league-rule-item">
+            <span className="hcp-calc-cap">Team match</span>
+            <div className="seg" role="group" aria-label="League team match format">
+              <button
+                type="button"
+                className={`seg-btn${rules.teamFormat === 'bestBall' ? ' active' : ''}`}
+                aria-pressed={rules.teamFormat === 'bestBall'}
+                onClick={() => setRules((r) => ({ ...r, teamFormat: 'bestBall' }))}
+              >
+                Better ball
+              </button>
+              <button
+                type="button"
+                className={`seg-btn${rules.teamFormat === 'combined' ? ' active' : ''}`}
+                aria-pressed={rules.teamFormat === 'combined'}
+                onClick={() => setRules((r) => ({ ...r, teamFormat: 'combined' }))}
+              >
+                Combined net
+              </button>
+            </div>
+          </div>
+
+          <div className="league-rule-item">
+            <span className="hcp-calc-cap">Score &amp; stroke cap</span>
+            <div className="seg" role="group" aria-label="League score and stroke cap">
+              <button
+                type="button"
+                className={`seg-btn${cappedAtNine ? ' active' : ''}`}
+                aria-pressed={cappedAtNine}
+                onClick={() =>
+                  setRules((r) => ({
+                    ...r,
+                    maxScore: LEAGUE_MAX_SCORE,
+                    maxStrokes: LEAGUE_MAX_SHOTS,
+                  }))
+                }
+              >
+                Cap at 9
+              </button>
+              <button
+                type="button"
+                className={`seg-btn${!cappedAtNine ? ' active' : ''}`}
+                aria-pressed={!cappedAtNine}
+                onClick={() => setRules((r) => ({ ...r, maxScore: null, maxStrokes: null }))}
+              >
+                No cap
+              </button>
+            </div>
+            <p className="hint-inline">
+              {cappedAtNine
+                ? 'At most 9 strokes in a match (1/hole) and max gross score of 9.'
+                : 'No max score per hole and full stroke differences (2/hole if needed).'}
+            </p>
+          </div>
+
+          <div className="league-rule-item">
+            <span className="hcp-calc-cap">A &amp; B matchups</span>
+            <div className="seg" role="group" aria-label="League A and B ordering">
+              <button
+                type="button"
+                className={`seg-btn${rules.autoOrderAB ? ' active' : ''}`}
+                aria-pressed={rules.autoOrderAB}
+                onClick={() => setRules((r) => ({ ...r, autoOrderAB: true }))}
+              >
+                Auto (low plays A)
+              </button>
+              <button
+                type="button"
+                className={`seg-btn${!rules.autoOrderAB ? ' active' : ''}`}
+                aria-pressed={!rules.autoOrderAB}
+                onClick={() => setRules((r) => ({ ...r, autoOrderAB: false }))}
+              >
+                As entered
+              </button>
+            </div>
+          </div>
+
+          <div className="league-preset-actions">
+            {savingPreset ? (
+              <form
+                className="league-preset-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveCurrentPreset(false);
+                }}
+              >
+                <input
+                  type="text"
+                  className="save-crew-input"
+                  value={presetNameInput}
+                  onChange={(e) => setPresetNameInput(e.target.value)}
+                  placeholder={
+                    course.trim() ? `${course.trim()} League` : 'Thursday Night League'
+                  }
+                  maxLength={60}
+                  aria-label="League preset name"
+                  autoFocus
+                />
+                <div className="league-preset-form-btns">
+                  <button
+                    type="submit"
+                    className="btn-secondary small"
+                    disabled={!presetNameInput.trim()}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary small"
+                    disabled={!presetNameInput.trim()}
+                    onClick={() => saveCurrentPreset(true)}
+                  >
+                    <ShareIcon size={14} /> Save &amp; Share QR
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost small"
+                    onClick={() => setSavingPreset(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="btn-ghost add"
+                onClick={() => {
+                  setPresetNameInput(
+                    activePresetName ||
+                      (course.trim() ? `${course.trim()} League` : 'Thursday Night League')
+                  );
+                  setSavingPreset(true);
+                }}
+              >
+                <ShareIcon size={16} /> Save or share league setup (QR / link)
+              </button>
+            )}
+            <p className="hint-inline">
+              Packages this course and rule sheet into one link or QR code for your league or pro-shop flyer.
+            </p>
+          </div>
+        </div>
+      </SetupRow>
+
       <section className="card">
         <h2>Starting hole</h2>
         <div className="start-hole-grid">
@@ -542,7 +1218,26 @@ export function LeagueSetup({ onCancel, onStart, onStandings }: Props) {
         </button>
       </div>
 
-      {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} screen="leagueSetup" />}
+      {showSettings && (
+        <SettingsSheet
+          onClose={() => setShowSettings(false)}
+          screen="leagueSetup"
+          onDataChanged={() => {
+            setCourses(listCourses());
+            setPresets(listLeaguePresets());
+          }}
+        />
+      )}
+      {sendingCourse && (
+        <Suspense fallback={null}>
+          <SendRound course={sendingCourse} onClose={() => setSendingCourse(null)} />
+        </Suspense>
+      )}
+      {sendingPreset && (
+        <Suspense fallback={null}>
+          <SendRound leaguePreset={sendingPreset} onClose={() => setSendingPreset(null)} />
+        </Suspense>
+      )}
     </div>
   );
 }

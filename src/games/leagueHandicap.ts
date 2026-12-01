@@ -1,5 +1,6 @@
 import type { Round } from '../types';
-import { LEAGUE_MAX_SCORE, holesFinishedByAll, pickedUp } from './league';
+import { leagueMaxScoreFor, holesFinishedByAll, pickedUp } from './league';
+import { netDoubleBogey } from './handicap';
 import { nameKey } from '../people';
 
 /**
@@ -59,13 +60,16 @@ export function leagueHistory(rounds: Round[], name: string): LeagueHistory | nu
     if (!p) continue;
     let overPar = 0;
     let complete = true;
+    const maxScore = leagueMaxScoreFor(r);
     for (const h of r.holes) {
-      const g = pickedUp(r, h.number, p.id) ? LEAGUE_MAX_SCORE : r.scores[h.number]?.[p.id];
+      const g = pickedUp(r, h.number, p.id)
+        ? (maxScore ?? netDoubleBogey(r, p.id, h))
+        : r.scores[h.number]?.[p.id];
       if (g == null) {
         complete = false;
         break;
       }
-      overPar += Math.min(g, LEAGUE_MAX_SCORE) - h.par;
+      overPar += (maxScore == null ? g : Math.min(g, maxScore)) - h.par;
     }
     if (complete) nights.push({ date: r.date, at: r.updatedAt, overPar });
   }
@@ -102,12 +106,13 @@ export function handicapFromNight(round: Round, playerId: string): NightHandicap
   const holes = cfg.ended ? holesFinishedByAll(round) : round.holes;
   if (!holes.length) return null;
   let overPar = 0;
+  const maxScore = leagueMaxScoreFor(round);
   for (const h of holes) {
     const g = pickedUp(round, h.number, playerId)
-      ? LEAGUE_MAX_SCORE
+      ? (maxScore ?? netDoubleBogey(round, playerId, h))
       : round.scores[h.number]?.[playerId];
     if (g == null) return null;
-    overPar += Math.min(g, LEAGUE_MAX_SCORE) - h.par;
+    overPar += (maxScore == null ? g : Math.min(g, maxScore)) - h.par;
   }
   const scaled = Math.round(((overPar * round.holes.length) / holes.length) * 10) / 10;
   return { overPar: scaled, handicap: leagueHandicap(scaled, 0) };

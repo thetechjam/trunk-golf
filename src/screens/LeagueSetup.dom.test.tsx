@@ -372,3 +372,102 @@ describe('two players under one name', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/Two players are called Mike/);
   });
 });
+
+describe('league setup polish & presets', () => {
+  it('remembers the last league course and offers a 1-tap Last week team chip', async () => {
+    const hs = holes.slice(0, 9);
+    const past: Round = {
+      id: 'past-lg',
+      course: 'Thursday Night Muni',
+      date: '2026-06-04',
+      createdAt: 0,
+      updatedAt: 0,
+      players: [
+        { id: 'x1', name: 'Jesse', handicap: 5 },
+        { id: 'x2', name: 'Sam', handicap: 9 },
+        { id: 'x3', name: 'Cy', handicap: 6 },
+        { id: 'x4', name: 'Di', handicap: 11 },
+      ],
+      holes: hs,
+      games: [],
+      options: {
+        useNet: false,
+        stablefordMode: 'standard',
+        loneWolfMultiplier: 2,
+        blindWolfMultiplier: 3,
+        stakes: {},
+        league: {
+          pointsPerMatch: 1,
+          teams: [
+            { aId: 'x1', bId: 'x2' },
+            { aId: 'x3', bId: 'x4' },
+          ],
+        },
+      },
+      scores: {},
+      wolf: {},
+      status: 'finished',
+    };
+    localStorage.setItem('press.rounds.v1', JSON.stringify([past]));
+    const user = userEvent.setup();
+    show();
+
+    expect((document.querySelector('.course-search input') as HTMLInputElement).value).toBe(
+      'Thursday Night Muni'
+    );
+    expect(screen.getByText(/Same course as last league night/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /Last week.*Jesse & Sam/ }));
+    expect(nameFields()[0].value).toBe('Jesse');
+    expect(nameFields()[1].value).toBe('Sam');
+  });
+
+  it('lets users customize league rules and skip auto A/B ordering', async () => {
+    const user = userEvent.setup();
+    const started = show();
+    await user.click(screen.getByRole('button', { name: /League rules/ }));
+    await user.click(screen.getByRole('button', { name: 'Per match' }));
+    await user.click(screen.getByRole('button', { name: 'Combined net' }));
+    await user.click(screen.getByRole('button', { name: 'No cap' }));
+    await user.click(screen.getByRole('button', { name: 'As entered' }));
+
+    // Al (9) in A, Bo (3) in B — should NOT swap when "As entered" is selected.
+    await fillFour(user, [9, 3, 6, 12]);
+    expect(screen.queryByText(/has the lower handicap, so plays A/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Start League Round/ }));
+
+    expect(started).toHaveLength(1);
+    const [round] = started;
+    expect(round.players.map((p) => p.name)).toEqual(['Al', 'Bo', 'Cy', 'Di']);
+    expect(round.options.league?.rules).toEqual({
+      strokeBaseline: 'match',
+      teamFormat: 'combined',
+      maxStrokes: null,
+      maxScore: null,
+      autoOrderAB: false,
+    });
+  });
+
+  it('saves, loads, and deletes a reusable league preset', async () => {
+    const user = userEvent.setup();
+    show();
+    await loadCourse(user);
+    await user.click(screen.getByRole('button', { name: /League rules/ }));
+    await user.click(screen.getByRole('button', { name: 'Combined net' }));
+    await user.click(screen.getByRole('button', { name: /Save or share league setup/ }));
+    const input = screen.getByLabelText('League preset name');
+    await user.clear(input);
+    await user.type(input, 'Deerfield Thursday');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByRole('button', { name: 'Load league preset Deerfield Thursday' })).toBeTruthy();
+    const saved = JSON.parse(localStorage.getItem('press.league.presets.v1')!);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].name).toBe('Deerfield Thursday');
+    expect(saved[0].course.name).toBe('Thursday Night Muni');
+    expect(saved[0].rules).toEqual({ teamFormat: 'combined' });
+
+    await user.click(screen.getByRole('button', { name: 'Delete league preset Deerfield Thursday' }));
+    expect(screen.queryByRole('button', { name: 'Load league preset Deerfield Thursday' })).toBeNull();
+  });
+});

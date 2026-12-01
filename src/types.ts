@@ -132,10 +132,49 @@ export interface LeagueTeam {
   absentName?: string;
 }
 
+/** Which lowest handicap sets the stroke baseline in a league match. */
+export type LeagueStrokeBaseline = 'foursome' | 'match';
+
+/** How the 2v2 team match is scored on each hole. */
+export type LeagueTeamFormat = 'bestBall' | 'combined';
+
+/**
+ * Optional rule overrides for a 2v2 league night.
+ *
+ * Every field is optional and falls back to the classic Thursday League rules
+ * when absent (`foursome` baseline, `bestBall` team match, max 9 strokes, max
+ * gross score 9, auto-order low handicaps into A), keeping every older saved
+ * round and share link scoring identically.
+ */
+export interface LeagueRules {
+  /** 'foursome' = low of all 4 for every match; 'match' = singles off low of its 2 players. */
+  strokeBaseline?: LeagueStrokeBaseline;
+  /** 'bestBall' = better net of the two partners; 'combined' = sum of both partners' nets. */
+  teamFormat?: LeagueTeamFormat;
+  /** Maximum strokes a player can receive in a match (default 9; null = uncapped). */
+  maxStrokes?: number | null;
+  /** Maximum gross score allowed on a hole (default 9; null = uncapped). */
+  maxScore?: number | null;
+  /** Automatically pair the lower handicap on each team into the A match (default true). */
+  autoOrderAB?: boolean;
+}
+
+/** A reusable local or shared league template (name + optional home course + rules). */
+export interface SavedLeaguePreset {
+  id: string;
+  name: string;
+  /** Optional home course card bundled with the preset (so scanning a flyer QR sets up both). */
+  course?: Omit<SavedCourse, 'id'>;
+  rules?: LeagueRules;
+  updatedAt: number;
+}
+
 /** League night format: A-vs-A, B-vs-B, and a combined team match, scored on points. */
 export interface LeagueSetup {
   teams: [LeagueTeam, LeagueTeam];
   pointsPerMatch: number;
+  /** Optional rule overrides (absent fields use the standard Thursday League rules). */
+  rules?: LeagueRules;
   /**
    * League rule: play discontinued for darkness or lightning after 5 or more
    * holes counts as complete. While set, every match is final on the holes

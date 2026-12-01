@@ -1,5 +1,6 @@
 import type { LeagueTeam, Round } from '../types';
-import { LEAGUE_MAX_SCORE, computeLeague, pickedUp } from './league';
+import { leagueMaxScoreFor, computeLeague, pickedUp } from './league';
+import { netDoubleBogey } from './handicap';
 import { leagueHistory } from './leagueHandicap';
 import { nameKey } from '../people';
 
@@ -103,10 +104,13 @@ const teamKey = (names: string[]) => names.map(norm).sort().join(' + ');
  */
 function overPar(round: Round, id: string): number | null {
   let total = 0;
+  const maxScore = leagueMaxScoreFor(round);
   for (const h of round.holes) {
-    const g = pickedUp(round, h.number, id) ? LEAGUE_MAX_SCORE : round.scores[h.number]?.[id];
+    const g = pickedUp(round, h.number, id)
+      ? (maxScore ?? netDoubleBogey(round, id, h))
+      : round.scores[h.number]?.[id];
     if (g == null) return null;
-    total += Math.min(g, LEAGUE_MAX_SCORE) - h.par;
+    total += (maxScore == null ? g : Math.min(g, maxScore)) - h.par;
   }
   return total;
 }

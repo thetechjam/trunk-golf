@@ -6,6 +6,7 @@ import type {
   Hole,
   JunkClaims,
   JunkKind,
+  LeagueRules,
   LeagueSetup,
   LeagueTeam,
   Player,
@@ -22,6 +23,7 @@ import { DEFAULT_OPTIONS } from './types';
 import { GAMES } from './games';
 import { isJunkKind } from './games/junk';
 import { isBbbKind } from './games/bbb';
+import { cleanLeagueRules } from './games/league';
 import { MAX_MEMBERS, MAX_TEAMS, MIN_MEMBERS } from './games/scramble';
 import { parseRoundDate } from './roundDate';
 
@@ -61,12 +63,13 @@ import { parseRoundDate } from './roundDate';
 export const SHARE_FORMAT = 1;
 
 /**
- * The fragment keys: `#r=` for a round, `#c=` for a course. Matched
- * case-insensitively, because the QR carries the whole URL in capitals — see
- * `shareUrlQR`.
+ * The fragment keys: `#r=` for a round, `#c=` for a course, `#l=` for a league
+ * preset. Matched case-insensitively, because the QR carries the whole URL in
+ * capitals — see `shareUrlQR`.
  */
 export const SHARE_KEY = 'r';
 export const COURSE_KEY = 'c';
+export const LEAGUE_KEY = 'l';
 
 /**
  * Scores are packed one base-36 character each, so the format can carry 0..35.
@@ -213,6 +216,8 @@ function mapPlayerIds<
     };
     if (l.ended) out.ended = true;
     if (l.firstNight?.length) out.firstNight = l.firstNight.map(to);
+    const rules = cleanLeagueRules(l.rules);
+    if (rules) out.rules = rules;
     return out;
   };
 
@@ -531,6 +536,37 @@ function readLeague(v: unknown, known: (id: unknown) => id is string): LeagueSet
   if (Array.isArray(v.firstNight)) {
     const ids = v.firstNight.filter(known);
     if (ids.length) out.firstNight = ids;
+  }
+  if (isObject(v.rules)) {
+    const raw = v.rules;
+    const candidate: LeagueRules = {};
+    if (raw.strokeBaseline === 'foursome' || raw.strokeBaseline === 'match') {
+      candidate.strokeBaseline = raw.strokeBaseline;
+    }
+    if (raw.teamFormat === 'bestBall' || raw.teamFormat === 'combined') {
+      candidate.teamFormat = raw.teamFormat;
+    }
+    if (
+      raw.maxStrokes === null ||
+      (typeof raw.maxStrokes === 'number' &&
+        Number.isInteger(raw.maxStrokes) &&
+        raw.maxStrokes >= 0 &&
+        raw.maxStrokes <= 36)
+    ) {
+      candidate.maxStrokes = raw.maxStrokes;
+    }
+    if (
+      raw.maxScore === null ||
+      (typeof raw.maxScore === 'number' &&
+        Number.isInteger(raw.maxScore) &&
+        raw.maxScore >= 1 &&
+        raw.maxScore <= 20)
+    ) {
+      candidate.maxScore = raw.maxScore;
+    }
+    if (typeof raw.autoOrderAB === 'boolean') candidate.autoOrderAB = raw.autoOrderAB;
+    const cleaned = cleanLeagueRules(candidate);
+    if (cleaned) out.rules = cleaned;
   }
   return out;
 }
@@ -984,7 +1020,7 @@ export function shareUrlQR(base: string, payload: string, key: string = SHARE_KE
 
 /** What a fragment turned out to be carrying. */
 export interface SharedThing {
-  kind: 'round' | 'course';
+  kind: 'round' | 'course' | 'league';
   payload: string;
 }
 
@@ -994,7 +1030,9 @@ export interface SharedThing {
  * and guessing at one would open a stranger's link as a round.
  */
 export function sharedFromHash(hash: string): SharedThing | null {
-  const match = /^#?([rc])=([^&]+)$/i.exec(hash.trim());
+  const match = /^#?([rcl])=([^&]+)$/i.exec(hash.trim());
   if (!match) return null;
-  return { kind: match[1].toLowerCase() === 'c' ? 'course' : 'round', payload: match[2] };
+  const k = match[1].toLowerCase();
+  const kind = k === 'c' ? 'course' : k === 'l' ? 'league' : 'round';
+  return { kind, payload: match[2] };
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
-import type { GameType, Round, RoundTrip, SavedCourse } from './types';
+import type { GameType, Round, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
 import { eventFromHash, eventTemplate, linkRoundToEvent } from './eventSync';
 import { sampleRound } from './sampleRound';
@@ -14,8 +14,12 @@ import {
   listRounds,
   listCourses,
   saveCourse,
+  listLeaguePresets,
+  saveLeaguePreset,
+  uid,
   ROUNDS_KEY,
   COURSES_KEY,
+  LEAGUE_PRESETS_KEY,
 } from './storage';
 import { kv } from './kv';
 import { isNative } from './native';
@@ -26,7 +30,14 @@ import { createNavigator } from './navigation';
 import { decodeRound, sharedFromHash } from './shareLink';
 import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
 import { decodeCourse, courseClash, asSeparateCourse, type CourseClash } from './shareCourse';
+import {
+  decodeLeaguePreset,
+  leaguePresetClash,
+  asSeparateLeaguePreset,
+  type LeaguePresetClash,
+} from './shareLeague';
 import type { CourseChoice } from './screens/ArrivingCourse';
+import type { LeaguePresetChoice } from './screens/ArrivingLeague';
 import { compareRounds, forkRound, type Arrival as ArrivalState } from './handover';
 import type { Resolution } from './screens/Arrival';
 import {
@@ -34,6 +45,7 @@ import {
   ArrivingCourse,
   EventBoard,
   EventSetup,
+  ArrivingLeague,
   History,
   LeagueSetup,
   LeagueStandings,
@@ -72,6 +84,8 @@ type Incoming =
   | { state: 'deciding'; round: Round; arrival: ArrivalState }
   /** A course arrived; it is previewed and saved only when asked for. */
   | { state: 'course'; course: SavedCourse; clash: CourseClash }
+  /** A league preset arrived; it is previewed and saved/opened when asked for. */
+  | { state: 'league'; preset: SavedLeaguePreset; clash: LeaguePresetClash }
   | null;
 
 export default function App() {
@@ -79,6 +93,9 @@ export default function App() {
   // Which trip the Trip screen shows. Held here rather than in the view name,
   // which the history stack keeps as a fixed set of screens.
   const [tripId, setTripId] = useState<string | null>(null);
+  const [standingsBack, setStandingsBack] = useState<'leagueSetup' | 'results' | 'history'>('leagueSetup');
+  /** League preset arriving from a `#l=` link to load straight into LeagueSetup. */
+  const [initialLeaguePreset, setInitialLeaguePreset] = useState<SavedLeaguePreset | null>(null);
   const [liveCode, setLiveCode] = useState<string | null>(null);
   /** Which event the Event board shows. */
   const [eventCode, setEventCode] = useState<string | null>(null);
@@ -402,6 +419,20 @@ export default function App() {
         return;
       }
 
+      if (shared.kind === 'league') {
+        void decodeLeaguePreset(shared.payload).then((result) => {
+          if (!live) return;
+          pendingShare.current = null;
+          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+          setIncoming({
+            state: 'league',
+            preset: result.preset,
+            clash: leaguePresetClash(result.preset, listLeaguePresets()),
+          });
+        });
+        return;
+      }
+
       void decodeRound(shared.payload).then((result) => {
         if (!live) return;
         pendingShare.current = null;
@@ -635,6 +666,62 @@ export default function App() {
       ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
       : null;
 
+  /** Applies what the user chose about a league preset that arrived by link. */
+  const resolveLeaguePreset = (preset: SavedLeaguePreset, choice: LeaguePresetChoice) => {
+    if (choice === 'skip') {
+      setCourseUnsaved(false);
+      setIncoming(null);
+      return;
+    }
+    let active = preset;
+    if (choice !== 'open') {
+      const mine = listLeaguePresets();
+      const existing = mine.find(
+        (p) => p.name.trim().toLowerCase() === preset.name.trim().toLowerCase()
+      );
+      active =
+        choice === 'replace' && existing
+          ? { ...preset, id: existing.id }
+          : choice === 'both'
+            ? asSeparateLeaguePreset(preset, mine)
+            : preset;
+      if (!saveLeaguePreset(active)) {
+        setCourseUnsaved(true);
+        return;
+      }
+      // Also store its bundled course in Favorite Courses if not already saved.
+      if (active.course) {
+        const savedCourses = listCourses();
+        const hasCourse = savedCourses.some(
+          (c) => c.name.trim().toLowerCase() === active.course!.name.trim().toLowerCase()
+        );
+        if (!hasCourse) {
+          saveCourse({ id: uid(), ...active.course });
+        }
+      }
+    }
+    setCourseUnsaved(false);
+    setIncoming(null);
+    setInitialLeaguePreset(active);
+    load(null);
+    nav.goTo('leagueSetup');
+  };
+
+  if (incoming?.state === 'league') {
+    return (
+      <div className="app">
+        {courseUnsaved && <NotSavedBanner what="league" />}
+        <Suspense fallback={null}>
+          <ArrivingLeague
+            preset={incoming.preset}
+            clash={incoming.clash}
+            onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
   if (incoming?.state === 'course') {
     return (
       <div className="app">
@@ -748,6 +835,7 @@ export default function App() {
             setAgain(null);
             setStartTrip(false);
             setInitialTrip(null);
+            setInitialLeaguePreset(null);
             load(null);
             goTo('leagueSetup');
           }}
@@ -786,12 +874,16 @@ export default function App() {
             goTo('results');
           }}
           onTrip={openTrip}
+          onStandings={() => {
+            setStandingsBack('history');
+            goTo('standings');
+          }}
         />
       )}
 
       {view === 'standings' && (
         <LeagueStandings
-          onBack={() => goTo('leagueSetup')}
+          onBack={() => goTo(standingsBack === 'results' && !round ? 'home' : standingsBack)}
           onViewResults={(r) => {
             load(r);
             goTo('results');
@@ -846,9 +938,17 @@ export default function App() {
 
       {view === 'leagueSetup' && (
         <LeagueSetup
-          onCancel={() => goTo('home')}
-          onStandings={() => goTo('standings')}
+          initialPreset={initialLeaguePreset}
+          onCancel={() => {
+            setInitialLeaguePreset(null);
+            goTo('home');
+          }}
+          onStandings={() => {
+            setStandingsBack('leagueSetup');
+            goTo('standings');
+          }}
           onStart={(r) => {
+            setInitialLeaguePreset(null);
             load(r);
             persistRound(r);
             nav.replace('play');
@@ -936,6 +1036,10 @@ export default function App() {
           unkept={unkept}
           onKeep={keep}
           onTrip={openTrip}
+          onStandings={() => {
+            setStandingsBack('results');
+            goTo('standings');
+          }}
           justFinished={round.id === justFinishedId}
           onStartOwn={() => startNew()}
           onEvent={() => round.event?.code && openEvent(round.event.code)}
@@ -953,13 +1057,16 @@ export default function App() {
  * shell the key may instead be one Trunk could not read at startup, which it
  * refuses to write over — deleting rounds would not help that, reopening does.
  */
-function NotSavedBanner({ what = 'round' }: { what?: 'round' | 'course' }) {
-  if (kv.isUnreadable(what === 'course' ? COURSES_KEY : ROUNDS_KEY)) {
-    return what === 'course' ? (
+function NotSavedBanner({ what = 'round' }: { what?: 'round' | 'course' | 'league' }) {
+  const key =
+    what === 'course' ? COURSES_KEY : what === 'league' ? LEAGUE_PRESETS_KEY : ROUNDS_KEY;
+  if (kv.isUnreadable(key)) {
+    return what === 'course' || what === 'league' ? (
       <div className="unsaved" role="alert">
-        <strong>Not saved.</strong> Trunk couldn’t read your saved courses when it opened, so it
-        won’t write over them and this course could not be kept. Close Trunk completely, open it
-        again, and open the link again.
+        <strong>Not saved.</strong> Trunk couldn’t read your saved{' '}
+        {what === 'league' ? 'leagues' : 'courses'} when it opened, so it won’t write over them and
+        this {what === 'league' ? 'league setup' : 'course'} could not be kept. Close Trunk
+        completely, open it again, and open the link again.
       </div>
     ) : (
       <div className="unsaved" role="alert">
@@ -969,12 +1076,12 @@ function NotSavedBanner({ what = 'round' }: { what?: 'round' | 'course' }) {
       </div>
     );
   }
-  if (what === 'course') {
+  if (what === 'course' || what === 'league') {
     return (
       <div className="unsaved" role="alert">
-        <strong>Not saved.</strong> This phone’s storage is full, so this course could not be
-        kept. Back up from Settings, then delete old rounds from Rounds to make room, and open
-        the link again.
+        <strong>Not saved.</strong> This phone’s storage is full, so this{' '}
+        {what === 'league' ? 'league setup' : 'course'} could not be kept. Back up from Settings,
+        then delete old rounds from Rounds to make room, and open the link again.
       </div>
     );
   }

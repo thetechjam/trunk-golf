@@ -23,6 +23,7 @@ const loaders = {
   TripScreen: () => import('./screens/TripScreen'),
   Arrival: () => import('./screens/Arrival'),
   ArrivingCourse: () => import('./screens/ArrivingCourse'),
+  ArrivingLeague: () => import('./screens/ArrivingLeague'),
   ShareSheet: () => import('./components/ShareSheet'),
   SendRound: () => import('./components/SendRound'),
   LiveRoomSheet: () => import('./components/LiveRoomSheet'),
@@ -47,6 +48,9 @@ export const TripScreen = lazy(() => loaders.TripScreen().then((m) => ({ default
 export const Arrival = lazy(() => loaders.Arrival().then((m) => ({ default: m.Arrival })));
 export const ArrivingCourse = lazy(() =>
   loaders.ArrivingCourse().then((m) => ({ default: m.ArrivingCourse }))
+);
+export const ArrivingLeague = lazy(() =>
+  loaders.ArrivingLeague().then((m) => ({ default: m.ArrivingLeague }))
 );
 export const ShareSheet = lazy(() => loaders.ShareSheet().then((m) => ({ default: m.ShareSheet })));
 export const SendRound = lazy(() => loaders.SendRound().then((m) => ({ default: m.SendRound })));
