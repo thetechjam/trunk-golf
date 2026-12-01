@@ -1,4 +1,4 @@
-import type { Round, Hole, LeagueTeam } from '../types';
+import type { Round, Hole, LeagueTeam, LeagueRules, LeagueStrokeBaseline, LeagueTeamFormat } from '../types';
 import { runMatch } from './matchPlay';
 import { strokeIndexMap, strokesReceivedOnHole, courseHandicapFor } from './handicap';
 
@@ -34,14 +34,88 @@ export interface LeagueResult {
 export type LeagueMatchKey = 'A' | 'B' | 'T';
 
 /**
- * The highest score a league hole can take. League rule: the maximum allowable
- * score on any hole is a 9. Entry stops there, and the engine caps anything
- * higher that arrives (an old round, a share link) rather than trusting it.
+ * The default highest score a league hole can take. League rule: the maximum
+ * allowable score on any hole is a 9 unless the league rules turn off the cap.
  */
 export const LEAGUE_MAX_SCORE = 9;
 
-/** League rule: no player gets more than 9 shots in a match. */
+/** Default league rule: no player gets more than 9 shots in a match. */
 export const LEAGUE_MAX_SHOTS = 9;
+
+export interface ResolvedLeagueRules {
+  strokeBaseline: LeagueStrokeBaseline;
+  teamFormat: LeagueTeamFormat;
+  maxStrokes: number | null;
+  maxScore: number | null;
+  autoOrderAB: boolean;
+}
+
+export const DEFAULT_LEAGUE_RULES: ResolvedLeagueRules = {
+  strokeBaseline: 'foursome',
+  teamFormat: 'bestBall',
+  maxStrokes: LEAGUE_MAX_SHOTS,
+  maxScore: LEAGUE_MAX_SCORE,
+  autoOrderAB: true,
+};
+
+/** Fills in default Thursday-league values for any omitted rule fields. */
+export function resolveLeagueRules(rules?: LeagueRules | null): ResolvedLeagueRules {
+  if (!rules) return { ...DEFAULT_LEAGUE_RULES };
+  return {
+    strokeBaseline: rules.strokeBaseline === 'match' ? 'match' : 'foursome',
+    teamFormat: rules.teamFormat === 'combined' ? 'combined' : 'bestBall',
+    maxStrokes:
+      rules.maxStrokes === null
+        ? null
+        : typeof rules.maxStrokes === 'number' && Number.isInteger(rules.maxStrokes) && rules.maxStrokes >= 0
+          ? rules.maxStrokes
+          : LEAGUE_MAX_SHOTS,
+    maxScore:
+      rules.maxScore === null
+        ? null
+        : typeof rules.maxScore === 'number' && Number.isInteger(rules.maxScore) && rules.maxScore >= 1
+          ? rules.maxScore
+          : LEAGUE_MAX_SCORE,
+    autoOrderAB: rules.autoOrderAB === false ? false : true,
+  };
+}
+
+/** Strips default values so standard league rounds & share links stay compact. */
+export function cleanLeagueRules(rules?: LeagueRules | null): LeagueRules | undefined {
+  if (!rules) return undefined;
+  const r = resolveLeagueRules(rules);
+  const out: LeagueRules = {};
+  if (r.strokeBaseline !== DEFAULT_LEAGUE_RULES.strokeBaseline) out.strokeBaseline = r.strokeBaseline;
+  if (r.teamFormat !== DEFAULT_LEAGUE_RULES.teamFormat) out.teamFormat = r.teamFormat;
+  if (r.maxStrokes !== DEFAULT_LEAGUE_RULES.maxStrokes) out.maxStrokes = r.maxStrokes;
+  if (r.maxScore !== DEFAULT_LEAGUE_RULES.maxScore) out.maxScore = r.maxScore;
+  if (r.autoOrderAB !== DEFAULT_LEAGUE_RULES.autoOrderAB) out.autoOrderAB = r.autoOrderAB;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Maximum gross score allowed on a league hole, or undefined when uncapped. */
+export function leagueMaxScoreFor(round: Round): number | undefined {
+  if (!round.options.league) return undefined;
+  const { maxScore } = resolveLeagueRules(round.options.league.rules);
+  return maxScore ?? undefined;
+}
+
+/** One-line summary for the collapsed League rules row on LeagueSetup. */
+export function leagueRulesSummary(rules?: LeagueRules | null): string {
+  const r = resolveLeagueRules(rules);
+  const parts = [
+    r.strokeBaseline === 'foursome' ? 'Low of 4' : 'Per match',
+    r.teamFormat === 'bestBall' ? 'Better ball' : 'Combined net',
+    r.maxScore == null && r.maxStrokes == null
+      ? 'No cap'
+      : r.maxScore != null && r.maxStrokes != null && r.maxScore === r.maxStrokes
+        ? `Cap ${r.maxScore}`
+        : r.maxScore != null
+          ? `Max ${r.maxScore}`
+          : `Max ${r.maxStrokes} shots`,
+  ];
+  return parts.join(' · ');
+}
 
 /**
  * Whether a player's handicap is still to be set from tonight's score: marked
@@ -83,12 +157,15 @@ interface Baselines {
  */
 function leagueBaselines(round: Round): Baselines {
   const cfg = round.options.league!;
+  const rules = resolveLeagueRules(cfg.rules);
   const total = round.holes.length;
-  // League rule: at most 9 shots in a match, and at most 1 stroke per hole —
-  // capping at `total` too makes the second-stroke branch of
-  // strokesReceivedOnHole unreachable (a league night is nine holes, where the
-  // two caps are the same number).
-  const capHcp = (v: number) => Math.min(Math.max(0, v), total, LEAGUE_MAX_SHOTS);
+  // When maxStrokes is set (default 9), cap at both maxStrokes and the hole
+  // count (at most 1 stroke per hole on a nine). When null (uncapped), allow
+  // multi-stroke holes via strokesReceivedOnHole.
+  const capHcp = (v: number) =>
+    rules.maxStrokes == null
+      ? Math.max(0, v)
+      : Math.min(Math.max(0, v), total, rules.maxStrokes);
   /**
    * The strokes a player plays off on these holes.
    *
@@ -114,19 +191,28 @@ function leagueBaselines(round: Round): Baselines {
   // accordingly" — the rule for a team one short).
   const present = [t0.aId, t0.bId, t1.aId, t1.bId].filter(Boolean);
   // A first-night player has no handicap until tonight's score sets one, so
-  // they play off the low man meanwhile — no strokes either way — and are
+  // they play off the baseline meanwhile — no strokes either way — and are
   // left out of deciding who the low man is.
   const pending = (id: string) => awaitingHandicap(round, id);
-  const known = present.filter((id) => !pending(id));
-  const low4 = known.length ? Math.min(...known.map(hcp)) : 0;
-  const hcpOf = (id: string) => (pending(id) ? low4 : hcp(id));
+  const lowOf = (ids: string[]): number => {
+    const known = ids.filter((id) => Boolean(id) && !pending(id));
+    return known.length ? Math.min(...known.map(hcp)) : 0;
+  };
+  const low4 = lowOf(present);
+  const lowA = rules.strokeBaseline === 'match' ? lowOf([t0.aId, t1.aId]) : low4;
+  const lowB = rules.strokeBaseline === 'match' ? lowOf([t0.bId, t1.bId]) : low4;
   const matchOf = (id: string): 'A' | 'B' | null =>
     !id ? null : id === t0.aId || id === t1.aId ? 'A' : id === t0.bId || id === t1.bId ? 'B' : null;
-  const offLow = (id: string) => capHcp(hcpOf(id) - low4);
+  const offBase = (id: string, base: number) =>
+    capHcp((pending(id) ? base : hcp(id)) - base);
   return {
     matchOf,
-    singles: (id) => (matchOf(id) == null ? 0 : offLow(id)),
-    team: offLow,
+    singles: (id) => {
+      const m = matchOf(id);
+      if (m == null) return 0;
+      return offBase(id, m === 'A' ? lowA : lowB);
+    },
+    team: (id) => offBase(id, low4),
     nameOf,
   };
 }
@@ -185,6 +271,7 @@ export function canCallLeagueMatch(round: Round): boolean {
 
 export function computeLeague(round: Round): LeagueResult {
   const cfg = round.options.league!;
+  const rules = resolveLeagueRules(cfg.rules);
   const si = strokeIndexMap(round);
   const total = round.holes.length;
   // Called for darkness or weather: only the holes the whole group finished
@@ -202,15 +289,16 @@ export function computeLeague(round: Round): LeagueResult {
     t.name?.trim() || `${slotName(t, 'a')} & ${slotName(t, 'b')}` || `Team ${i + 1}`;
 
   // A player's net on a hole given an effective (already-adjusted) handicap.
-  // Gross is capped at the league maximum of 9. A pick-up ("X") is a hole
-  // forfeited, so it nets to Infinity: it loses to any score, halves against
-  // another X, and in the team match drops out of the best-ball min() so the
+  // Gross is capped at rules.maxScore when configured (default 9). A pick-up
+  // ("X") is a hole forfeited, so it nets to Infinity: it loses to any score,
+  // halves against another X, and in best-ball drops out of min() so the
   // partner's ball still plays.
   const net = (id: string, hole: Hole, effHcp: number): number | null => {
     if (pickedUp(round, hole.number, id)) return Infinity;
     const g = round.scores[hole.number]?.[id];
     if (g == null) return null;
-    return Math.min(g, LEAGUE_MAX_SCORE) - strokesReceivedOnHole(effHcp, si[hole.number], total);
+    const gross = rules.maxScore == null ? g : Math.min(g, rules.maxScore);
+    return gross - strokesReceivedOnHole(effHcp, si[hole.number], total);
   };
 
   // Strokes a player actually receives in a match, given their effective
@@ -277,21 +365,23 @@ export function computeLeague(round: Round): LeagueResult {
   const aMatch = singles('A');
   const bMatch = singles('B');
 
-  // Team match: best ball (the better net of the two partners), strokes off the
-  // lowest of all four — the same baseline as the singles.
-  // Best ball, not combined total — a partner's blow-up hole is thrown out, and
-  // a high-handicapper's stroke-aided holes can carry the team. This matches the
-  // app's other team formats (2v2 Match Play, Nassau) and standard league play.
-  const teamBest = (t: LeagueTeam) => (h: Hole): number | null => {
-    const nets = [net(t.aId, h, b.team(t.aId)), net(t.bId, h, b.team(t.bId))].filter(
-      (n): n is number => n != null
-    );
-    return nets.length ? Math.min(...nets) : null;
+  // Team match: best ball (better net of the two partners) or combined net
+  // (sum of both partners' net scores), strokes off the lowest of all four.
+  const teamScore = (t: LeagueTeam) => (h: Hole): number | null => {
+    const ids = [t.aId, t.bId].filter(Boolean);
+    if (ids.length === 0) return null;
+    const nets = ids.map((id) => net(id, h, b.team(id)));
+    if (rules.teamFormat === 'combined') {
+      if (nets.some((n) => n == null)) return null;
+      return (nets as number[]).reduce((sum, n) => sum + n, 0);
+    }
+    const present = nets.filter((n): n is number => n != null);
+    return present.length ? Math.min(...present) : null;
   };
   const teamSeg = runMatch(
     holes,
-    teamBest(t0),
-    teamBest(t1),
+    teamScore(t0),
+    teamScore(t1),
     teamName(t0, 0),
     teamName(t1, 1)
   );

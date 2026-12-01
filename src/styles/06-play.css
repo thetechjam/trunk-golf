@@ -758,6 +758,59 @@
 :root.dark .skins-strip strong {
   color: var(--gold);
 }
+.league-strip {
+  justify-content: space-between;
+  text-align: left;
+  border-color: color-mix(in srgb, var(--green-500) 30%, var(--line));
+  background: color-mix(in srgb, var(--green-500) 7%, var(--card));
+}
+.league-strip.interactive {
+  cursor: pointer;
+  transition: transform var(--press) var(--ease-out);
+}
+.league-strip.interactive:active {
+  transform: scale(0.99);
+}
+.league-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--green-ink);
+}
+.league-strip-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+.league-strip-item {
+  white-space: nowrap;
+}
+.league-strip-key {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--green-ink);
+}
+.league-strip-val {
+  color: var(--ink);
+}
+.league-strip-item.final .league-strip-val {
+  font-weight: 700;
+}
+.league-strip-chev {
+  flex: 0 0 auto;
+  font-size: var(--fs-xl);
+  line-height: 1;
+  color: var(--muted);
+}
 .cta-progress {
   display: inline-block;
   margin-left: 8px;

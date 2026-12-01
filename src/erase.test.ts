@@ -5,12 +5,14 @@ import {
   saveRound,
   saveCourse,
   saveCrew,
+  saveLeaguePreset,
   saveSettings,
   mergePeople,
   markDistinct,
   listRounds,
   listCourses,
   listCrews,
+  listLeaguePresets,
   getSettings,
   getAliases,
   getDistinct,
@@ -50,6 +52,11 @@ function fillEverything(): void {
     members: [{ name: 'Al' }, { name: 'Bo' }],
     updatedAt: 1,
   });
+  saveLeaguePreset({
+    id: 'lp-1',
+    name: 'Thursday League',
+    updatedAt: 1,
+  });
   saveSettings({ glare: true, reporterName: 'Al' });
   mergePeople('Al', 'Alex');
   markDistinct('Mike', 'Mike S');
@@ -86,6 +93,7 @@ describe('eraseEverything', () => {
     expect(listRounds()).toEqual([]);
     expect(listCourses()).toEqual([]);
     expect(listCrews()).toEqual([]);
+    expect(listLeaguePresets()).toEqual([]);
     expect(getSettings()).toEqual(DEFAULT_SETTINGS);
     expect(getAliases()).toEqual({});
     expect(getDistinct().size).toBe(0);

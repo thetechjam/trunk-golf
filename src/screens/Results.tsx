@@ -12,7 +12,7 @@ import { computeSettlement, formatMoney, formatSignedMoney, isPaid } from '../ga
 import { computeLeague } from '../games/league';
 import { colorMap } from '../player';
 import { courseHandicapFor, usesHandicaps } from '../games/handicap';
-import { WalkSettleArt, ShareIcon, PencilIcon } from '../icons';
+import { WalkSettleArt, ShareIcon, PencilIcon, TrophyIcon } from '../icons';
 import { EditHandicaps } from '../components/EditHandicaps';
 import { EditGames } from '../components/EditGames';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
@@ -38,6 +38,8 @@ interface Props {
   onKeep?: () => void;
   /** Opens the trip this round is part of. */
   onTrip?: (tripId: string) => void;
+  /** Opens league season standings from a league round's results. */
+  onStandings?: () => void;
   /**
    * True only for the round finished on this visit. The backup card is asked
    * once, there, rather than on every finished round opened from the history.
@@ -134,6 +136,7 @@ export function Results({
   unkept,
   onKeep,
   onTrip,
+  onStandings,
   justFinished,
   onStartOwn,
   onEvent,
@@ -247,8 +250,6 @@ export function Results({
 
       {round.options.league ? (
         <>
-          {/* No money in a league round: the awards follow the hero's place. */}
-          <Awards round={round} />
           <section className="boards">
             <LeagueBoard
               round={round}
@@ -256,6 +257,17 @@ export function Results({
               onSetHandicap={(id, n) => onChange(setFirstNightHandicap(round, id, n))}
             />
           </section>
+          {onStandings && !unkept && (
+            <button type="button" className="standings-link" onClick={onStandings}>
+              <TrophyIcon size={18} />
+              <span className="standings-link-label">Season standings</span>
+              <span className="standings-link-summary">View table</span>
+              <span className="setup-row-chevron" aria-hidden="true">
+                ›
+              </span>
+            </button>
+          )}
+          <Awards round={round} />
           <div className="results-links">
             <button type="button" className="btn-ghost edit-hcp" onClick={onBackToPlay}>
               View scorecard

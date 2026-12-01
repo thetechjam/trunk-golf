@@ -9,10 +9,13 @@ import { courseHandicapFor, usesHandicaps } from '../games/handicap';
 import { colorMap } from '../player';
 import { MoneyTicker } from '../components/MoneyTicker';
 import { Leaderboard } from '../components/Leaderboard';
+import { LeagueBoard } from '../components/LeagueBoard';
+import { ScrambleBoard } from '../components/ScrambleBoard';
 import { Scorecard } from '../components/Scorecard';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { CoinIcon } from '../icons';
 import { StartOwnCard } from '../components/StartOwnCard';
+import { isScramble } from '../games/scramble';
 
 interface Props {
   code: string;
@@ -176,39 +179,46 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
 
       {tab === 'board' ? (
         <section className="boards">
-          {settlement.active && (
-            <section className="board money-board">
-              <div className="board-head">
-                <span className="board-title">
-                  <CoinIcon size={16} /> {mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks'}
-                </span>
-              </div>
-              <ol className="board-list net-list">
-                {[...round.players]
-                  .sort((a, b) => (settlement.totals[b.id] ?? 0) - (settlement.totals[a.id] ?? 0))
-                  .map((p) => {
-                    const net = settlement.totals[p.id] ?? 0;
-                    return (
-                      <li key={p.id} className="net-row">
-                        <PlayerAvatar name={p.name} color={colors[p.id]} size={22} />
-                        <span className="net-name">{p.name}</span>
-                        <span className={`net-amount${net > 0 ? ' up' : net < 0 ? ' down' : ''}`}>
-                          {net === 0 ? '—' : formatSignedMoney(net, mode)}
-                        </span>
-                      </li>
-                    );
-                  })}
-              </ol>
-            </section>
+          {round.options.league ? (
+            <LeagueBoard round={round} />
+          ) : (
+            <>
+              {settlement.active && (
+                <section className="board money-board">
+                  <div className="board-head">
+                    <span className="board-title">
+                      <CoinIcon size={16} /> {mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks'}
+                    </span>
+                  </div>
+                  <ol className="board-list net-list">
+                    {[...round.players]
+                      .sort((a, b) => (settlement.totals[b.id] ?? 0) - (settlement.totals[a.id] ?? 0))
+                      .map((p) => {
+                        const net = settlement.totals[p.id] ?? 0;
+                        return (
+                          <li key={p.id} className="net-row">
+                            <PlayerAvatar name={p.name} color={colors[p.id]} size={22} />
+                            <span className="net-name">{p.name}</span>
+                            <span className={`net-amount${net > 0 ? ' up' : net < 0 ? ' down' : ''}`}>
+                              {net === 0 ? '—' : formatSignedMoney(net, mode)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                  </ol>
+                </section>
+              )}
+              {results.map((r) => (
+                <Leaderboard
+                  key={r.gameType}
+                  result={r}
+                  colorOf={(id) => colors[id]}
+                  hcpOf={hcpOf}
+                />
+              ))}
+              {isScramble(round) && <ScrambleBoard round={round} />}
+            </>
           )}
-          {results.map((r) => (
-            <Leaderboard
-              key={r.gameType}
-              result={r}
-              colorOf={(id) => colors[id]}
-              hcpOf={hcpOf}
-            />
-          ))}
         </section>
       ) : (
         <Scorecard round={round} />

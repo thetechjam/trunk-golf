@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import type { Round } from '../types';
 import { buildScorecard, formatToPar } from '../scorecardModel';
-import { LEAGUE_MAX_SCORE, pickedUp } from '../games/league';
+import { leagueMaxScoreFor, pickedUp } from '../games/league';
 import { isScramble } from '../games/scramble';
 import { playerColor } from '../player';
 import { formatHandicap } from '../games/handicap';
@@ -379,7 +379,7 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
         par={editHole.par}
         score={editCell.score}
         pickedUp={!scramble && pickedUp(round, editCell.holeNumber, editRow.playerId)}
-        max={league ? LEAGUE_MAX_SCORE : undefined}
+        max={league ? leagueMaxScoreFor(round) : undefined}
         onScore={(v) => onScore(editCell.holeNumber, editRow.playerId, v)}
         onPickup={
           !scramble && onPickup

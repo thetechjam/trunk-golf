@@ -13,7 +13,7 @@ import {
   isScrambleRound,
 } from '../history';
 import type { KindFilter, StatusFilter } from '../history';
-import { XIcon, TripIcon } from '../icons';
+import { XIcon, TripIcon, TrophyIcon } from '../icons';
 import { count } from '../plural';
 import { listTrips, tripDates, tripLedger } from '../trips';
 import { isPaid } from '../games/settlement';
@@ -24,6 +24,8 @@ interface Props {
   onViewResults: (round: Round) => void;
   /** Opens a trip's settle-up screen directly from History. */
   onTrip?: (tripId: string) => void;
+  /** Opens league season standings directly from History when viewing league nights. */
+  onStandings?: () => void;
 }
 
 /**
@@ -71,7 +73,7 @@ const kindOf = (r: Round): KindFilter =>
  * stands down, because arming one row's delete with eleven others ticked is
  * two destructive gestures competing for the same tap.
  */
-export function History({ onBack, onResume, onViewResults, onTrip }: Props) {
+export function History({ onBack, onResume, onViewResults, onTrip, onStandings }: Props) {
   const [rounds, setRounds] = useState<Round[]>(listRounds);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -104,6 +106,15 @@ export function History({ onBack, onResume, onViewResults, onTrip }: Props) {
     (k, _, shown) => (k.id === 'all' && shown.length > 3 ? { ...k, label: 'Any' } : k)
   );
   const groups = useMemo(() => groupByMonth(shown), [shown]);
+  const finishedLeagueNights = useMemo(
+    () => rounds.filter((r) => r.options.league && r.status === 'finished').length,
+    [rounds]
+  );
+  const showStandings =
+    !!onStandings &&
+    !selecting &&
+    finishedLeagueNights > 0 &&
+    (kind === 'league' || (present.size === 1 && present.has('league')));
   const trips = useMemo(() => {
     if (!onTrip || selecting || status !== 'all' || (kind !== 'all' && kind !== 'regular')) {
       return [];
@@ -253,6 +264,19 @@ export function History({ onBack, onResume, onViewResults, onTrip }: Props) {
             </div>
           )}
         </div>
+      )}
+
+      {showStandings && onStandings && (
+        <button type="button" className="standings-link" onClick={onStandings}>
+          <TrophyIcon size={18} />
+          <span className="standings-link-label">Season standings</span>
+          <span className="standings-link-summary">
+            {finishedLeagueNights} {finishedLeagueNights === 1 ? 'night' : 'nights'}
+          </span>
+          <span className="setup-row-chevron" aria-hidden="true">
+            ›
+          </span>
+        </button>
       )}
 
       {trips.length > 0 && onTrip && (

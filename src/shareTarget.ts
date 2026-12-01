@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
-import type { Round, SavedCourse } from './types';
-import { COURSE_KEY, SHARE_KEY, encodeRound, linksSupported, shareUrl, shareUrlQR } from './shareLink';
+import type { Round, SavedCourse, SavedLeaguePreset } from './types';
+import {
+  COURSE_KEY,
+  LEAGUE_KEY,
+  SHARE_KEY,
+  encodeRound,
+  linksSupported,
+  shareUrl,
+  shareUrlQR,
+} from './shareLink';
 import { encodeCourse } from './shareCourse';
+import { encodeLeaguePreset } from './shareLeague';
 import { encodeQR, qrPath } from './qr';
 import { shareBase } from './oldHost';
 
@@ -25,7 +34,11 @@ export type ShareState =
   /** This browser has no `CompressionStream` — Safari before 16.4 — so no link can be built. */
   | { kind: 'unsupported' };
 
-export function useShareLink(round?: Round, course?: SavedCourse): ShareState {
+export function useShareLink(
+  round?: Round,
+  course?: SavedCourse,
+  leaguePreset?: SavedLeaguePreset
+): ShareState {
   const [state, setState] = useState<ShareState>({ kind: 'working' });
 
   useEffect(() => {
@@ -38,8 +51,14 @@ export function useShareLink(round?: Round, course?: SavedCourse): ShareState {
       return;
     }
     void (async () => {
-      const key = course ? COURSE_KEY : SHARE_KEY;
-      const payload = course ? await encodeCourse(course) : round ? await encodeRound(round) : null;
+      const key = leaguePreset ? LEAGUE_KEY : course ? COURSE_KEY : SHARE_KEY;
+      const payload = leaguePreset
+        ? await encodeLeaguePreset(leaguePreset)
+        : course
+          ? await encodeCourse(course)
+          : round
+            ? await encodeRound(round)
+            : null;
       if (!alive) return;
       if (!payload) return setState({ kind: 'failed' });
 
@@ -55,7 +74,7 @@ export function useShareLink(round?: Round, course?: SavedCourse): ShareState {
     return () => {
       alive = false;
     };
-  }, [round, course]);
+  }, [round, course, leaguePreset]);
 
   return state;
 }

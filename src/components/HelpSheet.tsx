@@ -92,17 +92,19 @@ export function HelpSheet({ onBack }: Props) {
         <p>
           A separate mode for a weekly league night: two teams of two. The low
           handicaps play each other in the A match, the others in the B match,
-          and each team plays a better-ball team match — a point for each, three
-          a night. Strokes come off the lowest handicap of the four, at most one
-          a hole and nine a match. A 9 is the most any hole can take; a player
-          who picks up takes an X (behind "…") and loses the hole in their
-          match, while their partner's ball still counts for the team. A team
-          one player short still plays: the missing player's match is
-          forfeited, and the partner plays their own match and the team point.
-          Called for darkness or weather after five holes, the Board ends every
-          match as it stands — and can resume it on another day. Handicaps
-          follow the league system: 90% of the average over par of the last
-          five matches, 70% until a player has three.
+          and each team plays a team match — a point for each, three a night. By
+          default it follows classic Thursday-league rules: strokes off the
+          lowest handicap of the four (max 9 a match, one a hole), better ball
+          for the team point, and a max score of 9 — all adjustable under{' '}
+          <strong>League rules</strong>, and shareable as a league preset link
+          or QR code for the whole league. A player who picks up takes an X
+          (behind "…") and loses the hole in their match. A team one player
+          short still plays: the missing player's match is forfeited, and the
+          partner plays their own match and the team point. Called for darkness
+          or weather after five holes, the Board ends every match as it stands —
+          and can resume it on another day. The built-in handicap helper works
+          out 90% of the last five over-par averages (70% until a player has
+          three).
         </p>
       </section>
 

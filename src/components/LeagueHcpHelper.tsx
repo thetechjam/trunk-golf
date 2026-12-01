@@ -54,6 +54,19 @@ export function LeagueHcpHelper({
           Last {history.recent.length} league {history.recent.length === 1 ? 'night' : 'nights'}{' '}
           here: {signed(Math.round(history.average * 10) / 10)} avg → plays off{' '}
           <strong>{history.handicap}</strong> ({pct(history.matches)})
+          {offerCalculator && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="link-btn hcp-hint-use"
+                onClick={() => onUse(history.handicap)}
+                aria-label={`Use ${history.handicap} for ${who}`}
+              >
+                Use {history.handicap}
+              </button>
+            </>
+          )}
         </p>
       )}
       {(offerCalculator || open) && (

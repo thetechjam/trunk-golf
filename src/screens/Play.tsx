@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import type { BbbClaims, JunkClaims, Round, WolfChoice } from '../types';
 import { computeSettlement } from '../games/settlement';
-import { LEAGUE_MAX_SCORE, pickedUp } from '../games/league';
+import { leagueMaxScoreFor, pickedUp } from '../games/league';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { Leaderboard } from '../components/Leaderboard';
 import { Scorecard } from '../components/Scorecard';
@@ -173,10 +173,10 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
 
   /** The round with one score set — what every score entry, Hole or Card, comes to. */
   const scoredAt = (holeNumber: number, playerId: string, value: number | null): Round => {
-    // League rule: nothing over a 9. The engine caps too; this keeps the card
-    // honest about what was scored.
+    // League rule: cap at configured max score (default 9) when active.
+    const leagueCap = leagueMaxScoreFor(round);
     const capped =
-      round.options.league && value != null ? Math.min(value, LEAGUE_MAX_SCORE) : value;
+      leagueCap != null && value != null ? Math.min(value, leagueCap) : value;
     const holeScores = { ...(round.scores[holeNumber] ?? {}), [playerId]: capped };
     const next: Round = { ...round, scores: { ...round.scores, [holeNumber]: holeScores } };
     // A number entered over an X replaces it: the player did hole out after all.
@@ -199,9 +199,9 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
   const pickupAt = (holeNumber: number, playerId: string): Round => {
     const on = !pickedUp(round, holeNumber, playerId);
     const targetHole = round.holes.find((h) => h.number === holeNumber) ?? hole;
-    const pickupScore = round.options.league
-      ? LEAGUE_MAX_SCORE
-      : netDoubleBogey(round, playerId, targetHole);
+    const leagueCap = leagueMaxScoreFor(round);
+    const pickupScore =
+      leagueCap != null ? leagueCap : netDoubleBogey(round, playerId, targetHole);
     const holeScores = {
       ...(round.scores[holeNumber] ?? {}),
       [playerId]: on ? pickupScore : null,
@@ -582,6 +582,11 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
           onShot={(teamId, shot, member) =>
             commitChange(creditShot(round, hole.number, teamId, shot, member))
           }
+          onOpenBoard={() => {
+            setMode('board');
+            setCardEdit(null);
+            if (window.scrollY > 0) window.scrollTo({ top: 0 });
+          }}
         />
       )}
 

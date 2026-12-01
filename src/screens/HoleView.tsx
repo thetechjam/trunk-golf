@@ -8,6 +8,7 @@ import { BbbControls } from '../components/BbbControls';
 import { VegasStrip } from '../components/VegasStrip';
 import { MatchStrip } from '../components/MatchStrip';
 import { SixesStrip } from '../components/SixesStrip';
+import { LeagueStrip } from '../components/LeagueStrip';
 import { ScrambleShots } from '../components/ScrambleShots';
 import { SwingTicker } from '../components/MoneyTicker';
 import { CoinIcon } from '../icons';
@@ -15,7 +16,7 @@ import { isScramble } from '../games/scramble';
 import { strokeIndexMap, strokesReceivedOnHole, usesHandicaps, courseHandicapFor } from '../games/handicap';
 import { strokeIndexesUsable } from '../games/strokeIndex';
 import { dotHandicapFor, holeStrokesByGame } from '../games/strokeDisplay';
-import { LEAGUE_MAX_SCORE, awaitingHandicap, leagueStrokesOnHole, pickedUp } from '../games/league';
+import { awaitingHandicap, leagueMaxScoreFor, leagueStrokesOnHole, pickedUp } from '../games/league';
 import { skinsOnHole } from '../games/skins';
 import { formatMoney } from '../games/settlement';
 import { playerColor } from '../player';
@@ -44,6 +45,8 @@ interface Props {
   onPar?: (holeNumber: number, par: number) => void;
   /** Scramble only: credits one shot on this hole to a member of a team. */
   onShot?: (teamId: string, shot: number, member: number) => void;
+  /** Jumps to the Board tab (used by the compact League strip). */
+  onOpenBoard?: () => void;
 }
 
 /** The pars a hole can be corrected to: golf is 3 to 6 in practice. */
@@ -51,7 +54,7 @@ const PARS = [3, 4, 5, 6];
 
 export function HoleView({
   round, hole, idx, dir, swing, highlightId, holeComplete, holePartial, onGo, onScore, onPickup, onWolf,
-  onPresses, onJunk, onBbb, onPar, onShot,
+  onPresses, onJunk, onBbb, onPar, onShot, onOpenBoard,
 }: Props) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   // Whether the par picker is open. Local to this hole: a swipe remounts the
@@ -253,6 +256,7 @@ export function HoleView({
       </div>
 
       <div key={hole.number} className={`hole-body slide-${dir}`}>
+        {round.options.league && <LeagueStrip round={round} onOpenBoard={onOpenBoard} />}
         {round.games.includes('wolf') && (
           <WolfControls round={round} hole={hole} onChange={onWolf} />
         )}
@@ -309,7 +313,7 @@ export function HoleView({
               )}
               matchStrokes={chips ? chips[p.id] : undefined}
               onChange={(v) => onScore(p.id, v)}
-              max={round.options.league ? LEAGUE_MAX_SCORE : undefined}
+              max={leagueMaxScoreFor(round)}
               pickedUp={!isScramble(round) && pickedUp(round, hole.number, p.id)}
               onPickup={!isScramble(round) ? () => onPickup(p.id) : undefined}
             >

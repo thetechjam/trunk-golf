@@ -234,6 +234,13 @@
 .hcp-hint strong {
   color: var(--ink);
 }
+.link-btn.hcp-hint-use {
+  display: inline;
+  min-height: auto;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 700;
+}
 .link-btn.hcp-help-toggle,
 .link-btn.league-short-toggle {
   display: block;
@@ -281,6 +288,136 @@
 }
 .league-short {
   margin-top: 6px;
+}
+.league-rules-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.league-rule-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.league-rule-item .hint-inline {
+  margin-top: 2px;
+}
+.league-preset-actions {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.league-preset-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.league-preset-form-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.league-preset-form-btns button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.saved-crew-pill.active {
+  border-color: var(--green-600);
+  background: color-mix(in srgb, var(--green-500) 12%, var(--card));
+}
+.saved-crew-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  min-height: 30px;
+  color: var(--green-ink);
+  border-left: 1px solid var(--line);
+}
+.league-presets-card h2 {
+  margin-bottom: 8px;
+}
+.league-config-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.league-config-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.league-config-title {
+  min-width: 0;
+}
+.league-config-title h2 {
+  margin: 0;
+}
+.league-config-summary {
+  margin: 3px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.league-config-actions {
+  flex: 0 0 auto;
+}
+.league-config-actions .save-crew-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.league-config-card > .setup-row {
+  border-top: 1px solid var(--line);
+  margin-top: 2px;
+}
+.league-nine-block {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.league-nine-block.compact {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
+.league-nine-block > .setup-row {
+  margin-top: 6px;
+}
+.league-course-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.league-course-title {
+  min-width: 0;
+}
+.league-course-title h2 {
+  margin: 0;
+}
+.league-course-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.league-course-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.league-course-picker {
+  margin-top: 10px;
+}
+.start-hole-grid.nine {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+}
+@media (max-width: 420px) {
+  .start-hole-grid.nine {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
 }
 .league-slot.absent .ab-badge {
   background: var(--muted);
