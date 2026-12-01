@@ -454,7 +454,7 @@ describe('league setup polish & presets', () => {
     await loadCourse(user);
     await user.click(screen.getByRole('button', { name: /League rules/ }));
     await user.click(screen.getByRole('button', { name: 'Combined net' }));
-    await user.click(screen.getByRole('button', { name: /Save or share league setup/ }));
+    await user.click(screen.getByRole('button', { name: /Save \/ Share QR/ }));
     const input = screen.getByLabelText('League preset name');
     await user.clear(input);
     await user.type(input, 'Deerfield Thursday');

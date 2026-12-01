@@ -686,9 +686,36 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
         </button>
       )}
 
-      {presets.length > 0 && (
-        <section className="card league-presets-card">
-          <h2>Saved leagues</h2>
+      {/* Unified League Profile, Rules & Share QR card — surfaced up front so
+          first-time visitors immediately see the active ruleset, can tweak it,
+          or package course + rules into a pro-shop flyer QR in one tap. */}
+      <section className="card league-config-card">
+        <div className="league-config-head">
+          <div className="league-config-title">
+            <h2>{activePresetName || 'League setup'}</h2>
+            <p className="league-config-summary">{leagueRulesSummary(rules)}</p>
+          </div>
+          <div className="league-config-actions">
+            <button
+              type="button"
+              className={`save-crew-pill${savingPreset ? ' active' : ''}`}
+              aria-expanded={savingPreset}
+              onClick={() => {
+                if (!savingPreset) {
+                  setPresetNameInput(
+                    activePresetName ||
+                      (course.trim() ? `${course.trim()} League` : 'Thursday Night League')
+                  );
+                }
+                setSavingPreset((v) => !v);
+              }}
+            >
+              <ShareIcon size={13} /> {savingPreset ? 'Close' : 'Save / Share QR'}
+            </button>
+          </div>
+        </div>
+
+        {presets.length > 0 && (
           <div className="saved-crews league-presets" role="group" aria-label="Saved league setups">
             {presets.map((p) => (
               <span
@@ -723,14 +750,193 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
               </span>
             ))}
           </div>
-          {presetNote && <p className="hint-inline">{presetNote}</p>}
-        </section>
-      )}
+        )}
 
-      {/* One card for where you are playing, as New Round's Course row is:
-          the field and the saved courses under it. Bare on the page, the
-          field read as belonging to nothing. */}
+        {savingPreset && (
+          <form
+            className="league-preset-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveCurrentPreset(false);
+            }}
+          >
+            <input
+              type="text"
+              className="save-crew-input"
+              value={presetNameInput}
+              onChange={(e) => setPresetNameInput(e.target.value)}
+              placeholder={course.trim() ? `${course.trim()} League` : 'Thursday Night League'}
+              maxLength={60}
+              aria-label="League preset name"
+              autoFocus
+            />
+            <div className="league-preset-form-btns">
+              <button
+                type="submit"
+                className="btn-secondary small"
+                disabled={!presetNameInput.trim()}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="btn-primary small"
+                disabled={!presetNameInput.trim()}
+                onClick={() => saveCurrentPreset(true)}
+              >
+                <ShareIcon size={14} /> Save &amp; Share QR
+              </button>
+              <button
+                type="button"
+                className="btn-ghost small"
+                onClick={() => setSavingPreset(false)}
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="hint-inline">
+              Packages this course and rule sheet into one link or QR code for your league or pro-shop flyer.
+            </p>
+          </form>
+        )}
+
+        {presetNote && <p className="hint-inline">{presetNote}</p>}
+
+        <SetupRow
+          label="League rules"
+          summary={rulesOpen ? 'Hide' : 'Customize'}
+          open={rulesOpen}
+          onToggle={() => setRulesOpen((o) => !o)}
+        >
+          <div className="league-rules-body">
+            <div className="league-rule-item">
+              <span className="hcp-calc-cap">Stroke baseline</span>
+              <div className="seg" role="group" aria-label="League stroke baseline">
+                <button
+                  type="button"
+                  className={`seg-btn${rules.strokeBaseline === 'foursome' ? ' active' : ''}`}
+                  aria-pressed={rules.strokeBaseline === 'foursome'}
+                  onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'foursome' }))}
+                >
+                  Low of all 4
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn${rules.strokeBaseline === 'match' ? ' active' : ''}`}
+                  aria-pressed={rules.strokeBaseline === 'match'}
+                  onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'match' }))}
+                >
+                  Per match
+                </button>
+              </div>
+              <p className="hint-inline">
+                {rules.strokeBaseline === 'foursome'
+                  ? 'Lowest handicap in the foursome plays off 0 in A, B, and Team.'
+                  : 'A and B singles each play off the lower of their two players; Team off low of all 4.'}
+              </p>
+            </div>
+
+            <div className="league-rule-item">
+              <span className="hcp-calc-cap">Team match</span>
+              <div className="seg" role="group" aria-label="League team match format">
+                <button
+                  type="button"
+                  className={`seg-btn${rules.teamFormat === 'bestBall' ? ' active' : ''}`}
+                  aria-pressed={rules.teamFormat === 'bestBall'}
+                  onClick={() => setRules((r) => ({ ...r, teamFormat: 'bestBall' }))}
+                >
+                  Better ball
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn${rules.teamFormat === 'combined' ? ' active' : ''}`}
+                  aria-pressed={rules.teamFormat === 'combined'}
+                  onClick={() => setRules((r) => ({ ...r, teamFormat: 'combined' }))}
+                >
+                  Combined net
+                </button>
+              </div>
+            </div>
+
+            <div className="league-rule-item">
+              <span className="hcp-calc-cap">Score &amp; stroke cap</span>
+              <div className="seg" role="group" aria-label="League score and stroke cap">
+                <button
+                  type="button"
+                  className={`seg-btn${cappedAtNine ? ' active' : ''}`}
+                  aria-pressed={cappedAtNine}
+                  onClick={() =>
+                    setRules((r) => ({
+                      ...r,
+                      maxScore: LEAGUE_MAX_SCORE,
+                      maxStrokes: LEAGUE_MAX_SHOTS,
+                    }))
+                  }
+                >
+                  Cap at 9
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn${!cappedAtNine ? ' active' : ''}`}
+                  aria-pressed={!cappedAtNine}
+                  onClick={() => setRules((r) => ({ ...r, maxScore: null, maxStrokes: null }))}
+                >
+                  No cap
+                </button>
+              </div>
+              <p className="hint-inline">
+                {cappedAtNine
+                  ? 'At most 9 strokes in a match (1/hole) and max gross score of 9.'
+                  : 'No max score per hole and full stroke differences (2/hole if needed).'}
+              </p>
+            </div>
+
+            <div className="league-rule-item">
+              <span className="hcp-calc-cap">A &amp; B matchups</span>
+              <div className="seg" role="group" aria-label="League A and B ordering">
+                <button
+                  type="button"
+                  className={`seg-btn${rules.autoOrderAB ? ' active' : ''}`}
+                  aria-pressed={rules.autoOrderAB}
+                  onClick={() => setRules((r) => ({ ...r, autoOrderAB: true }))}
+                >
+                  Auto (low plays A)
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn${!rules.autoOrderAB ? ' active' : ''}`}
+                  aria-pressed={!rules.autoOrderAB}
+                  onClick={() => setRules((r) => ({ ...r, autoOrderAB: false }))}
+                >
+                  As entered
+                </button>
+              </div>
+            </div>
+          </div>
+        </SetupRow>
+      </section>
+
+      {/* One unified Course card: search / GPS / scan / saved courses, plus the
+          Front 9 / Back 9 switch and collapsible Pars & Stroke Index grid. */}
       <section className="card league-course">
+        <div className="players-head">
+          <h2>Course · {nine === 'back' ? 'Back 9' : 'Front 9'}</h2>
+          {canGeo && (
+            <button
+              type="button"
+              className="nearby-btn"
+              disabled={nearbyBusy}
+              onClick={() => void findNearby()}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 21s-6-5.3-6-11a6 6 0 1 1 12 0c0 5.7-6 11-6 11z" />
+                <circle cx="12" cy="10" r="2.2" />
+              </svg>
+              {nearbyBusy ? 'Finding…' : 'Near you'}
+            </button>
+          )}
+        </div>
+
         {cardFromLast && rememberedCourse && (
           <p className="hint-inline course-same">
             {course.trim() === rememberedCourse
@@ -742,47 +948,31 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
           </p>
         )}
 
-        {canGeo && (
-          <div className="nearby-wrap">
-            <button
-              type="button"
-              className="nearby-btn"
-              disabled={nearbyBusy}
-              onClick={() => void findNearby()}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 21s-6-5.3-6-11a6 6 0 1 1 12 0c0 5.7-6 11-6 11z" />
-                <circle cx="12" cy="10" r="2.2" />
-              </svg>
-              {nearbyBusy ? 'Finding courses near you…' : 'Use GPS — near you'}
-            </button>
-            {nearbyErr && (
-              <p className="nearby-note" role="status">
-                {nearbyErr}
-              </p>
-            )}
-            {nearby.length > 0 && (
-              <div className="nearby-list" role="list" aria-label="Courses near you">
-                {nearby.map((hit) => (
-                  <button
-                    key={hit.name}
-                    type="button"
-                    className="nearby-chip"
-                    disabled={pickingNearby !== null}
-                    onClick={() => void pickNearby(hit)}
-                  >
-                    <span className="nearby-chip-name">{hit.name}</span>
-                    <span className="nearby-chip-dist">
-                      {pickingNearby === hit.name
-                        ? 'loading…'
-                        : hit.distanceMiles != null
-                          ? `${hit.distanceMiles} mi`
-                          : [hit.city, hit.state].filter(Boolean).join(', ')}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+        {nearbyErr && (
+          <p className="nearby-note" role="status">
+            {nearbyErr}
+          </p>
+        )}
+        {nearby.length > 0 && (
+          <div className="nearby-list" role="list" aria-label="Courses near you">
+            {nearby.map((hit) => (
+              <button
+                key={hit.name}
+                type="button"
+                className="nearby-chip"
+                disabled={pickingNearby !== null}
+                onClick={() => void pickNearby(hit)}
+              >
+                <span className="nearby-chip-name">{hit.name}</span>
+                <span className="nearby-chip-dist">
+                  {pickingNearby === hit.name
+                    ? 'loading…'
+                    : hit.distanceMiles != null
+                      ? `${hit.distanceMiles} mi`
+                      : [hit.city, hit.state].filter(Boolean).join(', ')}
+                </span>
+              </button>
+            ))}
           </div>
         )}
 
@@ -802,6 +992,40 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
           onSend={(c) => setSendingCourse(c)}
           onRemove={removeCourse}
         />
+
+        <div className="league-nine-block">
+          <div className="seg">
+            {(['front', 'back'] as const).map((n) => (
+              <button
+                key={n}
+                className={`seg-btn${nine === n ? ' active' : ''}`}
+                onClick={() => switchNine(n)}
+              >
+                {n === 'front' ? 'Front 9' : 'Back 9'}
+              </button>
+            ))}
+          </div>
+          <SetupRow
+            label="Pars & Stroke Index"
+            summary={leagueCourseSummary(holes)}
+            open={courseDetailOpen}
+            onToggle={() => setCourseDetailOpen((o) => !o)}
+          >
+            <ParGrid
+              holes={holes}
+              withStrokeIndex
+              maxStrokeIndex={9}
+              onPar={setPar}
+              onStrokeIndex={setSI}
+            />
+            <p className="hint-inline">Stroke index ranks hole difficulty (1 = hardest).</p>
+            <StrokeIndexNote problem={siProblem} holeCount={holes.length} />
+            <button className="btn-ghost add" onClick={saveFavorite}>
+              <StarIcon size={16} /> Save this course for next time
+            </button>
+          </SetupRow>
+          {savedNote && <p className="hint-inline">{savedNote}</p>}
+        </div>
       </section>
 
       {knownNames.length > 0 && (
@@ -957,229 +1181,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       ))}
 
       <section className="card">
-        <h2>Course · {nine === 'back' ? 'Back 9 (holes 10–18)' : 'Front 9 (holes 1–9)'}</h2>
-
-        <div className="seg">
-          {(['front', 'back'] as const).map((n) => (
-            <button
-              key={n}
-              className={`seg-btn${nine === n ? ' active' : ''}`}
-              onClick={() => switchNine(n)}
-            >
-              {n === 'front' ? 'Front 9' : 'Back 9'}
-            </button>
-          ))}
-        </div>
-        <SetupRow
-          label="Pars & Stroke Index"
-          summary={leagueCourseSummary(holes)}
-          open={courseDetailOpen}
-          onToggle={() => setCourseDetailOpen((o) => !o)}
-        >
-          {/* Always both boxes here, so always both captions. They replace a
-              "top box = par, bottom = stroke index" hint, which only held while
-              the two sat in that order — cells wrap, and the hint did not. */}
-          <ParGrid
-            holes={holes}
-            withStrokeIndex
-            maxStrokeIndex={9}
-            onPar={setPar}
-            onStrokeIndex={setSI}
-          />
-          <p className="hint-inline">Stroke index ranks hole difficulty (1 = hardest).</p>
-          <StrokeIndexNote problem={siProblem} holeCount={holes.length} />
-          <button className="btn-ghost add" onClick={saveFavorite}>
-            <StarIcon size={16} /> Save this course for next time
-          </button>
-        </SetupRow>
-        {/* Outside the row on purpose: loading a course from the search at the
-            top of the screen writes this note, so hiding it inside a collapsed
-            row would swallow the confirmation for an action taken elsewhere. */}
-        {savedNote && <p className="hint-inline">{savedNote}</p>}
-      </section>
-
-      <SetupRow
-        label="League rules"
-        summary={leagueRulesSummary(rules)}
-        open={rulesOpen}
-        onToggle={() => setRulesOpen((o) => !o)}
-      >
-        <div className="league-rules-body">
-          <div className="league-rule-item">
-            <span className="hcp-calc-cap">Stroke baseline</span>
-            <div className="seg" role="group" aria-label="League stroke baseline">
-              <button
-                type="button"
-                className={`seg-btn${rules.strokeBaseline === 'foursome' ? ' active' : ''}`}
-                aria-pressed={rules.strokeBaseline === 'foursome'}
-                onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'foursome' }))}
-              >
-                Low of all 4
-              </button>
-              <button
-                type="button"
-                className={`seg-btn${rules.strokeBaseline === 'match' ? ' active' : ''}`}
-                aria-pressed={rules.strokeBaseline === 'match'}
-                onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'match' }))}
-              >
-                Per match
-              </button>
-            </div>
-            <p className="hint-inline">
-              {rules.strokeBaseline === 'foursome'
-                ? 'Lowest handicap in the foursome plays off 0 in A, B, and Team.'
-                : 'A and B singles each play off the lower of their two players; Team off low of all 4.'}
-            </p>
-          </div>
-
-          <div className="league-rule-item">
-            <span className="hcp-calc-cap">Team match</span>
-            <div className="seg" role="group" aria-label="League team match format">
-              <button
-                type="button"
-                className={`seg-btn${rules.teamFormat === 'bestBall' ? ' active' : ''}`}
-                aria-pressed={rules.teamFormat === 'bestBall'}
-                onClick={() => setRules((r) => ({ ...r, teamFormat: 'bestBall' }))}
-              >
-                Better ball
-              </button>
-              <button
-                type="button"
-                className={`seg-btn${rules.teamFormat === 'combined' ? ' active' : ''}`}
-                aria-pressed={rules.teamFormat === 'combined'}
-                onClick={() => setRules((r) => ({ ...r, teamFormat: 'combined' }))}
-              >
-                Combined net
-              </button>
-            </div>
-          </div>
-
-          <div className="league-rule-item">
-            <span className="hcp-calc-cap">Score &amp; stroke cap</span>
-            <div className="seg" role="group" aria-label="League score and stroke cap">
-              <button
-                type="button"
-                className={`seg-btn${cappedAtNine ? ' active' : ''}`}
-                aria-pressed={cappedAtNine}
-                onClick={() =>
-                  setRules((r) => ({
-                    ...r,
-                    maxScore: LEAGUE_MAX_SCORE,
-                    maxStrokes: LEAGUE_MAX_SHOTS,
-                  }))
-                }
-              >
-                Cap at 9
-              </button>
-              <button
-                type="button"
-                className={`seg-btn${!cappedAtNine ? ' active' : ''}`}
-                aria-pressed={!cappedAtNine}
-                onClick={() => setRules((r) => ({ ...r, maxScore: null, maxStrokes: null }))}
-              >
-                No cap
-              </button>
-            </div>
-            <p className="hint-inline">
-              {cappedAtNine
-                ? 'At most 9 strokes in a match (1/hole) and max gross score of 9.'
-                : 'No max score per hole and full stroke differences (2/hole if needed).'}
-            </p>
-          </div>
-
-          <div className="league-rule-item">
-            <span className="hcp-calc-cap">A &amp; B matchups</span>
-            <div className="seg" role="group" aria-label="League A and B ordering">
-              <button
-                type="button"
-                className={`seg-btn${rules.autoOrderAB ? ' active' : ''}`}
-                aria-pressed={rules.autoOrderAB}
-                onClick={() => setRules((r) => ({ ...r, autoOrderAB: true }))}
-              >
-                Auto (low plays A)
-              </button>
-              <button
-                type="button"
-                className={`seg-btn${!rules.autoOrderAB ? ' active' : ''}`}
-                aria-pressed={!rules.autoOrderAB}
-                onClick={() => setRules((r) => ({ ...r, autoOrderAB: false }))}
-              >
-                As entered
-              </button>
-            </div>
-          </div>
-
-          <div className="league-preset-actions">
-            {savingPreset ? (
-              <form
-                className="league-preset-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  saveCurrentPreset(false);
-                }}
-              >
-                <input
-                  type="text"
-                  className="save-crew-input"
-                  value={presetNameInput}
-                  onChange={(e) => setPresetNameInput(e.target.value)}
-                  placeholder={
-                    course.trim() ? `${course.trim()} League` : 'Thursday Night League'
-                  }
-                  maxLength={60}
-                  aria-label="League preset name"
-                  autoFocus
-                />
-                <div className="league-preset-form-btns">
-                  <button
-                    type="submit"
-                    className="btn-secondary small"
-                    disabled={!presetNameInput.trim()}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary small"
-                    disabled={!presetNameInput.trim()}
-                    onClick={() => saveCurrentPreset(true)}
-                  >
-                    <ShareIcon size={14} /> Save &amp; Share QR
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost small"
-                    onClick={() => setSavingPreset(false)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <button
-                type="button"
-                className="btn-ghost add"
-                onClick={() => {
-                  setPresetNameInput(
-                    activePresetName ||
-                      (course.trim() ? `${course.trim()} League` : 'Thursday Night League')
-                  );
-                  setSavingPreset(true);
-                }}
-              >
-                <ShareIcon size={16} /> Save or share league setup (QR / link)
-              </button>
-            )}
-            <p className="hint-inline">
-              Packages this course and rule sheet into one link or QR code for your league or pro-shop flyer.
-            </p>
-          </div>
-        </div>
-      </SetupRow>
-
-      <section className="card">
         <h2>Starting hole</h2>
-        <div className="start-hole-grid">
+        <div className="start-hole-grid nine">
           {/* The number alone is enough on screen, under a heading that says
               what the grid is for. A screen reader gets the buttons without
               the heading, so nine of them announced as "1" through "9" with
