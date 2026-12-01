@@ -213,6 +213,8 @@ export default defineConfig({
           '**/games/**',
           '**/calculator/**',
           '**/assets/calculator-*',
+          // Google Search Console's ownership file: for Google, not the app.
+          '**/google*.html',
         ],
         navigateFallbackDenylist: [/^\/(?:welcome|games|calculator)(?:[/?]|$)/],
         // The offline course list (public/courses/, ~1 MB raw, ~280 KB
