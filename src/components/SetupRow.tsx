@@ -11,7 +11,9 @@ interface Props {
   tail?: string;
   open: boolean;
   onToggle: () => void;
-  children: React.ReactNode;
+  /** Read-only row (e.g. an event's locked course): displays label + summary, cannot expand. */
+  locked?: boolean;
+  children?: React.ReactNode;
 }
 
 /**
@@ -22,7 +24,27 @@ interface Props {
  * is deliberately not an accordion. Opening Games must not silently close
  * Course; someone comparing two rows should not have to fight the screen.
  */
-export function SetupRow({ label, summary, tail, open, onToggle, children }: Props) {
+export function SetupRow({ label, summary, tail, open, onToggle, locked = false, children }: Props) {
+  const summaryNode = tail ? (
+    <span className="setup-row-summary has-tail">
+      <span className="setup-row-summary-main">{summary}</span>
+      <span className="setup-row-tail"> · {tail}</span>
+    </span>
+  ) : (
+    <span className="setup-row-summary">{summary}</span>
+  );
+
+  if (locked) {
+    return (
+      <div className="setup-row locked">
+        <div className="setup-row-head locked">
+          <span className="setup-row-label">{label}</span>
+          {summaryNode}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`setup-row${open ? ' open' : ''}`}>
       <button
@@ -31,14 +53,7 @@ export function SetupRow({ label, summary, tail, open, onToggle, children }: Pro
         aria-expanded={open}
       >
         <span className="setup-row-label">{label}</span>
-        {tail ? (
-          <span className="setup-row-summary has-tail">
-            <span className="setup-row-summary-main">{summary}</span>
-            <span className="setup-row-tail"> · {tail}</span>
-          </span>
-        ) : (
-          <span className="setup-row-summary">{summary}</span>
-        )}
+        {summaryNode}
         <span className="setup-row-chevron" aria-hidden="true">
           ›
         </span>

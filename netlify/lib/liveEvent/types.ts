@@ -32,6 +32,10 @@ export interface LiveEventRecord {
   updatedAt: number;
   expiresAt: number;
   name: string;
+  /** Absent = 'individual'. */
+  format?: 'individual' | 'scramble';
+  /** Scramble events only: minimum tee shots per player shared across teams. */
+  minDrives?: number;
   course?: string;
   holes: EventHoleRecord[];
   slope?: number;
@@ -49,9 +53,17 @@ export interface PublicLiveEvent extends Omit<LiveEventRecord, 'groups'> {
   })[];
 }
 
+export interface LiveEventEntry {
+  record: LiveEventRecord;
+  etag?: string;
+}
+
 export interface LiveEventStore {
   get(code: string): Promise<LiveEventRecord | null>;
-  set(code: string, record: LiveEventRecord): Promise<void>;
+  /** Optional read returning an ETag so concurrent group joins can use compare-and-swap. */
+  getWithEtag?(code: string): Promise<LiveEventEntry | null>;
+  /** Returns `false` when `onlyIfMatch` fails due to a concurrent write. */
+  set(code: string, record: LiveEventRecord, onlyIfMatch?: string): Promise<boolean | void>;
   delete(code: string): Promise<void>;
 }
 

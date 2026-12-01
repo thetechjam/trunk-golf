@@ -77,9 +77,11 @@ interface Props {
    * round is not on it yet, tries again to put it there.
    */
   onEvent?: () => void;
+  /** True while the round is actively creating/joining its event board. */
+  linkingEvent?: boolean;
 }
 
-export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
+export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent = false }: Props) {
   // Resume where scoring left off, not on hole 1.
   const [idx, setIdx] = useState(() => resumeHole(round));
   // A finished round opens on the scorecard — you're reviewing, not scoring.
@@ -469,12 +471,15 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
             {round.event && onEvent && (
               <button
                 type="button"
-                className={`live-pill event-pill${round.event.code ? ' active' : ' offline'}`}
+                className={`live-pill event-pill${round.event.code ? ' active' : linkingEvent ? '' : ' offline'}`}
+                aria-busy={linkingEvent || undefined}
                 onClick={onEvent}
                 aria-label={
                   round.event.code
                     ? `${round.event.name} event board`
-                    : `${round.event.name}: not on the event board yet. Try again`
+                    : linkingEvent
+                      ? `${round.event.name}: connecting to the event board`
+                      : `${round.event.name}: not on the event board yet. Try again`
                 }
               >
                 Event

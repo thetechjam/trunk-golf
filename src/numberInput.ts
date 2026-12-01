@@ -17,6 +17,9 @@ export const MAX_WOLF_MULTIPLIER = 10;
 /** A stake per point, skin or match. Beyond this is a typo, not a bet. */
 export const MAX_STAKE = 10_000;
 
+/** Max per-player event buy-in; matches `MAX_BUY_IN` in the live-event handler. */
+export const MAX_EVENT_BUY_IN = 1000;
+
 const parse = (raw: string): number | null => {
   if (raw.trim() === '') return null;
   const n = Number(raw);
@@ -36,14 +39,14 @@ export function isWolfMultiplier(v: unknown): v is number {
 }
 
 /**
- * A stake: never negative, at most MAX_STAKE, kept to the cent. A blank box is
- * no stake, which is 0, as it always has been.
+ * A stake: never negative, at most `max` (default MAX_STAKE), kept to the cent.
+ * A blank box is no stake, which is 0, as it always has been.
  */
-export function stakeAmount(raw: string): number | null {
+export function stakeAmount(raw: string, max: number = MAX_STAKE): number | null {
   if (raw.trim() === '') return 0;
   const n = parse(raw);
   if (n == null) return null;
-  return Math.min(Math.max(0, Math.round(n * 100) / 100), MAX_STAKE);
+  return Math.min(Math.max(0, Math.round(n * 100) / 100), max);
 }
 
 /**

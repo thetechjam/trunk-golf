@@ -1,7 +1,9 @@
-import type { EventPots, Hole, Round, RoundEvent } from './types';
+import type { EventFormat, EventPots, Hole, Round, RoundEvent } from './types';
 import type { EventInfo } from './event';
 import { groupLabel } from './event';
 import { createLiveRoom, initialScoreTimestamps } from './liveSync';
+
+const EVENT_CODE_RE = /^[A-Z0-9]{6,12}$/;
 
 /** Parses `#event=CODE` from a URL hash. */
 export function eventFromHash(hash: string): string | null {
@@ -9,7 +11,27 @@ export function eventFromHash(hash: string): string | null {
   if (!clean) return null;
   const raw = new URLSearchParams(clean).get('event');
   const code = raw?.trim().toUpperCase();
-  return code && /^[A-Z0-9]{6,12}$/.test(code) ? code : null;
+  return code && EVENT_CODE_RE.test(code) ? code : null;
+}
+
+/**
+ * Extracts a valid event code from either a bare code (tolerating spaces or
+ * hyphens, e.g. `ABCD-2345`) or a pasted invite URL (`https://trunk.golf/#event=ABCD2345`).
+ */
+export function parseEventCode(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const hashIdx = trimmed.indexOf('#');
+  if (hashIdx >= 0) {
+    const fromHash = eventFromHash(trimmed.slice(hashIdx));
+    if (fromHash) return fromHash;
+  }
+  if (trimmed.toLowerCase().includes('event=')) {
+    const fromParam = eventFromHash(trimmed.slice(trimmed.toLowerCase().indexOf('event=')));
+    if (fromParam) return fromParam;
+  }
+  const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
+  return EVENT_CODE_RE.test(compact) ? compact : null;
 }
 
 /** The link that opens an event's board, and from there a group's own card. */
@@ -41,6 +63,8 @@ export async function fetchEvent(code: string): Promise<FetchEventResult> {
 
 interface NewEvent {
   name: string;
+  format?: EventFormat;
+  minDrives?: number;
   course?: string;
   holes: Hole[];
   slope?: number;
@@ -49,18 +73,28 @@ interface NewEvent {
   pots: EventPots;
 }
 
-async function createEvent(event: NewEvent): Promise<string | null> {
+async function createEvent(
+  event: NewEvent
+): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
   try {
     const res = await fetch('/api/live-event', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(event),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const msg = (await res.json().catch(() => null))?.error;
+      return {
+        ok: false,
+        error: typeof msg === 'string' ? msg : 'Could not create the event. Check your signal and try again.',
+      };
+    }
     const data = (await res.json()) as { code?: unknown };
-    return typeof data.code === 'string' ? data.code : null;
+    return typeof data.code === 'string'
+      ? { ok: true, code: data.code }
+      : { ok: false, error: 'Could not create the event. Check your signal and try again.' };
   } catch {
-    return null;
+    return { ok: false, error: 'Could not create the event. Check your signal and try again.' };
   }
 }
 
@@ -109,23 +143,30 @@ export async function linkRoundToEvent(round: Round): Promise<LinkResult> {
 
   let linked: RoundEvent = event;
   if (!linked.code) {
-    const code = await createEvent({
+    // Store holes in canonical hole-number order so a shotgun-rotated starting
+    // group does not rotate the event card or skins carry order for other groups.
+    const orderedHoles = [...round.holes].sort((a, b) => a.number - b.number);
+    const minDrives =
+      event.format === 'scramble' ? (round.options.scramble?.minDrives ?? event.minDrives) : undefined;
+    const created = await createEvent({
       name: event.name,
+      ...(event.format === 'scramble' ? { format: 'scramble' } : {}),
+      ...(minDrives ? { minDrives } : {}),
       course: round.course,
-      holes: round.holes,
+      holes: orderedHoles,
       slope: round.slope,
       rating: round.rating,
       ratingHoles: round.ratingHoles,
       pots: event.pots,
     });
-    if (!code) {
+    if (!created.ok) {
       return {
         ok: false,
-        error: 'Could not create the event. Check your signal and try again.',
+        error: created.error,
         link: { live, event },
       };
     }
-    linked = { ...event, code };
+    linked = { ...event, ...(minDrives ? { minDrives } : {}), code: created.code };
   }
 
   const joined = await joinEvent(linked.code as string, live.code, groupLabel(round));

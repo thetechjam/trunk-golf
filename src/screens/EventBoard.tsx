@@ -28,7 +28,8 @@ interface Props {
 }
 
 /** Slower than a single live round: one read here fetches every group's room. */
-const POLL_MS = 8000;
+const POLL_MS = 12_000;
+const MAX_POLL_MS = 48_000;
 
 /**
  * An event's board, opened from `#event=CODE` or from a round that is in one.
@@ -54,28 +55,53 @@ export function EventBoard({
 
   useEffect(() => {
     let alive = true;
+    let delay = POLL_MS;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const schedule = () => {
+      if (!alive) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'visible') void load();
+        else schedule();
+      }, delay);
+    };
+
     const load = async () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
       const res = await fetchEvent(code);
       if (!alive) return;
       if (res.status === 'ok') {
         setEvent(res.event);
         setState('live');
+        delay = POLL_MS;
+        schedule();
+      } else if (res.status === 'expired') {
+        setState('expired');
       } else {
-        setState(res.status);
+        setState('offline');
+        delay = Math.min(delay * 2, MAX_POLL_MS);
+        schedule();
       }
     };
+
     void load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, POLL_MS);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') void load();
+    const wake = () => {
+      if (document.visibilityState === 'visible') {
+        delay = POLL_MS;
+        void load();
+      }
     };
-    document.addEventListener('visibilitychange', onVis);
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
     return () => {
       alive = false;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVis);
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
     };
   }, [code]);
 
@@ -138,6 +164,8 @@ export function EventBoard({
   const skinWinners = board.rows.filter((r) => r.skins > 0).sort((a, b) => b.skins - a.skins);
   const money = board.lowPot > 0 || board.skinsPot > 0;
   const projected = board.final ? '' : ' if it ended now';
+  const scramble = board.scramble;
+  const unit = scramble ? 'team' : 'group';
 
   return (
     <div className="screen event-board">
@@ -149,7 +177,15 @@ export function EventBoard({
           {board.final ? 'Final' : state === 'offline' ? 'Reconnecting…' : 'Live'}
         </span>
         <span className="live-viewer-meta">
-          {[event.course, count(board.players, 'player'), count(event.groups.length, 'group')]
+          {(scramble
+            ? [
+                event.course,
+                'Scramble',
+                count(board.players, 'team'),
+                event.minDrives ? `${event.minDrives} drive${event.minDrives > 1 ? 's' : ''} each` : '',
+              ]
+            : [event.course, count(board.players, 'player'), count(event.groups.length, 'group')]
+          )
             .filter(Boolean)
             .join(' · ')}
         </span>
@@ -161,18 +197,18 @@ export function EventBoard({
         </button>
       ) : (
         <button type="button" className="btn-primary big" onClick={() => onJoin(event)}>
-          Score my group
+          Score my {unit}
         </button>
       )}
 
       {mineMissing && onLinkMine && (
         <div className="unkept" role="status">
           <div className="unkept-text">
-            <strong>Your group isn’t on the board yet</strong>
+            <strong>Your {unit} isn’t on the board yet</strong>
             <span>It needs signal once to join.</span>
           </div>
           <button type="button" className="btn-secondary" onClick={onLinkMine}>
-            Add my group
+            Add my {unit}
           </button>
         </div>
       )}
@@ -187,7 +223,7 @@ export function EventBoard({
         {ranked.length === 0 ? (
           <p className="hint">
             {board.players === 0
-              ? 'No groups yet. Share the link below and each group adds itself.'
+              ? `No ${unit}s yet. Share the link below and each ${unit} adds itself.`
               : 'Nobody has scored a hole yet.'}
           </p>
         ) : (
@@ -230,7 +266,13 @@ export function EventBoard({
         </div>
         {skinWinners.length === 0 ? (
           <p className="hint">
-            No skins yet. A hole pays once every group has played it and one player has it alone.
+            {board.final
+              ? board.skinsPot > 0
+                ? 'No skins were won — skins buy-ins return.'
+                : 'No skins were won.'
+              : scramble
+                ? 'No skins yet. A hole pays once every team has played it and one team has it alone.'
+                : 'No skins yet. A hole pays once every group has played it and one player has it alone.'}
           </p>
         ) : (
           <>
@@ -247,7 +289,7 @@ export function EventBoard({
               ))}
             </ol>
             <p className="hint">
-              {board.skinsStatus}. A hole counts once every group has played it.
+              {board.skinsStatus}. A hole counts once every {unit} has played it.
             </p>
           </>
         )}
@@ -275,14 +317,19 @@ export function EventBoard({
               ))}
           </ol>
           <p className="hint">
-            {board.final ? 'Final.' : 'As it stands.'} Each group’s own games are settled on its own
-            card and are not in these figures.
+            {board.final ? 'Final.' : 'As it stands.'}
+            {board.skinsPot > 0 && board.skinsWon === 0
+              ? board.final
+                ? ' No skins were won, so skins buy-ins return.'
+                : ' Skins buy-ins are held out until a skin is won.'
+              : ''}
+            {!scramble && ' Each group’s own games are settled on its own card and are not in these figures.'}
           </p>
         </section>
       )}
 
       <section className="card event-groups" aria-labelledby="event-groups-h">
-        <h2 id="event-groups-h">Groups</h2>
+        <h2 id="event-groups-h">{scramble ? 'Teams' : 'Groups'}</h2>
         {event.groups.length === 0 ? (
           <p className="hint">None yet.</p>
         ) : (
@@ -291,7 +338,11 @@ export function EventBoard({
               <li key={g.room}>
                 <span className="event-name">{g.label}</span>
                 <span className="event-group">
-                  {g.round ? g.round.players.map((p) => p.name).join(', ') : ''}
+                  {g.round
+                    ? scramble && g.round.options.scramble?.teams.length
+                      ? g.round.options.scramble.teams.flatMap((t) => t.members).join(', ')
+                      : g.round.players.map((p) => p.name).join(', ')
+                    : ''}
                 </span>
                 <span className="event-thru">{groupProgress(g.round, event.holes)}</span>
               </li>
@@ -299,10 +350,11 @@ export function EventBoard({
           </ul>
         )}
 
-        <h3>Invite a group</h3>
+        <h3>Invite a {unit}</h3>
         <p className="hint">
-          Send this link to one person in each group. They tap “Score my group” and their card
-          joins this board. Anyone else with it can watch. Code {code}.
+          {scramble
+            ? `Send this link to one person on each team. They tap “Score my team” and their card joins this board. Anyone else with it can watch. Code ${code}.`
+            : `Send this link to one person in each group. They tap “Score my group” and their card joins this board. Anyone else with it can watch. Code ${code}.`}
         </p>
         <div className="live-actions">
           <button

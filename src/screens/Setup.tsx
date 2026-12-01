@@ -4,6 +4,7 @@ import type { Round, Player, GameType, TeamSetup, RoundTrip, RoundEvent, SavedCr
 import { DEFAULT_OPTIONS } from '../types';
 import { GAMES } from '../games';
 import { canScoreNet, usesHandicap } from '../games/scoring';
+import { formatMoney } from '../games/settlement';
 import { wolfForHole } from '../games/wolf';
 import { effectiveSide, assignmentOf, type Assign } from '../components/TeamPicker';
 import {
@@ -133,9 +134,16 @@ export function Setup({
   const [allowanceByGame, setAllowanceByGame] = useState<Partial<Record<GameType, number>>>(
     () => remembered?.allowanceByGame ?? {}
   );
-  const [games, setGames] = useState<GameType[]>(() => (game ? [game] : remembered?.games ?? ['skins']));
+  // In an event, the whole-field leaderboard & skins pot are already the main
+  // action — start the group cleanly on unstaked Stroke Play rather than
+  // silently carrying over last round's private money stakes (e.g. $5 Skins).
+  const [games, setGames] = useState<GameType[]>(() =>
+    game ? [game] : event ? ['strokePlay'] : (remembered?.games ?? ['skins'])
+  );
   const [options, setOptions] = useState(() => {
-    const o = { ...DEFAULT_OPTIONS, ...(remembered?.options ?? {}) };
+    const o = event
+      ? { ...DEFAULT_OPTIONS, stakes: {} }
+      : { ...DEFAULT_OPTIONS, ...(remembered?.options ?? {}) };
     // A round saved before the multiplier fields were checked can carry a 0,
     // a negative or a fraction; last time is remembered, not its typos.
     if (!isWolfMultiplier(o.loneWolfMultiplier)) o.loneWolfMultiplier = DEFAULT_OPTIONS.loneWolfMultiplier;
@@ -209,7 +217,10 @@ export function Setup({
   // this session must not reshuffle the screen underneath the user.
   // Open too when a rules page sent the user here for one game: the stake is
   // the next thing they will want, and it lives in that row.
+  // When creating a new event, expand Course so the organizer confirms the
+  // card that will become immutable for every group that joins.
   const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
+    course: Boolean(event && !event.template),
     games: isFirstEverRound(savedRounds) || game != null,
   }));
 
@@ -257,6 +268,9 @@ export function Setup({
   const crew = lastCrew(savedRounds);
   const roster = buildRoster(savedRounds);
 
+  const eventNet = Boolean(event?.pots.net);
+  const courseLocked = Boolean(event?.template);
+
   /** Applies a parsed natural-language quick setup prompt onto the form. */
   const applyQuickSetup = (parsed: ParsedRoundSetup) => {
     setError('');
@@ -302,14 +316,14 @@ export function Setup({
       }));
     }
 
-    if (parsed.holeCount !== undefined) {
+    if (!courseLocked && parsed.holeCount !== undefined) {
       dispatch({ type: 'holeCount', count: parsed.holeCount });
       if (parsed.holeCount === 9 && parsed.nine) {
         dispatch({ type: 'nine', nine: parsed.nine });
       }
     }
 
-    if (parsed.course) {
+    if (!courseLocked && parsed.course) {
       const targetName = parsed.course;
       setCardFromLast(false);
       dispatch({ type: 'course', name: targetName });
@@ -420,13 +434,14 @@ export function Setup({
   // a collapsed row is not a place a warning can live.
   //
   // Only when an Index could matter: some selected game uses handicaps and
-  // has not had net scoring switched off. Otherwise the missing slope costs
-  // nothing and the warning is noise.
-  const showNet = games.some(usesHandicap);
-  // Quota has no gross/net choice and always spends the handicap.
-  const netMatters = games.some(
-    (g) => usesHandicap(g) && (!canScoreNet(g) || netByGame[g] !== false)
-  );
+  // has not had net scoring switched off, or the event's pots are scored net.
+  // Otherwise the missing slope costs nothing and the warning is noise.
+  const showNet = eventNet || games.some(usesHandicap);
+  // Quota has no gross/net choice and always spends the handicap; a net event
+  // always spends handicaps on the field board too.
+  const netMatters =
+    eventNet ||
+    games.some((g) => usesHandicap(g) && (!canScoreNet(g) || netByGame[g] !== false));
   const indexWaiting =
     !rated &&
     showNet &&
@@ -439,19 +454,23 @@ export function Setup({
   // Strokes that land on particular holes, and no hole has a stroke index to
   // say which: they fall in hole order (games/handicap.ts strokeIndexMap). A
   // net stroke-play total is the same whichever holes they fall on, so it
-  // alone does not count. A partial or broken set has its own note.
+  // alone does not count. A net event always scores field skins per hole, so
+  // stroke indexes matter there too. A partial or broken set has its own note.
   const strokesPerHole =
-    games.some(
-      (g) =>
-        g !== 'strokePlay' &&
-        usesHandicap(g) &&
-        (!canScoreNet(g) || netByGame[g] !== false)
-    ) &&
+    (eventNet ||
+      games.some(
+        (g) =>
+          g !== 'strokePlay' &&
+          usesHandicap(g) &&
+          (!canScoreNet(g) || netByGame[g] !== false)
+      )) &&
     namedPlayers.some((p) => (p.handicap ?? 0) !== 0 || (rated && p.index != null));
   // Indexes still exactly in hole order count as not set: opening the
   // stroke-index editor seeds 1..N, which places the strokes no differently
   // from having none, so the note stays until an index is actually changed.
+  // Suppressed when joining an event whose card is locked.
   const showCourseNudge =
+    !courseLocked &&
     strokesPerHole &&
     cs.holes.every((h, i) => typeof h.strokeIndex !== 'number' || h.strokeIndex === i + 1);
   const fixCourse = () => {
@@ -684,7 +703,16 @@ export function Setup({
 
       {event && (
         <p className="hint-inline event-hint">
-          <strong>{event.name}.</strong>{' '}
+          <strong>{event.name}</strong>
+          {(() => {
+            const parts = [
+              event.pots.skins ? `${formatMoney(event.pots.skins)} skins` : '',
+              event.pots.low ? `${formatMoney(event.pots.low)} low` : '',
+              event.pots.net ? 'net' : '',
+            ].filter(Boolean);
+            return parts.length ? ` (${parts.join(' · ')})` : '';
+          })()}
+          .{' '}
           {event.template
             ? 'The course is the event’s. Add your own group, and any games you want between yourselves.'
             : 'Set up your own group and the course. The other groups get a link once you start.'}
@@ -720,7 +748,8 @@ export function Setup({
         <SetupRow
           label="Course"
           summary={courseSummary(cs.course)}
-          open={!!openRows.course}
+          open={!courseLocked && !!openRows.course}
+          locked={courseLocked}
           onToggle={() => toggleRow('course')}
         >
           <CourseSection
@@ -791,7 +820,8 @@ export function Setup({
         <SetupRow
           label="Holes & pars"
           summary={holesSummary(cs.holes)}
-          open={!!openRows.holes}
+          open={!courseLocked && !!openRows.holes}
+          locked={courseLocked}
           onToggle={() => toggleRow('holes')}
         >
           <HolesSection
