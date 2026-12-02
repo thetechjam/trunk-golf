@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { wolfMultiplier, isWolfMultiplier, stakeAmount, wholeStrokes, MAX_STAKE, MAX_WOLF_MULTIPLIER } from './numberInput';
+import {
+  wolfMultiplier,
+  isWolfMultiplier,
+  stakeAmount,
+  wholeStrokes,
+  MAX_STAKE,
+  MAX_EVENT_BUY_IN,
+  MAX_WOLF_MULTIPLIER,
+} from './numberInput';
 
 describe('wolfMultiplier', () => {
   it('stores nothing for a blank box or a lone minus mid-typing', () => {
@@ -31,6 +39,11 @@ describe('stakeAmount', () => {
     expect(stakeAmount('0.125')).toBe(0.13);
     expect(stakeAmount('-5')).toBe(0);
     expect(stakeAmount('1e9')).toBe(MAX_STAKE);
+  });
+
+  it('honors a custom upper cap such as MAX_EVENT_BUY_IN', () => {
+    expect(stakeAmount('1500', MAX_EVENT_BUY_IN)).toBe(MAX_EVENT_BUY_IN);
+    expect(stakeAmount('250', MAX_EVENT_BUY_IN)).toBe(250);
   });
 
   it('stores nothing for text that is not a number', () => {

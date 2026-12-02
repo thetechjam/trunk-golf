@@ -17,10 +17,17 @@ function makeEventStore(context: Context): LiveEventStore {
       const entry = await store.get(code, { type: 'json', consistency: 'strong' });
       return (entry as LiveEventRecord | null) ?? null;
     },
-    async set(code, record) {
-      await store.setJSON(code, record, {
+    async getWithEtag(code) {
+      const entry = await store.getWithMetadata(code, { type: 'json', consistency: 'strong' });
+      if (!entry) return null;
+      return { record: entry.data as LiveEventRecord, etag: entry.etag };
+    },
+    async set(code, record, onlyIfMatch) {
+      const res = await store.setJSON(code, record, {
         metadata: { expiresAt: record.expiresAt, version: record.version },
+        ...(onlyIfMatch ? { onlyIfMatch } : {}),
       });
+      return res.modified;
     },
     async delete(code) {
       await store.delete(code);
@@ -49,5 +56,5 @@ export default (req: Request, context: Context) => {
 
 export const config: Config = {
   path: ['/api/live-event', '/api/live-event/:code'],
-  rateLimit: { windowLimit: 60, windowSize: 60, aggregateBy: ['ip', 'domain'] },
+  rateLimit: { windowLimit: 180, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

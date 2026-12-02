@@ -360,6 +360,9 @@ export interface EventPots {
   net?: boolean;
 }
 
+/** Format of a multi-group event: individual stroke/skins or team scramble. */
+export type EventFormat = 'individual' | 'scramble';
+
 /**
  * The event a round is one group of: a big game over several foursomes, each
  * scoring its own card on its own phone, with one board for the field.
@@ -372,6 +375,10 @@ export interface EventPots {
 export interface RoundEvent {
   code?: string;
   name: string;
+  /** Absent = 'individual'. */
+  format?: EventFormat;
+  /** Scramble events only: required minimum tee shots per team member. */
+  minDrives?: number;
   pots: EventPots;
 }
 

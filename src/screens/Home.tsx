@@ -19,7 +19,7 @@ import {
   ChartIcon,
   ModeScrambleArt,
   ModeTripArt,
-  TrophyIcon,
+  ModeEventArt,
 } from '../icons';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { Walkthrough } from '../components/Walkthrough';
@@ -372,9 +372,9 @@ function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague, onNew
             <MoreRow
               id="home-event-sub"
               label="Event"
-              icon={<TrophyIcon size={30} />}
+              icon={<ModeEventArt size={36} className="art-lift" />}
               name="Event"
-              sub="Several groups, one leaderboard and one skins pot."
+              sub="Several groups or scramble teams, one leaderboard and skins pot."
               onClick={onNewEvent}
             />
           )}

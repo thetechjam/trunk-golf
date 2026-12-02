@@ -1,6 +1,7 @@
-import type { EventPots, Hole, Round } from './types';
+import type { EventFormat, EventPots, Hole, Round } from './types';
 import { DEFAULT_OPTIONS } from './types';
 import { computeSkins } from './games/skins';
+import { isScramble, teamOf } from './games/scramble';
 import { courseHandicapFor, holeScore } from './games/handicap';
 import { formatMoney } from './games/settlement';
 import { formatToPar } from './stats';
@@ -20,6 +21,10 @@ export interface EventInfo {
   version: number;
   expiresAt: number;
   name: string;
+  /** Absent = 'individual'. */
+  format?: EventFormat;
+  /** Scramble events only: minimum tee shots per team member. */
+  minDrives?: number;
   course?: string;
   holes: Hole[];
   slope?: number;
@@ -28,6 +33,9 @@ export interface EventInfo {
   pots: EventPots;
   groups: EventGroup[];
 }
+
+export const isScrambleEvent = (info: Pick<EventInfo, 'format'>): boolean =>
+  info.format === 'scramble';
 
 export interface EventRow {
   /** Unique across the field: the group's room and the player's id in it. */
@@ -54,6 +62,8 @@ export interface EventBoard {
   players: number;
   holes: number;
   net: boolean;
+  /** True when the event is a multi-group scramble (entries are teams). */
+  scramble: boolean;
   /** Every group has finished, so the payouts are the payouts. */
   final: boolean;
   lowPot: number;
@@ -108,13 +118,19 @@ function splitCents(total: number, weights: number[]): number[] {
 export function eventField(info: EventInfo): Round {
   const players: Round['players'] = [];
   const scores: Round['scores'] = {};
+  const pickups: Record<number, string[]> = {};
   for (const h of info.holes) scores[h.number] = {};
   for (const g of info.groups) {
     if (!g.round) continue;
     for (const p of g.round.players) {
       const id = `${g.room}:${p.id}`;
       players.push({ id, name: p.name, handicap: courseHandicapFor(g.round, p) });
-      for (const h of info.holes) scores[h.number][id] = g.round.scores?.[h.number]?.[p.id] ?? null;
+      for (const h of info.holes) {
+        scores[h.number][id] = g.round.scores?.[h.number]?.[p.id] ?? null;
+        if (g.round.pickups?.[h.number]?.includes(p.id)) {
+          (pickups[h.number] ??= []).push(id);
+        }
+      }
     }
   }
   const finished =
@@ -131,6 +147,7 @@ export function eventField(info: EventInfo): Round {
     games: ['skins', 'strokePlay'],
     options: { ...DEFAULT_OPTIONS, useNet: !!info.pots.net },
     scores,
+    ...(Object.keys(pickups).length ? { pickups } : {}),
     wolf: {},
     status: finished ? 'finished' : 'in_progress',
   };
@@ -148,10 +165,17 @@ export function eventField(info: EventInfo): Round {
  * match it.
  */
 export function computeEventBoard(info: EventInfo): EventBoard {
+  const scramble = isScrambleEvent(info);
   const field = eventField(info);
-  const useNet = !!info.pots.net;
+  const useNet = !scramble && !!info.pots.net;
   const groupOf = new Map<string, string>();
-  for (const g of info.groups) for (const p of g.round?.players ?? []) groupOf.set(`${g.room}:${p.id}`, g.label);
+  for (const g of info.groups) {
+    if (!g.round) continue;
+    for (const p of g.round.players) {
+      const members = scramble ? teamOf(g.round, p.id)?.members.join(', ') : undefined;
+      groupOf.set(`${g.room}:${p.id}`, members || g.label);
+    }
+  }
 
   const skins = computeSkins(field);
   const skinsBy = new Map(skins.standings.map((s) => [s.playerId, s.value]));
@@ -217,7 +241,12 @@ export function computeEventBoard(info: EventInfo): EventBoard {
 
   const skinsWon = rows.reduce((n, r) => n + r.skins, 0);
   const skinCents = splitCents(skinsPotCents, rows.map((r) => r.skins));
-  const buyIn = (info.pots.low ?? 0) + (info.pots.skins ?? 0);
+  // Only charge a pot's buy-in when that pot actually has a payout to distribute,
+  // so net totals stay zero-sum (e.g. if every hole ties and 0 skins are won,
+  // skins buy-ins return rather than vanishing into negative net figures).
+  const activeLowBuyIn = ranked.length > 0 ? (info.pots.low ?? 0) : 0;
+  const activeSkinsBuyIn = skinsWon > 0 ? (info.pots.skins ?? 0) : 0;
+  const buyIn = activeLowBuyIn + activeSkinsBuyIn;
   rows.forEach((r, i) => {
     r.skinsPay = skinCents[i] / 100;
     r.net = Math.round((r.lowPay + r.skinsPay - buyIn) * 100) / 100;
@@ -228,6 +257,7 @@ export function computeEventBoard(info: EventInfo): EventBoard {
     players,
     holes: info.holes.length,
     net: useNet,
+    scramble,
     final: field.status === 'finished',
     lowPot: lowPotCents / 100,
     skinsPot: skinsPotCents / 100,
@@ -239,6 +269,12 @@ export function computeEventBoard(info: EventInfo): EventBoard {
 
 /** What a group is called on the board when it was not given a name. */
 export function groupLabel(round: Round): string {
+  if (isScramble(round)) {
+    const names = round.players.map((p) => p.name.trim()).filter(Boolean);
+    if (names.length === 1) return names[0];
+    if (names.length > 1) return names.join(' / ');
+    return 'Team';
+  }
   const first = round.players[0]?.name.trim();
   return first ? `${first}’s group` : 'Group';
 }
@@ -256,9 +292,10 @@ export function groupProgress(round: Round | null, holes: Hole[]): string {
 /** The board as plain text, for the group chat. */
 export function eventSummary(info: EventInfo, board: EventBoard): string {
   const lines = [`${info.name}${info.course ? ` — ${info.course}` : ''}`];
-  lines.push(
-    `${count(board.players, 'player')} · ${count(info.groups.length, 'group')}${board.final ? ' · Final' : ' · In play'}`
-  );
+  const meta = board.scramble
+    ? ['Scramble', count(board.players, 'team'), board.final ? 'Final' : 'In play']
+    : [count(board.players, 'player'), count(info.groups.length, 'group'), board.final ? 'Final' : 'In play'];
+  lines.push(meta.join(' · '));
   lines.push('');
   lines.push(board.net ? 'Leaderboard (net)' : 'Leaderboard');
   for (const r of board.rows.filter((x) => x.thru > 0).slice(0, 10)) {

@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
-import type { GameType, Round, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
+import type { GameType, Round, RoundEvent, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
-import { eventFromHash, eventTemplate, linkRoundToEvent } from './eventSync';
+import { eventFromHash, eventShareUrl, eventTemplate, linkRoundToEvent } from './eventSync';
+import { shareBase } from './oldHost';
+import { sendLink } from './shareTarget';
 import { sampleRound } from './sampleRound';
 import { gameFromSearch, withoutGame } from './deepLink';
 import { Home } from './screens/Home';
@@ -104,8 +106,16 @@ export default function App() {
    * Event, or one being joined from its board. App state, never stored.
    */
   const [setupEvent, setSetupEvent] = useState<SetupEvent | null>(null);
+  /** Preserved New Event form values if the organizer taps Back from Step 2. */
+  const [eventDraft, setEventDraft] = useState<RoundEvent | null>(null);
   /** Why a round could not be put on its event's board, until it is. */
   const [eventError, setEventError] = useState<string | null>(null);
+  /** Newly created event waiting for the organizer to share its invite link. */
+  const [eventReady, setEventReady] = useState<{ code: string; name: string } | null>(null);
+  const [eventReadyCopied, setEventReadyCopied] = useState(false);
+  /** Round id currently linking to an event, so concurrent taps share one request. */
+  const [linkingEventId, setLinkingEventId] = useState<string | null>(null);
+  const linkingEventRef = useRef<Map<string, Promise<Round>>>(new Map());
   const [round, setRound] = useState<Round | null>(null);
   /**
    * The finished round New Round fills itself in from, after Home's "Play
@@ -572,6 +582,17 @@ export default function App() {
     goTo('setup');
   };
 
+  /** Scramble Setup with nothing carried over, optionally attached to a scramble event. */
+  const startNewScramble = (event: SetupEvent | null = null) => {
+    setAgain(null);
+    setStartTrip(false);
+    setInitialTrip(null);
+    setSetupGame(null);
+    setSetupEvent(event);
+    load(null);
+    goTo('scrambleSetup');
+  };
+
   /**
    * Puts a round on its event's board: its live room, the event, and its
    * place in it. Run when the round starts and again from the card's Event
@@ -581,14 +602,31 @@ export default function App() {
    * laid over the round as storage holds it then, not as it was when this
    * began — a score entered meanwhile must not be undone by the answer.
    */
-  const linkEvent = async (started: Round): Promise<Round> => {
-    const res = await linkRoundToEvent(started);
-    const latest = getRound(started.id) ?? started;
-    const linked: Round = { ...latest, ...res.link };
-    setUnsaved(!saveRound(linked));
-    setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
-    setEventError(res.ok ? null : res.error);
-    return linked;
+  const linkEvent = (started: Round): Promise<Round> => {
+    const inflight = linkingEventRef.current.get(started.id);
+    if (inflight) return inflight;
+    const creating = !started.event?.code;
+    setLinkingEventId(started.id);
+    const task = (async () => {
+      try {
+        const res = await linkRoundToEvent(started);
+        const latest = getRound(started.id) ?? started;
+        const linked: Round = { ...latest, ...res.link };
+        setUnsaved(!saveRound(linked));
+        setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
+        setEventError(res.ok ? null : res.error);
+        if (creating && res.ok && res.link.event?.code) {
+          setEventReady({ code: res.link.event.code, name: res.link.event.name });
+          setEventReadyCopied(false);
+        }
+        return linked;
+      } finally {
+        linkingEventRef.current.delete(started.id);
+        setLinkingEventId((cur) => (cur === started.id ? null : cur));
+      }
+    })();
+    linkingEventRef.current.set(started.id, task);
+    return task;
   };
 
   const openEvent = (code: string) => {
@@ -785,6 +823,40 @@ export default function App() {
         </div>
       )}
 
+      {eventReady && view === 'play' && round?.event?.code === eventReady.code && (
+        <div className="sample-banner event-ready-banner" role="status">
+          <span>
+            <strong>{eventReady.name} is live.</strong> Code {eventReady.code} — send the link to
+            the other {round.event.format === 'scramble' ? 'teams' : 'groups'}.
+          </span>
+          <div className="event-ready-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                const shareUrl = eventShareUrl(shareBase(window.location.href), eventReady.code);
+                void sendLink(shareUrl).then((copied) => {
+                  if (copied) {
+                    setEventReadyCopied(true);
+                    setTimeout(() => setEventReadyCopied(false), 2000);
+                  }
+                });
+              }}
+            >
+              {eventReadyCopied ? 'Copied!' : 'Share link'}
+            </button>
+            <button
+              type="button"
+              className="btn-ghost event-ready-dismiss"
+              aria-label="Dismiss event invite banner"
+              onClick={() => setEventReady(null)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
       {round?.sample && (view === 'play' || view === 'results') && (
         <div className="sample-banner" role="status">
           <span>
@@ -808,7 +880,10 @@ export default function App() {
       {view === 'home' && (
         <Home
           onNew={() => startNew()}
-          onNewEvent={() => goTo('eventSetup')}
+          onNewEvent={() => {
+            setEventDraft(null);
+            goTo('eventSetup');
+          }}
           onSample={() => {
             load(sampleRound());
             goTo('play');
@@ -839,13 +914,7 @@ export default function App() {
             load(null);
             goTo('leagueSetup');
           }}
-          onNewScramble={() => {
-            setAgain(null);
-            setStartTrip(false);
-            setInitialTrip(null);
-            load(null);
-            goTo('scrambleSetup');
-          }}
+          onNewScramble={() => startNewScramble()}
           onResume={(r) => {
             load(r);
             goTo('play');
@@ -918,13 +987,27 @@ export default function App() {
           initialTrip={initialTrip}
           event={setupEvent}
           game={setupGame}
-          onCancel={() => goTo('home')}
+          onCancel={() => {
+            if (setupEvent?.code) {
+              setEventCode(setupEvent.code);
+              setSetupEvent(null);
+              goTo('event');
+            } else if (setupEvent) {
+              setEventDraft({ name: setupEvent.name, pots: setupEvent.pots });
+              setSetupEvent(null);
+              goTo('eventSetup');
+            } else {
+              goTo('home');
+            }
+          }}
           onStart={(r) => {
             load(r);
             persistRound(r);
             setSetupEvent(null);
+            setEventDraft(null);
             setSetupGame(null);
             setEventError(null);
+            setEventReady(null);
             // The card opens at once; the event's rooms are made behind it.
             if (r.event) void linkEvent(r);
             // In place of Setup: Back from a round just started goes Home.
@@ -958,10 +1041,33 @@ export default function App() {
 
       {view === 'scrambleSetup' && (
         <ScrambleSetup
-          onCancel={() => goTo('home')}
+          event={setupEvent}
+          onCancel={() => {
+            if (setupEvent?.code) {
+              setEventCode(setupEvent.code);
+              setSetupEvent(null);
+              goTo('event');
+            } else if (setupEvent) {
+              setEventDraft({
+                name: setupEvent.name,
+                format: setupEvent.format,
+                minDrives: setupEvent.minDrives,
+                pots: setupEvent.pots,
+              });
+              setSetupEvent(null);
+              goTo('eventSetup');
+            } else {
+              goTo('home');
+            }
+          }}
           onStart={(r) => {
             load(r);
             persistRound(r);
+            setSetupEvent(null);
+            setEventDraft(null);
+            setEventError(null);
+            setEventReady(null);
+            if (r.event) void linkEvent(r);
             nav.replace('play');
           }}
         />
@@ -974,14 +1080,26 @@ export default function App() {
           onFinish={finish}
           onExit={() => goTo('home')}
           onEvent={eventFromCard}
+          linkingEvent={linkingEventId === round.id}
         />
       )}
 
       {view === 'eventSetup' && (
         <EventSetup
-          onCancel={() => goTo('home')}
-          onNext={(event) => startNew(event)}
-          onOpenCode={openEvent}
+          initial={eventDraft}
+          onCancel={() => {
+            setEventDraft(null);
+            goTo('home');
+          }}
+          onNext={(event) => {
+            setEventDraft(event);
+            if (event.format === 'scramble') startNewScramble(event);
+            else startNew(event);
+          }}
+          onOpenCode={(code) => {
+            setEventDraft(null);
+            openEvent(code);
+          }}
         />
       )}
 
@@ -995,14 +1113,18 @@ export default function App() {
             load(myEventRound);
             goTo(myEventRound.status === 'finished' ? 'results' : 'play');
           }}
-          onJoin={(info) =>
-            startNew({
+          onJoin={(info) => {
+            const next: SetupEvent = {
               name: info.name,
+              ...(info.format === 'scramble' ? { format: 'scramble' } : {}),
+              ...(info.minDrives ? { minDrives: info.minDrives } : {}),
               pots: info.pots,
               code: info.code,
               template: eventTemplate(info),
-            })
-          }
+            };
+            if (info.format === 'scramble') startNewScramble(next);
+            else startNew(next);
+          }}
           onStartOwn={() => startNew()}
           onLinkMine={() => {
             if (myEventRound) void linkEvent(myEventRound);
