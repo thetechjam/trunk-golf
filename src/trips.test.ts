@@ -7,6 +7,7 @@ import {
   listTrips,
   tripCandidates,
   tripLedger,
+  tripSettleText,
   withTrip,
   ACTIVE_TRIP_DAYS,
 } from './trips';
@@ -174,6 +175,49 @@ describe('a scramble on a trip', () => {
     const loose = round('b', '2027-04-02', { Al: 4, Bo: 5 }, { trip: undefined });
     const offered = tripCandidates([skins, loose, scramble('s', '2027-04-02')], trip);
     expect(offered.map((r) => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('a points round on a trip', () => {
+  /** The same $5 skins round, played for points: 5 points a skin. */
+  const points = (id: string, date: string, cards: Record<string, number>, over: Partial<Round> = {}) => {
+    const r = round(id, date, cards, over);
+    return { ...r, options: { ...r.options, stakeMode: 'points' as const } };
+  };
+
+  it('adds nothing to the trip’s money, as if it were not there', () => {
+    const cash = round('a', '2027-04-01', { Al: 4, Bo: 5, Cy: 5 });
+    // Its points would have moved 90 the other way.
+    const pts = points('b', '2027-04-02', { Al: 5, Bo: 3, Cy: 5 });
+    expect(computeSettlement(pts).transactions.length).toBeGreaterThan(0);
+    expect(tripLedger([cash, pts])).toEqual(tripLedger([cash]));
+  });
+
+  it('leaves a trip of only points rounds with no money and no payments', () => {
+    const ledger = tripLedger([
+      points('a', '2027-04-01', { Al: 3, Bo: 5 }),
+      points('b', '2027-04-02', { Al: 5, Bo: 3 }, { status: 'in_progress' }),
+    ]);
+    expect(ledger.players).toEqual([]);
+    expect(ledger.transactions).toEqual([]);
+    expect(ledger.moneyRounds).toBe(0);
+    // Still a round being played, even with nothing to settle.
+    expect(ledger.unfinished).toBe(1);
+  });
+
+  it('keeps drinks in the trip’s settle-up, as before', () => {
+    const drinks = round('a', '2027-04-01', { Al: 3, Bo: 5 });
+    const asDrinks = { ...drinks, options: { ...drinks.options, stakeMode: 'drinks' as const } };
+    expect(tripLedger([asDrinks])).toEqual(tripLedger([drinks]));
+    expect(tripLedger([asDrinks]).transactions).toHaveLength(1);
+  });
+
+  it('writes a settle-up text with no amounts from points', () => {
+    const rounds = [points('a', '2027-04-01', { Al: 3, Bo: 5 })];
+    const trip = findTrip(rounds, MYRTLE.id)!;
+    const text = tripSettleText(trip, tripLedger(trip.rounds));
+    expect(text).not.toContain('$');
+    expect(text).not.toContain('pays');
   });
 });
 

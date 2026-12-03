@@ -183,6 +183,37 @@ describe('Trip screen', () => {
   });
 });
 
+describe('points rounds on a trip', () => {
+  const points = (id: string, cards: Record<string, number>, over: Partial<Round> = {}) => {
+    const r = round(id, cards, over);
+    return { ...r, options: { ...r.options, stakeMode: 'points' as const } };
+  };
+
+  it('settles only the money rounds, leaving the points round out', () => {
+    store([
+      round('a', { Al: 3, Bo: 5, Cy: 5 }), // Al +90, Bo −45, Cy −45
+      points('b', { Al: 5, Bo: 3, Cy: 5 }), // would be Bo +90 as dollars
+    ]);
+    show();
+    const payments = [...document.querySelectorAll('.payment')].map((p) => p.textContent);
+    expect(payments).toEqual(['Bo pays Al$45', 'Cy pays Al$45']);
+    expect(document.querySelector('.trip-meta')?.textContent).toMatch(/^2 rounds/);
+  });
+
+  it('has nothing to settle on a trip of only points rounds, and says why', () => {
+    store([points('a', { Al: 3, Bo: 5 }), points('b', { Al: 5, Bo: 3 }, { status: 'in_progress' })]);
+    show();
+    expect(document.querySelector('.payment')).toBeNull();
+    expect(document.querySelector('.net-list')).toBeNull();
+    expect(document.querySelector('.trip-share')).toBeNull();
+    expect(document.querySelector('.trip-settle .board-note')?.textContent).toContain(
+      'rounds played for points are a tally'
+    );
+    expect(document.querySelector('.trip-settle')?.textContent).not.toContain('$');
+    expect(document.querySelector('.trip-meta')?.textContent).toContain('1 still in play');
+  });
+});
+
 describe('one person under two names', () => {
   it('asks above the payments, and merging settles them as one', async () => {
     const user = userEvent.setup();

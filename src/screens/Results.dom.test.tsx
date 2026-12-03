@@ -199,6 +199,20 @@ describe('the order of the screen', () => {
     expect(container.querySelector('.settlement .payments')).toBeNull();
     expect(screen.queryByRole('button', { name: /Mark (paid|settled)/i })).toBeNull();
   });
+
+  it('points a trip round to the trip’s settle-up, but not a points round, which is not in it', () => {
+    const trip = { id: 't1', name: 'Myrtle' };
+    const link = (over: Partial<Round>) => {
+      render(
+        <Results round={round({ trip, ...over })} onChange={() => {}} onHome={() => {}} onBackToPlay={() => {}} onTrip={() => {}} />
+      );
+      const text = document.querySelector('.trip-link')?.textContent;
+      cleanup();
+      return text;
+    };
+    expect(link({})).toBe('Part of Myrtle — settle up across the trip›');
+    expect(link({ options: { ...round().options, stakeMode: 'points' } })).toBe('Part of Myrtle›');
+  });
 });
 
 /**

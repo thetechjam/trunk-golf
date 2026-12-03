@@ -26,7 +26,7 @@ import {
   tripSettleText,
   withTrip,
 } from '../trips';
-import { formatMoney, togglePaid, type Transaction } from '../games/settlement';
+import { formatMoney, settlesUp, togglePaid, type Transaction } from '../games/settlement';
 import { seatColor } from '../player';
 import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -299,7 +299,11 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
 
         {ledger.players.length === 0 ? (
           <div className="board-note">
-            No money on these rounds yet. Set stakes on a round and it counts here.
+            {/* "Set stakes" would send someone who set point values off to
+                set them again; points are not added up here at all. */}
+            {trip.rounds.some((r) => !settlesUp(r))
+              ? 'Nothing to settle: rounds played for points are a tally, not money. A round played for cash or drinks counts here.'
+              : 'No money on these rounds yet. Set stakes on a round and it counts here.'}
           </div>
         ) : (
           <>

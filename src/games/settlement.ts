@@ -181,6 +181,18 @@ export function paymentKey(tx: Transaction): string {
   return `${nameKey(tx.from)}>${nameKey(tx.to)}:${Math.round(tx.amount * 100)}`;
 }
 
+/**
+ * Whether this round has payments to make and mark paid.
+ *
+ * Not for a round played for points: points are a tally, and nobody owes
+ * anybody for them, so there is nothing to pay, nothing to mark paid and
+ * nothing to count as unpaid. Drinks are owed and settle up like cash. A
+ * round saved before stake modes existed has no mode and was played for cash.
+ */
+export function settlesUp(round: Round): boolean {
+  return (round.options.stakeMode ?? 'cash') !== 'points';
+}
+
 /** True when this transfer has been marked paid. */
 export function isPaid(paid: readonly string[] | undefined, tx: Transaction): boolean {
   return Boolean(paid?.includes(paymentKey(tx)));
