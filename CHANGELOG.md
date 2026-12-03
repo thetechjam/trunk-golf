@@ -62,6 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The welcome page's privacy note counts four optional server features, not
   three: Events was missing.
 
+### Fixed
+- **A round played for points has no settle-up.** Its card on Home and in
+  History said "3 unpaid" for good, since points are a tally and there is
+  nothing to mark paid; and on a trip its points were added to the trip's
+  money as dollars, making payments nobody owed and an unpaid tag on the trip.
+  Points rounds now carry no paid tag and stay out of a trip's money
+  (`settlesUp` in `src/games/settlement.ts`). Nothing stored changes: a round
+  switched back to cash shows its paid marks again.
+
 ## [2.0.0] - 2026-11-30
 
 Trunk v2: a daylight-ready Clubhouse redesign, three new side games (**Nine Point**, **Sixes**, **Bingo Bango Bongo**), **Zero-App Live Links** for spectators and Cart 2 co-scoring, **First-Tee Intelligence** (GPS nearby courses, tee presets, quick-type and voice setup, smart spread recommendations), **Saved Crews**, **Running Tab** unpaid balances, **Ryder Cup** multi-round trips, **Thermal Trunk Receipt** share cards, **Money Swing** charts, **Cash / Points / Drinks** stake modes, **Bar Tab** splitting, and **Cash App / Venmo / Apple Cash / Zelle** settlement rails — all still local-first with zero accounts.

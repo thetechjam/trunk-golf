@@ -11,6 +11,7 @@ import {
   paymentKey,
   paymentNote,
   settleBalances,
+  settlesUp,
   togglePaid,
   unitFor,
   venmoUrl,
@@ -1012,5 +1013,23 @@ describe('payment tracking, Venmo links, and copy text', () => {
     expect(computeBarTab({}, 80)).toBeNull();
     expect(computeBarTab({ Al: 10, Bo: -10 }, 0)).toBeNull();
     expect(computeBarTab({ Al: 10, Bo: -10 }, -20)).toBeNull();
+  });
+});
+
+describe('settlesUp', () => {
+  const as = (stakeMode?: 'cash' | 'points' | 'drinks') =>
+    makeRound({ games: ['skins'], options: { stakes: { skins: 5 }, stakeMode } });
+
+  it('is true for cash, and for a round saved before stake modes', () => {
+    expect(settlesUp(as('cash'))).toBe(true);
+    expect(settlesUp(as())).toBe(true);
+  });
+
+  it('is true for drinks, which are owed', () => {
+    expect(settlesUp(as('drinks'))).toBe(true);
+  });
+
+  it('is false for points, a tally nobody pays', () => {
+    expect(settlesUp(as('points'))).toBe(false);
   });
 });

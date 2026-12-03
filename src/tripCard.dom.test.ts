@@ -95,4 +95,19 @@ describe('the trip settle-up image', () => {
     expect(course).toBeLessThan(signOff);
     expect(signOff).toBe(drawn.length - 1);
   });
+
+  it('draws a points round on the trip without any of its points as money', async () => {
+    const cash = tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 });
+    const pts = tripRound('b', 'True Blue', '2026-10-02', { Al: 5, Bo: 3, Cy: 9 });
+    const points = { ...pts, options: { ...pts.options, stakeMode: 'points' as const } };
+    const trip = findTrip([cash, points], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1–2');
+
+    // The cash round alone: Bo pays Al $45. Cy, only in the points round,
+    // is not in the standings at all.
+    expect(drawn.filter((t) => t.includes('PAYS'))).toEqual(['BO PAYS AL']);
+    expect(drawn.some((t) => t.includes('CY'))).toBe(false);
+    // Still listed among the rounds played.
+    at('TRUE BLUE');
+  });
 });

@@ -5,6 +5,7 @@ import {
   formatSignedMoney,
   isPaid,
   settleBalances,
+  settlesUp,
   type Transaction,
 } from './games/settlement';
 import { computeSkins } from './games/skins';
@@ -147,6 +148,9 @@ export function tripLedger(rounds: Round[]): TripLedger {
     // League nights settle on points; a scramble's money is between teams,
     // and a team is not somebody the trip can send a bill to.
     if (r.options.league || isScramble(r)) continue;
+    // A round played for points is a tally, not money: its points added in
+    // as dollars made payments nobody owes. It still counts in `unfinished`.
+    if (!settlesUp(r)) continue;
     const s = computeSettlement(r);
     if (!s.active) continue;
     moneyRounds += 1;

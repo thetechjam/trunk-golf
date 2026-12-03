@@ -398,4 +398,45 @@ describe('paid badges and past trips in History', () => {
     await user.click(within(tripsSection).getByRole('button', { name: /Winter '26/ }));
     expect(openedTrips).toEqual(['trip-old']);
   });
+
+  it('tags neither a points round nor a trip of points rounds, since nobody pays', () => {
+    const hs = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
+    const scores = Object.fromEntries(hs.map((h) => [h.number, { p1: 3, p2: 5 }]));
+    const pointsRound = round({
+      id: 'pt1',
+      course: 'Cypress Point',
+      date: '2026-09-10',
+      players: [
+        { id: 'p1', name: 'Al' },
+        { id: 'p2', name: 'Bo' },
+      ],
+      holes: hs,
+      games: ['skins'],
+      options: {
+        useNet: false,
+        stablefordMode: 'standard',
+        loneWolfMultiplier: 2,
+        blindWolfMultiplier: 3,
+        stakes: { skins: 5 },
+        stakeMode: 'points',
+      },
+      scores,
+      status: 'finished',
+    });
+    const tripRound = {
+      ...pointsRound,
+      id: 'pt2',
+      course: 'Caledonia',
+      date: '2026-02-01',
+      trip: { id: 'trip-pts', name: 'Points weekend' },
+    };
+
+    localStorage.setItem('press.rounds.v1', JSON.stringify([pointsRound, tripRound]));
+    const { container } = render(
+      <History onBack={() => {}} onResume={() => {}} onViewResults={() => {}} onTrip={() => {}} />
+    );
+
+    expect(screen.getByRole('region', { name: 'Trips' }).textContent).toContain('Points weekend');
+    expect(container.querySelector('.tag.paid, .tag.unpaid')).toBeNull();
+  });
 });
