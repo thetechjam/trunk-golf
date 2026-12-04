@@ -28,8 +28,10 @@ starts empty: save a backup in Safari and restore it there to bring your
 rounds across.
 
 There are no cookies, no tracking pixels, no third-party scripts and no
-usage analytics. The app's own files are cached on your device by a service
-worker so it opens with no signal.
+usage analytics. The one thing on this site that is not Trunk's own is the
+YouTube player on a rules page, which loads only if you tap play (see below).
+The app's own files are cached on your device by a service worker so it opens
+with no signal.
 
 ## What leaves your device, and when
 
@@ -73,6 +75,16 @@ Nothing leaves your device unless you do one of these things:
 - **The settle-up calculator.** The calculator at trunk.golf/calculator/
   runs in your browser and sends nothing: the names and amounts you type are
   not stored or sent anywhere, and closing the page forgets them.
+- **Watching a rules video.** The Wolf rules page (trunk.golf/games/wolf/)
+  has a video. The page shows a picture of it from
+  this site and loads nothing from YouTube. Only if you tap play does your
+  browser load YouTube's player from `www.youtube-nocookie.com` (YouTube's
+  privacy-enhanced mode) inside the page. From then on YouTube, a Google
+  service, receives what any site you open receives (your IP address and
+  browser details), sees that the video is playing on trunk.golf, and may
+  store data in your browser under its own rules: [Google's privacy
+  policy](https://policies.google.com/privacy). Trunk sends YouTube nothing
+  about you or your rounds, and does not learn whether you watched.
 - **Scanning a scorecard.** On New Round, Scan the card sends one photo you
   pick to Trunk's server (a Netlify function at trunk.golf/api/scan-card) and
   on to Anthropic's API, where an AI model reads the pars and stroke indexes
@@ -111,9 +123,10 @@ Nothing leaves your device unless you do one of these things:
 - **Backups.** Back up from Settings writes a plain JSON file containing every
   round, saved course and merged-name record on the device. It is not
   encrypted. You keep it; restoring one merges it back.
-- **Links to other sites.** The tip jar (Buy Me a Coffee) and the
-  OpenStreetMap credit are ordinary links that open those sites, which have
-  their own privacy policies. Nothing is sent to them until you tap.
+- **Links to other sites.** The tip jar (Buy Me a Coffee), the
+  OpenStreetMap credit and the links to YouTube (the videos and the channel)
+  are ordinary links that open those sites, which have their own privacy
+  policies. Nothing is sent to them until you tap.
 
 Trunk is served by Netlify. Like any website, loading or updating the app
 sends ordinary requests for its files, which the host sees as it would for

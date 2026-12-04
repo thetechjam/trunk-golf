@@ -65,12 +65,15 @@
 #     /__forms.html) and the course-search API;
 #   - img-src adds data: and blob: for the share-card canvas and backup
 #     downloads; the QR code is inline SVG, not an image load;
+#   - frame-src: YouTube's privacy-enhanced player, for the video on a rules
+#     page (/games/wolf/). Only a tap on its poster loads it; until then the
+#     frame holds a document from this site. Nothing else may be framed;
 #   - links out (Buy Me a Coffee, OpenStreetMap) are navigations,
 #     which CSP does not govern.
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.opengolfapi.org; manifest-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.opengolfapi.org; manifest-src 'self'; worker-src 'self'; form-action 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"

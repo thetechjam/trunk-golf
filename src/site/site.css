@@ -69,6 +69,11 @@ h3 { font-size: 18px; margin: 26px 0 6px; }
 .fine { font-size: 15px; color: var(--ink-soft); }
 .engine-note { margin: 10px 0 0; padding: 10px 14px; border-left: 3px solid var(--gold); background: #fff; border-radius: 0 10px 10px 0; font-size: 16px; }
 
+/* A rules video: a picture until it is tapped (videoFigure in render.ts). */
+.video { margin: 18px 0 0; }
+.video-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 14px; background: var(--green-900); }
+.video figcaption { margin-top: 8px; font-size: 15px; color: var(--ink-soft); }
+
 /* Tables: never wider than the page. The wrapper scrolls only if a table
    somehow cannot fit, rather than pushing the whole page sideways. */
 .table-wrap { overflow-x: auto; margin: 14px 0; }

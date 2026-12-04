@@ -21,6 +21,17 @@ export interface Faq {
   a: string;
 }
 
+export interface PageVideo {
+  /** The YouTube id, as in youtu.be/<id>. */
+  id: string;
+  /** The video's name, for the frame's title and the play link's label. */
+  title: string;
+  /** One sentence under the video: what it covers. */
+  caption: string;
+  /** The picture shown until play is tapped: a file under public/, at its pixel size. */
+  poster: { src: string; width: number; height: number };
+}
+
 export interface PageCopy {
   /** As it reads in "How to play ___ in golf". */
   name: string;
@@ -34,6 +45,11 @@ export interface PageCopy {
   money: string[];
   faq: Faq[];
   related: PageGame[];
+  /**
+   * An explainer from Trunk's YouTube channel, under the rules. Shown as a
+   * picture from this site until it is tapped (videoFigure in render.ts).
+   */
+  video?: PageVideo;
 }
 
 export const COPY: Record<PageGame, PageCopy> = {
@@ -173,6 +189,12 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['sixes', 'nines', 'skins'],
+    video: {
+      id: 'EJcmDmJy7HI',
+      title: 'How to Play Wolf in Golf',
+      caption: 'The rotation, picking a partner, and going lone or blind, in a minute and a half.',
+      poster: { src: '/games/wolf-video.webp', width: 960, height: 540 },
+    },
   },
 
   vegas: {
