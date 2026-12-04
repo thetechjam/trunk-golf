@@ -134,6 +134,10 @@ export function UpdatePrompt({
   const ownApplyOwed = useRef(false);
   const gaveUp = useRef(false);
   const mounted = useRef(false);
+  /** The takeover has been answered; a second signal for it does nothing. */
+  const answered = useRef(false);
+  /** The worker this tab applied, and the listener waiting on its state. */
+  const watched = useRef<{ worker: ServiceWorker; onState: () => void } | null>(null);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -143,43 +147,90 @@ export function UpdatePrompt({
       registration.current = r ?? null;
       setKnown(r ?? null);
     },
-    /**
-     * The new worker has taken control. The plugin's default is to reload
-     * every tab that saw it waiting — so a second tab opened on Home, applying
-     * by itself, would reload a first tab in the middle of a round. Each tab
-     * decides for itself instead: reload if the user asked for this here, or
-     * a reload costs nothing here now. Otherwise remember that one is owed.
-     *
-     * An apply this tab made without a tap does not count as asking: if the
-     * user has left Home in the moment it took, the reload waits for them to
-     * come back, like any other.
-     *
-     * The plugin keeps the first callback it is given, so everything here is
-     * read through refs.
-     */
-    onNeedReload: () => {
-      const now = latest.current;
-      if (mounted.current && (tapped.current || now.idle || now.linkWaiting)) {
-        doReload();
-        return;
-      }
-      // Whatever this tab applied is finished now: what is left is the reload.
-      ownApplyOwed.current = started.current;
-      started.current = false;
-      oweReload();
-      if (mounted.current) setOwed(true);
-    },
+    // The plugin keeps the first callback it is given, so everything that
+    // answers it is read through refs.
+    onNeedReload: () => takeOver(),
   });
+
+  /**
+   * The new build has taken over. The plugin's default is to reload every
+   * tab that saw it waiting — so a second tab opened on Home, applying by
+   * itself, would reload a first tab in the middle of a round. Each tab
+   * decides for itself instead: reload if the user asked for this here, or a
+   * reload costs nothing here now. Otherwise remember that one is owed.
+   *
+   * An apply this tab made without a tap does not count as asking: if the
+   * user has left Home in the moment it took, the reload waits for them to
+   * come back, like any other.
+   *
+   * Two signals can lead here for one takeover — the plugin's, and the
+   * applied worker reaching `activated` (see `apply`) — so only the first is
+   * answered.
+   */
+  const takeOver = () => {
+    if (answered.current) return;
+    answered.current = true;
+    const now = latest.current;
+    if (mounted.current && (tapped.current || now.idle || now.linkWaiting)) {
+      doReload();
+      return;
+    }
+    // Whatever this tab applied is finished now: what is left is the reload.
+    ownApplyOwed.current = started.current;
+    started.current = false;
+    oweReload();
+    if (mounted.current) setOwed(true);
+  };
+
+  /**
+   * Tells the waiting worker to take over, and watches it do so.
+   *
+   * The plugin only hears of a takeover through the page's controller
+   * changing, and a page no worker controls — the very first visit, before
+   * one was installed — never has one to change: the new build activated and
+   * the page sat there, on "Updating Trunk…" until the limit, or on Home with
+   * nothing said. The worker's own state reaching `activated` is the signal
+   * that reaches every page.
+   *
+   * No waiting worker at all, while one was announced, means it is already
+   * active — another tab applied it, and this page was told nothing. There is
+   * nothing left to apply; the reload is all that is left of the update.
+   */
+  const apply = () => {
+    const r = registration.current;
+    const waiting = r?.waiting;
+    if (r && !waiting) {
+      doReload();
+      return;
+    }
+    if (waiting) {
+      const old = watched.current;
+      old?.worker.removeEventListener('statechange', old.onState);
+      const onState = () => {
+        if (waiting.state === 'activated') takeOver();
+      };
+      waiting.addEventListener('statechange', onState);
+      watched.current = { worker: waiting, onState };
+    }
+    void updateServiceWorker(true);
+  };
 
   const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh, found });
   useLayoutEffect(() => {
     latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh, found };
   });
 
+  // The listener from apply() goes with the prompt, and comes back if the
+  // prompt does: StrictMode unmounts and remounts once, after the apply has
+  // already run and will not run again.
   useEffect(() => {
     mounted.current = true;
+    const w = watched.current;
+    w?.worker.addEventListener('statechange', w.onState);
     return () => {
       mounted.current = false;
+      const left = watched.current;
+      left?.worker.removeEventListener('statechange', left.onState);
     };
   }, []);
 
@@ -262,8 +313,10 @@ export function UpdatePrompt({
       return;
     }
     started.current = true;
-    void updateServiceWorker(true);
-  }, [unasked, linkWaiting, updateServiceWorker]);
+    apply();
+    // apply() reads only refs and the plugin's stable updateServiceWorker.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unasked, linkWaiting]);
 
   /**
    * A link waiting on a newer build: no hope offline or without service
@@ -335,7 +388,7 @@ export function UpdatePrompt({
             onClick={() => {
               tapped.current = true;
               if (owed) doReload();
-              else void updateServiceWorker(true);
+              else apply();
             }}
           >
             Update

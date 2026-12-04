@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 
 /**
  * Whether the app ever finds out there is a new build.
@@ -20,7 +21,25 @@ import userEvent from '@testing-library/user-event';
  */
 
 const update = vi.fn(() => Promise.resolve());
-const registration = { update } as unknown as ServiceWorkerRegistration;
+/** A service worker the tests move through its states. */
+type FakeWorker = ServiceWorker & { state: ServiceWorkerState };
+const fakeWorker = () =>
+  Object.assign(new EventTarget(), { state: 'installed' }) as unknown as FakeWorker;
+/** The waiting worker reaches `activated`, which every page hears. */
+const activate = (w: FakeWorker) =>
+  act(() => {
+    w.state = 'activated';
+    w.dispatchEvent(new Event('statechange'));
+  });
+/** A registration with a new build waiting in it. */
+const withWaiting = () => {
+  const worker = fakeWorker();
+  return { worker, r: { update, waiting: worker } as unknown as ServiceWorkerRegistration };
+};
+/** A registration with nothing waiting: nothing newer, or already active. */
+const bare = { update } as unknown as ServiceWorkerRegistration;
+let waitingWorker: FakeWorker;
+let registration: ServiceWorkerRegistration;
 let captured: ((url: string, r?: ServiceWorkerRegistration) => void) | undefined;
 
 /**
@@ -80,6 +99,7 @@ const setVisibility = (state: 'visible' | 'hidden') => {
 };
 
 beforeEach(() => {
+  ({ worker: waitingWorker, r: registration } = withWaiting());
   update.mockReset();
   update.mockImplementation(() => Promise.resolve());
   sw.updateServiceWorker.mockClear();
@@ -291,7 +311,7 @@ describe('a link waiting on a newer build', () => {
 
   it('gives up when the server has nothing newer', async () => {
     const onNoUpdate = vi.fn();
-    mount({ linkWaiting: true, onNoUpdate });
+    mount({ linkWaiting: true, onNoUpdate }, bare);
     await settle();
     expect(update).toHaveBeenCalledTimes(1);
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
@@ -301,13 +321,13 @@ describe('a link waiting on a newer build', () => {
   it('gives up when the check itself fails', async () => {
     update.mockImplementation(() => Promise.reject(new Error('offline')));
     const onNoUpdate = vi.fn();
-    mount({ linkWaiting: true, onNoUpdate });
+    mount({ linkWaiting: true, onNoUpdate }, bare);
     await settle();
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('applies a newer build it finds, and reloads into it', async () => {
-    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const waiting = withWaiting().r;
     const onNoUpdate = vi.fn();
     mount({ linkWaiting: true, onNoUpdate }, waiting);
     await settle();
@@ -322,7 +342,7 @@ describe('a link waiting on a newer build', () => {
 
   it('applies a build already on its way even when the check itself fails', async () => {
     update.mockImplementation(() => Promise.reject(new Error('offline')));
-    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const waiting = withWaiting().r;
     const onNoUpdate = vi.fn();
     mount({ linkWaiting: true, onNoUpdate }, waiting);
     await settle();
@@ -336,9 +356,13 @@ describe('a link waiting on a newer build', () => {
     render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
     await settle();
     expect(update).not.toHaveBeenCalled();
-    act(() => captured?.('/sw.js', { update, installing: {} } as unknown as ServiceWorkerRegistration));
+    const late = { update, installing: fakeWorker() } as { installing?: ServiceWorker; waiting?: ServiceWorker };
+    act(() => captured?.('/sw.js', late as unknown as ServiceWorkerRegistration));
     await settle();
     expect(update).toHaveBeenCalledTimes(1);
+    // Installed: it moves from installing to waiting, and the plugin says so.
+    late.waiting = late.installing;
+    late.installing = undefined;
     newBuildWaits();
     expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
     expect(onNoUpdate).not.toHaveBeenCalled();
@@ -347,7 +371,7 @@ describe('a link waiting on a newer build', () => {
   it('gives up when the newer build it found was applied a moment ago', async () => {
     // The build the last reload brought could not read the link either.
     sessionStorage.setItem('trunk.autoUpdateAt', String(Date.now()));
-    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const waiting = withWaiting().r;
     const onNoUpdate = vi.fn();
     mount({ linkWaiting: true, onNoUpdate }, waiting);
     await settle();
@@ -360,7 +384,7 @@ describe('a link waiting on a newer build', () => {
     vi.useFakeTimers();
     update.mockImplementation(() => new Promise(() => {}));
     const onNoUpdate = vi.fn();
-    mount({ linkWaiting: true, onNoUpdate });
+    mount({ linkWaiting: true, onNoUpdate }, bare);
     vi.advanceTimersByTime(9_999);
     expect(onNoUpdate).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
@@ -383,7 +407,7 @@ describe('a link waiting on a newer build', () => {
 
   it('gives up at thirty seconds when the applied build never takes over', async () => {
     vi.useFakeTimers();
-    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const waiting = withWaiting().r;
     const onNoUpdate = vi.fn();
     mount({ linkWaiting: true, onNoUpdate }, waiting);
     await act(async () => {});
@@ -411,10 +435,93 @@ describe('a link waiting on a newer build', () => {
   it('says so only once', async () => {
     vi.useFakeTimers();
     const onNoUpdate = vi.fn();
-    mount({ linkWaiting: true, onNoUpdate });
+    mount({ linkWaiting: true, onNoUpdate }, bare);
     await act(async () => {});
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(30_000);
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A page no service worker controls: the very first visit, loaded before the
+ * worker existed. Its controller never changes, so the plugin never says the
+ * new build took over — found in Safari, where "Updating Trunk…" sat until
+ * the limit. The applied worker's own state is what every page can hear.
+ */
+describe('a page no worker controls', () => {
+  it('reloads an idle Home once the applied worker is active', () => {
+    mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    expect(reload).not.toHaveBeenCalled();
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('still hears it under StrictMode, which mounts the prompt twice', () => {
+    render(
+      <StrictMode>
+        <UpdatePrompt reload={reload} idle />
+      </StrictMode>
+    );
+    act(() => captured?.('/sw.js', registration));
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads into the new build for a waiting link', async () => {
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    await act(async () => {});
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('owes the reload when the user has left Home, and takes it back there', () => {
+    const { rerender } = mount({ idle: true });
+    newBuildWaits();
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    activate(waitingWorker);
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads once when a controlled page hears both signals', () => {
+    mount({ idle: true });
+    newBuildWaits();
+    newWorkerTakesOver();
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads on a tap when the announced build is already active', async () => {
+    // Another tab applied it; this page was told nothing, and there is no
+    // waiting worker left to tell.
+    mount({ idle: false }, bare);
+    newBuildWaits();
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+  });
+
+  it('reloads an idle Home into an already active build, once a minute at most', () => {
+    mount({ idle: true }, bare);
+    newBuildWaits();
+    expect(reload).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // The reload brought up a page that still hears of a build: the guard
+    // holds, and the banner offers it instead.
+    mount({ idle: true }, bare);
+    newBuildWaits();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(banner()).not.toBeNull();
   });
 });

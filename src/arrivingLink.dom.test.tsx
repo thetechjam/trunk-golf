@@ -221,7 +221,9 @@ describe('a new build on Home', () => {
   it('is applied by itself, but not while a sheet is open over Home', async () => {
     const user = userEvent.setup();
     launchWith('');
-    await noNewerBuild();
+    // A registration with the new build waiting in it, to be told to take over.
+    const waiting = { ...registration, waiting: new EventTarget() };
+    await act(async () => registered?.('/sw.js', waiting as unknown as ServiceWorkerRegistration));
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     act(() => newBuild?.(true));
     // Settings can hold something half typed: offer the update, do not take it.
