@@ -73,6 +73,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before.
 
 ### Fixed
+- **A link from a newer Trunk no longer fails on the first open after a
+  release.** The app is precached and a release waits for a tap, so that open
+  ran the old copy: a live or event link landed on Home, and a round with a
+  new game said "made by a newer version". Now a link this copy cannot read
+  shows "Updating Trunk…", fetches the new build and reopens itself in it, or
+  says why it cannot open: within ten seconds when there is no newer build,
+  thirty at most otherwise (`src/arrivingLink.ts`,
+  `src/components/UpdatePrompt.tsx`). Such a link arriving in the middle of
+  something shows a notice over the screen and reloads nothing. A waiting
+  build is also applied without a tap on Home with no sheet open, at most once
+  a minute; every other screen
+  keeps the banner, and a tab mid-round is no longer reloaded because another
+  tab updated. Share payloads gain only an optional `newer` marker on the
+  refusal; nothing stored changes.
 - **A round played for points has no settle-up.** Its card on Home and in
   History said "3 unpaid" for good, since points are a tally and there is
   nothing to mark paid; and on a trip its points were added to the trip's

@@ -1,0 +1,27 @@
+import { sharedFromHash } from './shareLink';
+import { liveFromHash } from './liveSync';
+import { eventFromHash } from './eventSync';
+
+/**
+ * The shape every Trunk link's fragment has had so far: a short word, an
+ * equals sign, and something after it — `#r=…`, `#live=CODE`, `#event=CODE`.
+ * Loose on purpose. It is not a parser; it is the question "does this look
+ * like one of ours?", asked of a link this copy could not read.
+ */
+const LINK_SHAPE = /^#[a-z]{1,12}=.+/i;
+
+/**
+ * True for a fragment that looks like a Trunk link which no reader in this
+ * build accepts.
+ *
+ * The app is precached, and a release waits until it is applied, so the first
+ * open after one runs the copy before it. A link of a kind that copy has never
+ * heard of (live and event links were both new once) used to be ignored, and
+ * the user landed on Home with no idea why. Seeing one of these is the cue to
+ * fetch the newer build and try again rather than give up. A fragment that is
+ * not link-shaped at all (`#top`, `#`) is nobody's link and stays ignored.
+ */
+export function unreadableLink(hash: string): boolean {
+  if (!LINK_SHAPE.test(hash)) return false;
+  return !sharedFromHash(hash) && !liveFromHash(hash) && !eventFromHash(hash);
+}

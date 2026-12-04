@@ -27,9 +27,11 @@ import { kv } from './kv';
 import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { useAnySheetOpen } from './components/Sheet';
+import { unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
 import { createNavigator } from './navigation';
-import { decodeRound, sharedFromHash } from './shareLink';
+import { COURSE_KEY, LEAGUE_KEY, SHARE_KEY, decodeRound, sharedFromHash } from './shareLink';
 import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
 import { decodeCourse, courseClash, asSeparateCourse, type CourseClash } from './shareCourse';
 import {
@@ -88,7 +90,24 @@ type Incoming =
   | { state: 'course'; course: SavedCourse; clash: CourseClash }
   /** A league preset arrived; it is previewed and saved/opened when asked for. */
   | { state: 'league'; preset: SavedLeaguePreset; clash: LeaguePresetClash }
+  /**
+   * A link this copy cannot read, left in the address bar while a newer build
+   * is fetched and applied: the reload opens it. `fallback` is what to say if
+   * no newer build comes.
+   */
+  | { state: 'updating'; fallback: string }
   | null;
+
+/**
+ * What a link of a kind this copy does not know turns out to be when no newer
+ * build arrives to read it, and what to say when there is no signal to fetch one.
+ */
+const DAMAGED_LINK = 'That link is damaged or incomplete.';
+const OFFLINE_LINK =
+  'This link needs a newer version of Trunk than this phone has saved. Connect to the internet and open the link again.';
+/** The same link arriving while a reload would cost the user something. */
+const BUSY_LINK =
+  'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
 
 export default function App() {
   const [view, setView] = useState<View>('home');
@@ -131,13 +150,16 @@ export default function App() {
   /** Opened from a Trip screen's "Start next round": locks New Round onto that trip. */
   const [initialTrip, setInitialTrip] = useState<RoundTrip | null>(null);
   // Read synchronously so the first paint is the shared round opening rather
-  // than the Home screen flashing up and being replaced a frame later.
+  // than the Home screen flashing up and being replaced a frame later. The
+  // same goes for a link this copy cannot read, which waits on a newer build.
   const [incoming, setIncoming] = useState<Incoming>(() =>
     sharedFromHash(window.location.hash) ||
     liveFromHash(window.location.hash) ||
     eventFromHash(window.location.hash)
       ? { state: 'opening' }
-      : null
+      : unreadableLink(window.location.hash)
+        ? { state: 'updating', fallback: DAMAGED_LINK }
+        : null
   );
   /**
    * The format a `?game=` link asked for (deepLink.ts), read once at load.
@@ -181,6 +203,25 @@ export default function App() {
   // `unsaved`, which is about the round: a course write succeeding says
   // nothing about whether the round on the card is kept.
   const [courseUnsaved, setCourseUnsaved] = useState(false);
+  /**
+   * A link this copy cannot read that arrived in the middle of something.
+   * Shown over the current screen rather than in place of it: an `incoming`
+   * state replaces the whole tree, and New Round would lose what was typed —
+   * for a link that, before newer links were waited on, was simply ignored.
+   */
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const anySheetOpen = useAnySheetOpen();
+  /**
+   * Nothing would be lost by a reload: Home, with no sheet up (Settings,
+   * How Trunk works, Wrapped — the only overlays Home has) and no failed save
+   * whose round exists only in memory. Also read through a ref by the link
+   * effect below, which depends on `nav` alone.
+   */
+  const idle = view === 'home' && !anySheetOpen && !unsaved;
+  const idleRef = useRef(idle);
+  useEffect(() => {
+    idleRef.current = idle;
+  }, [idle]);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM
@@ -193,7 +234,12 @@ export default function App() {
       history: window.history,
       home: 'home',
       isView,
-      onView: setView,
+      // Every view change comes through here, so this is where the notice
+      // above is let go of on the way back to Home.
+      onView: (next) => {
+        setView(next);
+        if (next === 'home') setLinkNotice(null);
+      },
     });
   }
   const nav = navRef.current;
@@ -222,6 +268,8 @@ export default function App() {
   /** A shared payload taken out of the URL but not yet opened — see below. */
   const pendingShare = useRef<ReturnType<typeof sharedFromHash>>(null);
   const pendingLive = useRef<LiveHashTarget | null>(null);
+  /** A fragment put back in the address bar to wait on a newer build — see below. */
+  const heldLink = useRef<string | null>(null);
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -345,8 +393,18 @@ export default function App() {
    */
   useEffect(() => {
     let live = true;
+    // The first open() is the launch: nothing on screen yet, so nothing a
+    // reload could take away.
+    let launch = true;
 
     const open = () => {
+      // The link this page has already decoded and put back for the reload.
+      // Nothing here should arrive twice for it, but opening it again would
+      // put it back again: a loop, if anything ever did.
+      if (window.location.hash && window.location.hash === heldLink.current) return;
+      // Any link arriving replaces the notice about the last one.
+      if (window.location.hash) setLinkNotice(null);
+
       // An event's board (`#event=CODE`). Nothing to fetch here: the board
       // reads the event itself, and says so when it has ended.
       const event = eventFromHash(window.location.hash);
@@ -409,17 +467,59 @@ export default function App() {
       // result was discarded as stale, so the second found nothing to open
       // and a shared link sat on "Opening round…" for good. The second run
       // now picks the payload up from here and finishes the job.
+      // Waiting on a newer build ends in a reload, which is only free at
+      // launch or on an idle Home. Anywhere else — New Round half filled in,
+      // a round that did not save — the link is refused with a way forward
+      // that leaves the update to the user's tap. Read now, as the link
+      // arrives, not when a decode finishes.
+      const mayReload = launch || idleRef.current;
+
       const shared = sharedFromHash(window.location.hash) ?? pendingShare.current;
-      if (!shared) return;
+      if (!shared) {
+        // Shaped like one of ours, but not a kind this copy knows: most likely
+        // made by a newer Trunk than the one saved on this phone. It stays in
+        // the address bar for the reload a newer build brings.
+        if (unreadableLink(window.location.hash)) {
+          if (mayReload) {
+            setIncoming({ state: 'updating', fallback: DAMAGED_LINK });
+          } else {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            setLinkNotice(BUSY_LINK);
+          }
+        }
+        return;
+      }
       pendingShare.current = shared;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       setIncoming({ state: 'opening' });
+
+      /**
+       * A decoder's refusal. One that says the link was made by a newer Trunk
+       * puts the fragment back in the address bar and waits on that newer
+       * build, whose reload then opens it; every other refusal is final. Put
+       * back with replaceState, which fires no hashchange, pendingShare is
+       * already cleared, and heldLink makes open() pass over it — so nothing
+       * in this page opens it again.
+       */
+      const refused = (result: { error: string; newer?: true }) => {
+        if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
+        if (!mayReload) return setIncoming({ state: 'failed', message: BUSY_LINK });
+        const key =
+          shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
+        heldLink.current = `#${key}=${shared.payload}`;
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search + heldLink.current
+        );
+        setIncoming({ state: 'updating', fallback: result.error });
+      };
 
       if (shared.kind === 'course') {
         void decodeCourse(shared.payload).then((result) => {
           if (!live) return;
           pendingShare.current = null;
-          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+          if (!result.ok) return refused(result);
           setIncoming({
             state: 'course',
             course: result.course,
@@ -433,7 +533,7 @@ export default function App() {
         void decodeLeaguePreset(shared.payload).then((result) => {
           if (!live) return;
           pendingShare.current = null;
-          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+          if (!result.ok) return refused(result);
           setIncoming({
             state: 'league',
             preset: result.preset,
@@ -446,7 +546,7 @@ export default function App() {
       void decodeRound(shared.payload).then((result) => {
         if (!live) return;
         pendingShare.current = null;
-        if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+        if (!result.ok) return refused(result);
 
         // A round this device has never seen is simply shown, unkept. One it
         // already has is a question about the user's own data, and gets asked
@@ -463,6 +563,7 @@ export default function App() {
     };
 
     open();
+    launch = false;
     window.addEventListener('hashchange', open);
     return () => {
       live = false;
@@ -790,6 +891,31 @@ export default function App() {
     );
   }
 
+  if (incoming?.state === 'updating') {
+    return (
+      // The prompt is the first child here as it is on the main screens, so
+      // React keeps the one instance when a link arrives on an open app: it
+      // already knows the registration and can ask for the update at once.
+      <div className="app">
+        <UpdatePrompt
+          linkWaiting
+          onNoUpdate={() => {
+            heldLink.current = null;
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            setIncoming({
+              state: 'failed',
+              message: navigator.onLine === false ? OFFLINE_LINK : incoming.fallback,
+            });
+          }}
+        />
+        <div className="screen arriving">
+          <h1 tabIndex={-1}>Updating Trunk…</h1>
+          <p className="arriving-note">This link needs the newest version of Trunk. One moment.</p>
+        </div>
+      </div>
+    );
+  }
+
   if (incoming) {
     return (
       <div className="app">
@@ -811,10 +937,25 @@ export default function App() {
   return (
     <div className="app">
       {/* Mounted on every view so the service worker registers on every load;
-          the prompt itself stays hidden while a round is being scored. */}
-      <UpdatePrompt suppressed={view === 'play'} />
+          the prompt itself stays hidden while a round is being scored, and on
+          an idle Home a new build is applied without asking. */}
+      <UpdatePrompt suppressed={view === 'play'} idle={idle} />
 
       {unsaved && <NotSavedBanner />}
+
+      {linkNotice && (
+        <div className="sample-banner event-ready-banner" role="alert">
+          <span>{linkNotice}</span>
+          <button
+            type="button"
+            className="btn-ghost event-ready-dismiss"
+            aria-label="Dismiss link notice"
+            onClick={() => setLinkNotice(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {eventError && view === 'play' && round?.event && (
         <div className="unsaved event-unlinked" role="alert">
