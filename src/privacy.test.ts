@@ -104,7 +104,7 @@ describe('the privacy page', () => {
     }
   });
 
-    it('points people at the renamed GitHub repo', () => {
+  it('points people at the renamed GitHub repo', () => {
     for (const [name, text] of [['privacy.html', html], ['PRIVACY.md', md]] as const) {
       expect(text, name).toContain('github.com/thetechjam/trunk-golf');
       expect(text, name).not.toContain('github.com/thetechjam/press-golf');
