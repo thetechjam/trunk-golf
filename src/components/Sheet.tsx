@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { XIcon } from '../icons';
 
@@ -66,6 +66,32 @@ const VELOCITY_WINDOW = 100;
 let scrollLocks = 0;
 
 /**
+ * How many sheets are mounted, for anything outside them that has to know
+ * whether one is up. Kept apart from `scrollLocks` on purpose: that one is
+ * about a class on <html>, this one is a question other code asks, and the
+ * update prompt asks it before applying a new build without a tap — a sheet
+ * holds a question or something half typed, and a reload would drop it.
+ */
+let openSheets = 0;
+const sheetWatchers = new Set<() => void>();
+const sheetsChanged = () => sheetWatchers.forEach((fn) => fn());
+const watchSheets = (fn: () => void) => {
+  sheetWatchers.add(fn);
+  return () => {
+    sheetWatchers.delete(fn);
+  };
+};
+
+/** True while any Sheet is mounted, including during its exit. */
+export function useAnySheetOpen(): boolean {
+  return useSyncExternalStore(
+    watchSheets,
+    () => openSheets > 0,
+    () => false
+  );
+}
+
+/**
  * Bottom sheet: scrim, Escape to dismiss, focus moved in on open.
  *
  * It is a real `<dialog>` opened with showModal(), which is what makes its
@@ -116,8 +142,12 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
     // and a short sheet over a long Setup screen chains its scroll straight
     // through to the page: the sheet holds still while the world moves under it.
     if (scrollLocks++ === 0) document.documentElement.classList.add('sheet-open');
+    openSheets += 1;
+    sheetsChanged();
     return () => {
       if (--scrollLocks === 0) document.documentElement.classList.remove('sheet-open');
+      openSheets -= 1;
+      sheetsChanged();
       clearTimeout(exitTimer.current);
       if (d.open) d.close();
     };

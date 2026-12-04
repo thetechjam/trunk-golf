@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
+import { render, cleanup, screen, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Whether the app ever finds out there is a new build.
@@ -22,27 +23,56 @@ const update = vi.fn(() => Promise.resolve());
 const registration = { update } as unknown as ServiceWorkerRegistration;
 let captured: ((url: string, r?: ServiceWorkerRegistration) => void) | undefined;
 
-vi.mock('virtual:pwa-register/react', () => ({
-  useRegisterSW: (opts?: {
-    onRegisteredSW?: (url: string, r?: ServiceWorkerRegistration) => void;
-  }) => {
-    captured = opts?.onRegisteredSW;
-    return {
-      needRefresh: [false, vi.fn()],
-      offlineReady: [false, vi.fn()],
-      updateServiceWorker: vi.fn(),
-    };
-  },
-}));
+/**
+ * The parts of the plugin a test drives: a new build arriving (`needRefresh`),
+ * what the prompt asks of the waiting worker (`updateServiceWorker`), and the
+ * new worker taking control (`onNeedReload`). Like the real hook, the options
+ * are read once, on the first render.
+ */
+const sw = {
+  setNeedRefresh: undefined as ((v: boolean) => void) | undefined,
+  onNeedReload: undefined as (() => void) | undefined,
+  updateServiceWorker: vi.fn((_reload?: boolean) => Promise.resolve()),
+};
+
+vi.mock('virtual:pwa-register/react', async () => {
+  const { useState } = await import('react');
+  return {
+    useRegisterSW: (opts?: {
+      onRegisteredSW?: (url: string, r?: ServiceWorkerRegistration) => void;
+      onNeedReload?: () => void;
+    }) => {
+      const [first] = useState(() => opts);
+      const [needRefresh, setNeedRefresh] = useState(false);
+      captured = first?.onRegisteredSW;
+      sw.onNeedReload = first?.onNeedReload;
+      sw.setNeedRefresh = setNeedRefresh;
+      return {
+        needRefresh: [needRefresh, setNeedRefresh],
+        offlineReady: [false, vi.fn()],
+        updateServiceWorker: sw.updateServiceWorker,
+      };
+    },
+  };
+});
 
 const { UpdatePrompt } = await import('./UpdatePrompt');
 
+type Props = Parameters<typeof UpdatePrompt>[0];
+const reload = vi.fn();
+
 /** Renders, then hands over the registration the way the plugin would. */
-const mount = (props: { suppressed?: boolean } = {}) => {
-  const out = render(<UpdatePrompt {...props} />);
-  captured?.('/sw.js', registration);
+const mount = (props: Props = {}, r: ServiceWorkerRegistration = registration) => {
+  const out = render(<UpdatePrompt reload={reload} {...props} />);
+  act(() => captured?.('/sw.js', r));
   return out;
 };
+
+/** A new build has downloaded and is waiting. */
+const newBuildWaits = () => act(() => sw.setNeedRefresh?.(true));
+/** The new worker takes control — applied here, or from another tab. */
+const newWorkerTakesOver = () => act(() => sw.onNeedReload?.());
+const banner = () => document.querySelector('.update-banner');
 
 const setVisibility = (state: 'visible' | 'hidden') => {
   Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
@@ -50,7 +80,12 @@ const setVisibility = (state: 'visible' | 'hidden') => {
 };
 
 beforeEach(() => {
-  update.mockClear();
+  update.mockReset();
+  update.mockImplementation(() => Promise.resolve());
+  sw.updateServiceWorker.mockClear();
+  reload.mockClear();
+  sessionStorage.clear();
+  Object.defineProperty(navigator, 'serviceWorker', { value: {}, configurable: true });
   captured = undefined;
   setVisibility('visible');
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
@@ -116,5 +151,217 @@ describe('finding out there is a new build', () => {
     // No onRegisteredSW callback fired — nothing to ask, and nothing thrown.
     expect(() => setVisibility('visible')).not.toThrow();
     expect(screen.getByRole('status')).toBeTruthy();
+  });
+});
+
+/**
+ * Applying a new build without a tap, when nothing can be lost.
+ *
+ * A release waits for the user's tap so a round is never reloaded from under
+ * them — but that meant the first open after a release ran the old copy, and
+ * a link from the new one failed on it. Home with nothing open is the one
+ * place a reload costs nothing, so there it just happens.
+ */
+describe('updating by itself on an idle Home', () => {
+  it('applies a waiting build on its own, with no banner', () => {
+    mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    expect(banner()).toBeNull();
+  });
+
+  it('offers it instead, anywhere a reload could cost something', () => {
+    mount({ idle: false });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    expect(banner()).not.toBeNull();
+  });
+
+  it('applies it once the user comes back to Home', () => {
+    const { rerender } = mount({ idle: false });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    expect(banner()).toBeNull();
+  });
+
+  it('does it at most once a minute, and offers the banner otherwise', () => {
+    // The guard against a loop: a build that comes back up still finding a
+    // worker waiting must not reload again, and again.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T10:00:00Z'));
+    mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // The page reloaded, ten seconds later, and a worker is still waiting.
+    vi.setSystemTime(new Date('2026-12-03T10:00:10Z'));
+    mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(banner()).not.toBeNull();
+    cleanup();
+
+    vi.setSystemTime(new Date('2026-12-03T10:01:30Z'));
+    mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * The new worker taking over, which reaches every open tab at once. A second
+ * tab updating itself on Home must not reload a first one mid-round.
+ */
+describe('when the new build takes over', () => {
+  it('reloads a tab sitting idle on Home', () => {
+    mount({ idle: true });
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a busy tab alone, and its Update button then reloads', async () => {
+    mount({ idle: false });
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    // No waiting worker is left to message: the button has to reload itself.
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+  });
+
+  it('keeps the banner back while scoring, then reloads once the tab is idle', () => {
+    const { rerender } = mount({ suppressed: true });
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    expect(banner()).toBeNull();
+    rerender(<UpdatePrompt reload={reload} />);
+    expect(banner()).not.toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads the tab where the user tapped Update', async () => {
+    mount({ idle: false });
+    newBuildWaits();
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A link this copy cannot read: fetch the newer build and let its reload open
+ * the link, or say quickly that none is coming.
+ */
+describe('a link waiting on a newer build', () => {
+  const settle = () => act(async () => {});
+
+  it('gives up at once with no signal', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('gives up at once where there are no service workers', () => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+    const onNoUpdate = vi.fn();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up when the server has nothing newer', async () => {
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('gives up when the check itself fails', async () => {
+    update.mockImplementation(() => Promise.reject(new Error('offline')));
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    await settle();
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a newer build it finds, and reloads into it', async () => {
+    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, waiting);
+    await settle();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    expect(banner()).toBeNull();
+  });
+
+  it('waits for a registration that arrives after the link', async () => {
+    const onNoUpdate = vi.fn();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    await settle();
+    expect(update).not.toHaveBeenCalled();
+    act(() => captured?.('/sw.js', { update, installing: {} } as unknown as ServiceWorkerRegistration));
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('gives up when the newer build it found was applied a moment ago', async () => {
+    // The build the last reload brought could not read the link either.
+    sessionStorage.setItem('trunk.autoUpdateAt', String(Date.now()));
+    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, waiting);
+    await settle();
+    newBuildWaits();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after ten seconds with nothing to reload into', async () => {
+    vi.useFakeTimers();
+    update.mockImplementation(() => new Promise(() => {}));
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    vi.advanceTimersByTime(9_999);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not give up once the reload is under way', () => {
+    vi.useFakeTimers();
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    // A build applied from another tab takes over: this tab reloads into it,
+    // and the link has to still be in the address bar when it does.
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('says so only once', async () => {
+    vi.useFakeTimers();
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate });
+    await act(async () => {});
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
   });
 });

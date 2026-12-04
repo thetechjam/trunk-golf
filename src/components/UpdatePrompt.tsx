@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
 /**
@@ -10,6 +10,53 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
  * afternoon is not a day behind by the evening.
  */
 const CHECK_EVERY = 60 * 60 * 1000;
+
+/**
+ * How long a link waits on "Updating Trunk…" before the app gives up and says
+ * it cannot open it. Long enough for a new build to download on a weak signal,
+ * short enough that nobody is left staring at a screen that is not going
+ * anywhere.
+ */
+const LINK_WAIT = 10 * 1000;
+
+/**
+ * At most one update applied without a tap per minute, remembered across the
+ * reload it causes (sessionStorage is per tab and survives a reload). This is
+ * the loop guard: a build that comes back up and finds a worker still waiting
+ * — or a link it still cannot read — must not reload again, and again.
+ */
+const AUTO_KEY = 'trunk.autoUpdateAt';
+const AUTO_GAP = 60 * 1000;
+
+/** True, and remembered, when an automatic update may go ahead now. */
+function mayUpdateUnasked(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(AUTO_KEY));
+    const now = Date.now();
+    if (at && now >= at && now - at < AUTO_GAP) return false;
+    sessionStorage.setItem(AUTO_KEY, String(now));
+    return true;
+  } catch {
+    // Storage that throws cannot remember the guard, and without the guard
+    // nothing stops a loop. The banner is the safe answer.
+    return false;
+  }
+}
+
+/**
+ * The new build has taken over this page's worker, but this page did not
+ * reload for it. Module-level because it belongs to the page, not to one
+ * mount of the prompt: App unmounts the prompt on the arrival screens, and
+ * the mount that comes back has to know the page is out of date.
+ */
+let reloadOwed = false;
+const oweReload = () => {
+  reloadOwed = true;
+};
+// Cleared as the page goes: it is about this page, and this page is done.
+const reloading = () => {
+  reloadOwed = false;
+};
 
 interface Props {
   /**
@@ -25,25 +72,113 @@ interface Props {
    * `needRefresh` stays true, so the prompt reappears the moment scoring ends.
    */
   suppressed?: boolean;
+  /**
+   * A reload here would cost the user nothing: Home, with no sheet or question
+   * open. A waiting build is then applied without asking, because the first
+   * open after a release otherwise runs the old copy — and a link from the new
+   * one fails on it.
+   */
+  idle?: boolean;
+  /**
+   * A link this copy cannot read is waiting on screen, still in the address
+   * bar. Look for a newer build at once and apply it, so the reload opens the
+   * link; call `onNoUpdate` when there is none to be had.
+   */
+  linkWaiting?: boolean;
+  /** No newer build is coming for `linkWaiting`. Called at most once per wait. */
+  onNoUpdate?: () => void;
+  /** Reloads the page. A prop so tests can watch it; the default is the real one. */
+  reload?: () => void;
 }
 
 /**
- * Offers the new build, and only ever applies it on an explicit tap.
+ * Offers the new build, and applies it by itself only when nothing can be lost.
  *
  * Registration lives here (see `injectRegister: null` in vite.config.ts): this
  * component is mounted unconditionally by App, so the worker is registered on
  * every load even while the banner itself is hidden.
  */
-export function UpdatePrompt({ suppressed = false }: Props) {
+export function UpdatePrompt({
+  suppressed = false,
+  idle = false,
+  linkWaiting = false,
+  onNoUpdate,
+  reload = () => window.location.reload(),
+}: Props) {
   const registration = useRef<ServiceWorkerRegistration | null>(null);
+  // The same registration again, as state, for the one effect that has to
+  // wait for it: a link can be on screen before the worker has registered.
+  const [known, setKnown] = useState<ServiceWorkerRegistration | null>(null);
+  const [owed, setOwed] = useState(() => reloadOwed);
+  /** The loop guard said no here, so the banner is the way to update. */
+  const [refused, setRefused] = useState(false);
+  /** `update()` settled with a newer worker on its way, for `linkWaiting`. */
+  const [found, setFound] = useState(false);
+  /** The user tapped Update in this tab. */
+  const tapped = useRef(false);
+  /** A reload, or the apply that leads to one, has been started here. */
+  const started = useRef(false);
+  const gaveUp = useRef(false);
+  const mounted = useRef(false);
+
   const {
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW: (_swUrl, r) => {
       registration.current = r ?? null;
+      setKnown(r ?? null);
+    },
+    /**
+     * The new worker has taken control. The plugin's default is to reload
+     * every tab that saw it waiting — so a second tab opened on Home, applying
+     * by itself, would reload a first tab in the middle of a round. Each tab
+     * decides for itself instead: reload if the user asked for this here, or
+     * a reload costs nothing here now. Otherwise remember that one is owed.
+     *
+     * An apply this tab made without a tap does not count as asking: if the
+     * user has left Home in the moment it took, the reload waits for them to
+     * come back, like any other.
+     *
+     * The plugin keeps the first callback it is given, so everything here is
+     * read through refs.
+     */
+    onNeedReload: () => {
+      const now = latest.current;
+      if (mounted.current && (tapped.current || now.idle || now.linkWaiting)) {
+        doReload();
+        return;
+      }
+      oweReload();
+      if (mounted.current) setOwed(true);
     },
   });
+
+  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh });
+  useLayoutEffect(() => {
+    latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh };
+  });
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const doReload = () => {
+    started.current = true;
+    reloading();
+    latest.current.reload();
+  };
+
+  // Once a reload is under way the fragment must stay where it is, so the
+  // build that loads next can open it.
+  const giveUp = () => {
+    if (gaveUp.current || started.current) return;
+    gaveUp.current = true;
+    latest.current.onNoUpdate?.();
+  };
 
   /**
    * Ask the browser whether there is a newer build — on a timer, and whenever
@@ -78,20 +213,108 @@ export function UpdatePrompt({ suppressed = false }: Props) {
     };
   }, []);
 
+  /** A waiting build this tab would apply without a tap, right now. */
+  const unasked = needRefresh && !owed && (idle || (linkWaiting && found));
+  /** A reload this tab owes and would take right now. */
+  const reloadsNow = owed && (idle || linkWaiting);
+
+  /**
+   * A reload this page owes, taken the moment it costs nothing. Declared
+   * before the apply below: with the new worker already in control there is
+   * nothing left to apply, and doing so would spend the loop guard first.
+   */
+  useEffect(() => {
+    if (!reloadsNow || started.current) return;
+    if (mayUpdateUnasked()) doReload();
+    else if (linkWaiting) giveUp();
+    else setRefused(true);
+  }, [reloadsNow, linkWaiting]);
+
+  /**
+   * Apply a waiting build without a tap, when nothing can be lost: on an idle
+   * Home, or for a link that needs it once `update()` has found it. When the
+   * guard says no, an idle Home shows the banner as before, and a waiting link
+   * is told there is nothing coming.
+   */
+  useEffect(() => {
+    if (!unasked || started.current) return;
+    if (!mayUpdateUnasked()) {
+      if (linkWaiting) giveUp();
+      else setRefused(true);
+      return;
+    }
+    started.current = true;
+    void updateServiceWorker(true);
+  }, [unasked, linkWaiting, updateServiceWorker]);
+
+  /**
+   * A link waiting on a newer build: no hope offline or without service
+   * workers, and no waiting past LINK_WAIT either way. Each wait starts clean,
+   * so a second unreadable link gets its own answer.
+   */
+  useEffect(() => {
+    if (!linkWaiting) {
+      gaveUp.current = false;
+      return;
+    }
+    if (navigator.onLine === false || !('serviceWorker' in navigator)) {
+      giveUp();
+      return;
+    }
+    const timer = window.setTimeout(giveUp, LINK_WAIT);
+    return () => window.clearTimeout(timer);
+  }, [linkWaiting]);
+
+  /**
+   * Ask for the newer build as soon as both the link and the registration are
+   * here, in whichever order they arrive. A worker installing or already
+   * waiting means one is coming, and the apply above takes it from there;
+   * nothing, or no network, means the link will not open on this phone today.
+   */
+  useEffect(() => {
+    if (!linkWaiting || !known || navigator.onLine === false) return;
+    let current = true;
+    known.update().then(
+      () => {
+        if (!current) return;
+        if (latest.current.needRefresh || known.waiting || known.installing) setFound(true);
+        else giveUp();
+      },
+      () => {
+        if (current) giveUp();
+      }
+    );
+    return () => {
+      current = false;
+      setFound(false);
+    };
+  }, [linkWaiting, known]);
+
+  // Hidden while the app is about to update by itself, so it does not flash up
+  // on Home for the moment that takes; back if the loop guard stops it.
+  const offered =
+    (needRefresh || owed) && !suppressed && !linkWaiting && !((unasked || reloadsNow) && !refused);
+
   // The live region is mounted from the first render and only its *contents*
   // are toggled. A region inserted into the DOM in the same mutation as its
   // text is frequently missed by screen readers. role="status" already implies
   // aria-live="polite", so that attribute is not repeated here.
   return (
     <div className="update-live" role="status">
-      {needRefresh && !suppressed && (
+      {offered && (
         <div className="update-banner">
           <span className="update-msg">A new version of Trunk is ready.</span>
           <button
             type="button"
             className="update-btn"
-            // `true` reloads the page once the waiting worker has taken over.
-            onClick={() => void updateServiceWorker(true)}
+            // Tells the waiting worker to take over; onNeedReload above then
+            // reloads, because this tab asked. When the new worker is already
+            // in control there is no waiting worker left to tell, so reload.
+            onClick={() => {
+              tapped.current = true;
+              if (owed) doReload();
+              else void updateServiceWorker(true);
+            }}
           >
             Update
           </button>
@@ -100,7 +323,10 @@ export function UpdatePrompt({ suppressed = false }: Props) {
             className="update-later"
             // Dismisses this prompt only. The worker stays waiting, so the next
             // load offers it again — declining can't strand anyone on an old build.
-            onClick={() => setNeedRefresh(false)}
+            onClick={() => {
+              setNeedRefresh(false);
+              setOwed(false);
+            }}
           >
             Later
           </button>
