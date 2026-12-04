@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sitemap.xml`**, named in `robots.txt`; "Rules for every game" in How to
   Play; the welcome page links each game to its page, adds Rules and Calculator
   to its nav and footer, and a card for events, Wrapped and the sample round.
+- **The Wolf rules video** (`src/site/render.ts`, `video` in
+  `src/site/content.ts`): the explainer from Trunk's YouTube channel under
+  Wolf's rules. It is a picture from trunk.golf until somebody taps play, and
+  the page still carries no script. The footers of the rules pages, the
+  calculator and the welcome page link the channel, as "YouTube".
 
 ### Changed
 - A shared scoreboard, receipt, scorecard or Wrapped picture now goes out with
@@ -61,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engines; `settlement.ts` re-exports it unchanged.
 - The welcome page's privacy note counts four optional server features, not
   three: Events was missing.
+- The promo now links its copy on Trunk's own YouTube channel
+  (`src/videos.ts`). The CSP allows one framed host,
+  `www.youtube-nocookie.com`, for the rules video's player, and the privacy
+  page says what YouTube gets once play is tapped, and that nothing goes to it
+  before.
 
 ### Fixed
 - **A round played for points has no settle-up.** Its card on Home and in

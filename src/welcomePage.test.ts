@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { GAMES } from './games';
 import { renderSite } from './site/render';
 import { CALCULATOR_PATH, GAME_PAGES, gamePath } from './site/pages';
-import { PROMO_VIDEO_URL } from './videos';
+import { CHANNEL_URL, PROMO_VIDEO_URL } from './videos';
+import { webpSize } from './testWebp';
 
 /**
  * The landing page at trunk.golf/welcome/ (public/welcome/index.html). It is
@@ -27,6 +28,14 @@ import { PROMO_VIDEO_URL } from './videos';
  * (PSNR 77 dB) but not byte-identical, so its exact encoder settings differ
  * slightly. Re-run these when the screenshots or the mark change; the sizes
  * below and the width/height on each <img> have to match what they produce.
+ *
+ * The Wolf rules page's video poster (public/games/wolf-video.webp, checked
+ * in src/site/site.test.ts) is the video's own thumbnail art, cut the same way
+ * from the thumbnail exported with the video, which is not in this repository:
+ *
+ *   magick thumbnail-wolf.png -resize 960x -quality 82 public/games/wolf-video.webp
+ *
+ * Its size there has to match `poster` on the video in src/site/content.ts.
  */
 
 const root = resolve(__dirname, '..');
@@ -63,24 +72,6 @@ const refs = [
   ...[...html.matchAll(/\s(?:src|href|srcset)\s*=\s*"([^"]*)"/gi)].map((m) => m[1]),
   ...[...html.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)].map((m) => m[1]),
 ];
-
-/** Width and height from a WebP header: lossy (VP8) or extended (VP8X). */
-const webpSize = (file: string): [number, number] => {
-  const b = readFileSync(file);
-  expect(b.toString('ascii', 0, 4)).toBe('RIFF');
-  expect(b.toString('ascii', 8, 12)).toBe('WEBP');
-  const chunk = b.toString('ascii', 12, 16);
-  if (chunk === 'VP8X') {
-    // 24-bit canvas width and height, each stored minus one.
-    return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1];
-  }
-  if (chunk === 'VP8 ') {
-    // Frame tag (3 bytes) and start code 9d 01 2a, then 14-bit sizes.
-    expect([...b.subarray(23, 26)]).toEqual([0x9d, 0x01, 0x2a]);
-    return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
-  }
-  throw new Error(`${file}: unexpected WebP chunk ${chunk}`);
-};
 
 describe('public/welcome/index.html under the site CSP', () => {
   it('exists', () => {
@@ -180,7 +171,7 @@ describe('public/welcome/index.html images', () => {
       expect(img.src, 'images live under /welcome/').toMatch(/^\/welcome\/[\w-]+\.webp$/);
       const file = resolve(pub, `.${img.src}`);
       expect(existsSync(file), img.src).toBe(true);
-      expect(webpSize(file), img.src).toEqual([Number(img.width), Number(img.height)]);
+      expect(webpSize(readFileSync(file), img.src), img.src).toEqual([Number(img.width), Number(img.height)]);
     }
   });
 
@@ -234,6 +225,11 @@ describe('public/welcome/index.html content', () => {
     // is the one address in src/videos.ts, so a stale copy cannot linger.
     const videos = tags('a').map((a) => a.href ?? '').filter((h) => /youtu\.be\//.test(h));
     expect(videos).toEqual([PROMO_VIDEO_URL, PROMO_VIDEO_URL]);
+  });
+
+  it('links Trunk’s YouTube channel from the footer, as another site', () => {
+    const footer = /<footer>[\s\S]*?<\/footer>/.exec(html)?.[0] ?? '';
+    expect(footer).toContain(`<a href="${CHANNEL_URL}" rel="noopener">YouTube</a>`);
   });
 
   it('mentions last week’s features: events, Wrapped and the sample round', () => {

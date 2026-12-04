@@ -254,6 +254,12 @@ service worker nor answered with the app shell. Each one's "Start a Wolf game"
 links to `/?game=wolf`, which opens New Round with that game picked and is
 then cleared from the address bar (`src/deepLink.ts`).
 
+A page can have a video: `video` on its entry in `src/site/content.ts`, with a
+poster file under `public/games/` (Wolf's today). It is an `<iframe>` with a
+`srcdoc` and no `src`: a link around the poster, from this site, that a tap
+swaps for YouTube's privacy-enhanced player. Still no script, nothing from
+YouTube before the tap, and `frame-src` in the CSP allows that one host.
+
 The settle-up calculator at `/calculator/` is Vite's second HTML entry,
 `calculator/index.html`, with a small plain-DOM script
 (`src/site/calculatorPage.ts`) on the app's own fewest-payments search
