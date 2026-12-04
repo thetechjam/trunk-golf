@@ -268,10 +268,23 @@ describe('a link this copy cannot read, arriving mid-task', () => {
     expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
   };
 
-  it('is refused with a way forward on New Round, which is still there after', async () => {
+  it('shows a notice over New Round, which keeps what was typed', async () => {
+    await inNewRound();
+    follow('#zzz=ABC');
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    expect(updating()).toBeNull();
+    expect(window.location.hash).toBe('');
+    // Still New Round, still holding the name typed before the link came.
+    expect(screen.getByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
+  });
+
+  it('lets the notice be dismissed', async () => {
     const user = await inNewRound();
     follow('#zzz=ABC');
-    await refusedThenBack(user);
+    await user.click(screen.getByRole('button', { name: 'Dismiss link notice' }));
+    expect(screen.queryByText(BUSY)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'New Round' })).toBeTruthy();
   });
 
   it('is refused the same way when it is a round from a newer Trunk', async () => {

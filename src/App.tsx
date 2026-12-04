@@ -203,6 +203,13 @@ export default function App() {
   // `unsaved`, which is about the round: a course write succeeding says
   // nothing about whether the round on the card is kept.
   const [courseUnsaved, setCourseUnsaved] = useState(false);
+  /**
+   * A link this copy cannot read that arrived in the middle of something.
+   * Shown over the current screen rather than in place of it: an `incoming`
+   * state replaces the whole tree, and New Round would lose what was typed —
+   * for a link that, before newer links were waited on, was simply ignored.
+   */
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
   const anySheetOpen = useAnySheetOpen();
   /**
    * Nothing would be lost by a reload: Home, with no sheet up (Settings,
@@ -227,7 +234,12 @@ export default function App() {
       history: window.history,
       home: 'home',
       isView,
-      onView: setView,
+      // Every view change comes through here, so this is where the notice
+      // above is let go of on the way back to Home.
+      onView: (next) => {
+        setView(next);
+        if (next === 'home') setLinkNotice(null);
+      },
     });
   }
   const nav = navRef.current;
@@ -390,6 +402,8 @@ export default function App() {
       // Nothing here should arrive twice for it, but opening it again would
       // put it back again: a loop, if anything ever did.
       if (window.location.hash && window.location.hash === heldLink.current) return;
+      // Any link arriving replaces the notice about the last one.
+      if (window.location.hash) setLinkNotice(null);
 
       // An event's board (`#event=CODE`). Nothing to fetch here: the board
       // reads the event itself, and says so when it has ended.
@@ -470,7 +484,7 @@ export default function App() {
             setIncoming({ state: 'updating', fallback: DAMAGED_LINK });
           } else {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            setIncoming({ state: 'failed', message: BUSY_LINK });
+            setLinkNotice(BUSY_LINK);
           }
         }
         return;
@@ -928,6 +942,20 @@ export default function App() {
       <UpdatePrompt suppressed={view === 'play'} idle={idle} />
 
       {unsaved && <NotSavedBanner />}
+
+      {linkNotice && (
+        <div className="sample-banner event-ready-banner" role="alert">
+          <span>{linkNotice}</span>
+          <button
+            type="button"
+            className="btn-ghost event-ready-dismiss"
+            aria-label="Dismiss link notice"
+            onClick={() => setLinkNotice(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {eventError && view === 'play' && round?.event && (
         <div className="unsaved event-unlinked" role="alert">
