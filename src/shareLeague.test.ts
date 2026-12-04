@@ -91,8 +91,9 @@ describe('packLeaguePreset / unpackLeaguePreset', () => {
     expect(unpackLeaguePreset({ v: LEAGUE_PRESET_FORMAT + 1, n: 'Future' })).toEqual({
       ok: false,
       error: expect.stringMatching(/newer version/),
+      newer: true,
     });
-    expect(unpackLeaguePreset({ v: 1, n: '' }).ok).toBe(false);
+    expect(unpackLeaguePreset({ v: 1, n: '' })).toEqual({ ok: false, error: 'That link is damaged.' });
     expect(unpackLeaguePreset({ v: 1, n: 'Bad Par', c: { n: 'X', h: [[99, 1]] } }).ok).toBe(false);
   });
 });

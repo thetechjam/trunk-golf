@@ -59,9 +59,10 @@ export function packLeaguePreset(preset: SavedLeaguePreset): PackedLeaguePreset 
   return packed;
 }
 
+/** `newer`: made by a later Trunk — see `UnpackResult` in shareLink.ts. */
 export type LeaguePresetResult =
   | { ok: true; preset: SavedLeaguePreset }
-  | { ok: false; error: string };
+  | { ok: false; error: string; newer?: true };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -73,6 +74,7 @@ export function unpackLeaguePreset(raw: unknown): LeaguePresetResult {
     return {
       ok: false,
       error: 'That link was made by a newer version of Trunk. Update the app and try again.',
+      newer: true,
     };
   }
   if (typeof raw.n !== 'string' || !raw.n.trim() || raw.n.length > MAX_NAME) return damaged;

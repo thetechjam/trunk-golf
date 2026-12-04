@@ -242,6 +242,8 @@ describe('reading a payload that cannot be trusted', () => {
     const result = unpackRound(payload({ v: SHARE_FORMAT + 1 }));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('newer version');
+    // The app reads this as "fetch the newer build and try again".
+    if (!result.ok) expect(result.newer).toBe(true);
   });
 
   it('refuses a game this build has no engine for', () => {
@@ -250,12 +252,15 @@ describe('reading a payload that cannot be trusted', () => {
     const result = unpackRound(payload({ g: ['skins', 'bingoBangoBongo'] }));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('newer version');
+    if (!result.ok) expect(result.newer).toBe(true);
   });
 
   it('refuses a score string that is the wrong length for the card', () => {
     const packed = packRound(fullRound())!;
     const result = unpackRound({ ...packed, s: [...packed.s.slice(1), '444'] });
     expect(result.ok).toBe(false);
+    // Damaged is damaged: no newer build will read it either.
+    if (!result.ok) expect(result.newer).toBeUndefined();
   });
 
   it('refuses a payload that is not a Trunk round at all', () => {
