@@ -13,11 +13,17 @@ const CHECK_EVERY = 60 * 60 * 1000;
 
 /**
  * How long a link waits on "Updating Trunk…" before the app gives up and says
- * it cannot open it. Long enough for a new build to download on a weak signal,
- * short enough that nobody is left staring at a screen that is not going
- * anywhere.
+ * it cannot open it, both counted from the moment the link started waiting.
+ *
+ * LINK_FIND is for finding a newer build at all: ten seconds is long enough
+ * for the server to answer on a weak signal, and when there is nothing newer
+ * the person should hear so quickly. LINK_WAIT is for everything after, a
+ * build that downloads, installs and takes over: longer, because that is a
+ * real download, but still an end, so a worker that never takes control
+ * cannot leave the screen up for good. Only a reload ends the wait early.
  */
-const LINK_WAIT = 10 * 1000;
+const LINK_FIND = 10 * 1000;
+const LINK_WAIT = 30 * 1000;
 
 /**
  * At most one update applied without a tap per minute, remembered across the
@@ -118,6 +124,14 @@ export function UpdatePrompt({
   const tapped = useRef(false);
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
+  /** `reload` has been called: the page is going, and the link with it. */
+  const reloaded = useRef(false);
+  /**
+   * An apply this tab made without a tap finished while the user was busy,
+   * so its reload is owed. The loop guard was spent on that apply; taking the
+   * reload it led to is the same update, not a second one.
+   */
+  const ownApplyOwed = useRef(false);
   const gaveUp = useRef(false);
   const mounted = useRef(false);
 
@@ -149,14 +163,17 @@ export function UpdatePrompt({
         doReload();
         return;
       }
+      // Whatever this tab applied is finished now: what is left is the reload.
+      ownApplyOwed.current = started.current;
+      started.current = false;
       oweReload();
       if (mounted.current) setOwed(true);
     },
   });
 
-  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh });
+  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh, found });
   useLayoutEffect(() => {
-    latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh };
+    latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh, found };
   });
 
   useEffect(() => {
@@ -168,14 +185,15 @@ export function UpdatePrompt({
 
   const doReload = () => {
     started.current = true;
+    reloaded.current = true;
     reloading();
     latest.current.reload();
   };
 
-  // Once a reload is under way the fragment must stay where it is, so the
+  // Once the page is reloading the fragment must stay where it is, so the
   // build that loads next can open it.
   const giveUp = () => {
-    if (gaveUp.current || started.current) return;
+    if (gaveUp.current || reloaded.current) return;
     gaveUp.current = true;
     latest.current.onNoUpdate?.();
   };
@@ -225,7 +243,7 @@ export function UpdatePrompt({
    */
   useEffect(() => {
     if (!reloadsNow || started.current) return;
-    if (mayUpdateUnasked()) doReload();
+    if (ownApplyOwed.current || mayUpdateUnasked()) doReload();
     else if (linkWaiting) giveUp();
     else setRefused(true);
   }, [reloadsNow, linkWaiting]);
@@ -249,8 +267,9 @@ export function UpdatePrompt({
 
   /**
    * A link waiting on a newer build: no hope offline or without service
-   * workers, and no waiting past LINK_WAIT either way. Each wait starts clean,
-   * so a second unreadable link gets its own answer.
+   * workers, none if nothing newer has turned up by LINK_FIND, and no waiting
+   * past LINK_WAIT whatever is happening. Each wait starts clean, so a second
+   * unreadable link gets its own answer.
    */
   useEffect(() => {
     if (!linkWaiting) {
@@ -261,29 +280,32 @@ export function UpdatePrompt({
       giveUp();
       return;
     }
-    const timer = window.setTimeout(giveUp, LINK_WAIT);
-    return () => window.clearTimeout(timer);
+    const findBy = window.setTimeout(() => {
+      if (!latest.current.found && !latest.current.needRefresh) giveUp();
+    }, LINK_FIND);
+    const endBy = window.setTimeout(giveUp, LINK_WAIT);
+    return () => {
+      window.clearTimeout(findBy);
+      window.clearTimeout(endBy);
+    };
   }, [linkWaiting]);
 
   /**
    * Ask for the newer build as soon as both the link and the registration are
    * here, in whichever order they arrive. A worker installing or already
    * waiting means one is coming, and the apply above takes it from there;
-   * nothing, or no network, means the link will not open on this phone today.
+   * nothing means the link will not open on this phone today. A failed check
+   * is read the same way: it says nothing about a build that already arrived.
    */
   useEffect(() => {
     if (!linkWaiting || !known || navigator.onLine === false) return;
     let current = true;
-    known.update().then(
-      () => {
-        if (!current) return;
-        if (latest.current.needRefresh || known.waiting || known.installing) setFound(true);
-        else giveUp();
-      },
-      () => {
-        if (current) giveUp();
-      }
-    );
+    const settled = () => {
+      if (!current) return;
+      if (latest.current.needRefresh || known.waiting || known.installing) setFound(true);
+      else giveUp();
+    };
+    known.update().then(settled, settled);
     return () => {
       current = false;
       setFound(false);

@@ -244,6 +244,19 @@ describe('when the new build takes over', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('takes the reload its own apply led to once the user is back on Home', () => {
+    // The apply went out on Home; the user opened New Round before the new
+    // worker took over. Nothing reloads there — but back on Home it must.
+    const { rerender } = mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads the tab where the user tapped Update', async () => {
     mount({ idle: false });
     newBuildWaits();
@@ -307,6 +320,17 @@ describe('a link waiting on a newer build', () => {
     expect(banner()).toBeNull();
   });
 
+  it('applies a build already on its way even when the check itself fails', async () => {
+    update.mockImplementation(() => Promise.reject(new Error('offline')));
+    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, waiting);
+    await settle();
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
   it('waits for a registration that arrives after the link', async () => {
     const onNoUpdate = vi.fn();
     render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
@@ -343,6 +367,35 @@ describe('a link waiting on a newer build', () => {
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a build that was found but never gets ready thirty seconds, not ten', async () => {
+    vi.useFakeTimers();
+    const installing = { update, installing: {} } as unknown as ServiceWorkerRegistration;
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, installing);
+    await act(async () => {});
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(19_999));
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up at thirty seconds when the applied build never takes over', async () => {
+    vi.useFakeTimers();
+    const waiting = { update, waiting: {} } as unknown as ServiceWorkerRegistration;
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, waiting);
+    await act(async () => {});
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    act(() => vi.advanceTimersByTime(29_999));
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('does not give up once the reload is under way', () => {
     vi.useFakeTimers();
     const onNoUpdate = vi.fn();
@@ -351,7 +404,7 @@ describe('a link waiting on a newer build', () => {
     // and the link has to still be in the address bar when it does.
     newWorkerTakesOver();
     expect(reload).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(10_000);
+    vi.advanceTimersByTime(30_000);
     expect(onNoUpdate).not.toHaveBeenCalled();
   });
 
@@ -361,7 +414,7 @@ describe('a link waiting on a newer build', () => {
     mount({ linkWaiting: true, onNoUpdate });
     await act(async () => {});
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(10_000);
+    vi.advanceTimersByTime(30_000);
     expect(onNoUpdate).toHaveBeenCalledTimes(1);
   });
 });

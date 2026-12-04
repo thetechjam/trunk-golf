@@ -105,6 +105,9 @@ type Incoming =
 const DAMAGED_LINK = 'That link is damaged or incomplete.';
 const OFFLINE_LINK =
   'This link needs a newer version of Trunk than this phone has saved. Connect to the internet and open the link again.';
+/** The same link arriving while a reload would cost the user something. */
+const BUSY_LINK =
+  'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
 
 export default function App() {
   const [view, setView] = useState<View>('home');
@@ -201,6 +204,17 @@ export default function App() {
   // nothing about whether the round on the card is kept.
   const [courseUnsaved, setCourseUnsaved] = useState(false);
   const anySheetOpen = useAnySheetOpen();
+  /**
+   * Nothing would be lost by a reload: Home, with no sheet up (Settings,
+   * How Trunk works, Wrapped — the only overlays Home has) and no failed save
+   * whose round exists only in memory. Also read through a ref by the link
+   * effect below, which depends on `nav` alone.
+   */
+  const idle = view === 'home' && !anySheetOpen && !unsaved;
+  const idleRef = useRef(idle);
+  useEffect(() => {
+    idleRef.current = idle;
+  }, [idle]);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM
@@ -367,6 +381,9 @@ export default function App() {
    */
   useEffect(() => {
     let live = true;
+    // The first open() is the launch: nothing on screen yet, so nothing a
+    // reload could take away.
+    let launch = true;
 
     const open = () => {
       // The link this page has already decoded and put back for the reload.
@@ -436,13 +453,25 @@ export default function App() {
       // result was discarded as stale, so the second found nothing to open
       // and a shared link sat on "Opening round…" for good. The second run
       // now picks the payload up from here and finishes the job.
+      // Waiting on a newer build ends in a reload, which is only free at
+      // launch or on an idle Home. Anywhere else — New Round half filled in,
+      // a round that did not save — the link is refused with a way forward
+      // that leaves the update to the user's tap. Read now, as the link
+      // arrives, not when a decode finishes.
+      const mayReload = launch || idleRef.current;
+
       const shared = sharedFromHash(window.location.hash) ?? pendingShare.current;
       if (!shared) {
         // Shaped like one of ours, but not a kind this copy knows: most likely
         // made by a newer Trunk than the one saved on this phone. It stays in
         // the address bar for the reload a newer build brings.
         if (unreadableLink(window.location.hash)) {
-          setIncoming({ state: 'updating', fallback: DAMAGED_LINK });
+          if (mayReload) {
+            setIncoming({ state: 'updating', fallback: DAMAGED_LINK });
+          } else {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            setIncoming({ state: 'failed', message: BUSY_LINK });
+          }
         }
         return;
       }
@@ -460,6 +489,7 @@ export default function App() {
        */
       const refused = (result: { error: string; newer?: true }) => {
         if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
+        if (!mayReload) return setIncoming({ state: 'failed', message: BUSY_LINK });
         const key =
           shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
         heldLink.current = `#${key}=${shared.payload}`;
@@ -519,6 +549,7 @@ export default function App() {
     };
 
     open();
+    launch = false;
     window.addEventListener('hashchange', open);
     return () => {
       live = false;
@@ -800,13 +831,6 @@ export default function App() {
     load(null);
     nav.goTo('leagueSetup');
   };
-
-  /**
-   * Nothing would be lost by a reload: Home, with no sheet up (Settings,
-   * How Trunk works, Wrapped — the only overlays Home has) and no failed save
-   * whose round exists only in memory.
-   */
-  const idle = view === 'home' && !anySheetOpen && !unsaved;
 
   if (incoming?.state === 'league') {
     return (

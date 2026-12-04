@@ -68,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ran the old copy: a live or event link landed on Home, and a round with a
   new game said "made by a newer version". Now a link this copy cannot read
   shows "Updating Trunk…", fetches the new build and reopens itself in it, or
-  says why it cannot open within ten seconds (`src/arrivingLink.ts`,
+  says why it cannot open: within ten seconds when there is no newer build,
+  thirty at most otherwise (`src/arrivingLink.ts`,
   `src/components/UpdatePrompt.tsx`). A waiting build is also applied without
   a tap on Home with no sheet open, at most once a minute; every other screen
   keeps the banner, and a tab mid-round is no longer reloaded because another

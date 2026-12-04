@@ -233,3 +233,58 @@ describe('a new build on Home', () => {
     expect(screen.queryByText('A new version of Trunk is ready.')).toBeNull();
   });
 });
+
+/**
+ * The same links arriving on an app that is open on something a reload would
+ * lose. Waiting on a newer build ends in a reload, so there the link is
+ * refused with a way forward instead, and the user's screen is left alone.
+ */
+describe('a link this copy cannot read, arriving mid-task', () => {
+  const BUSY =
+    'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
+
+  const follow = (hash: string) =>
+    act(() => {
+      window.history.replaceState(window.history.state, '', `/${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+  /** On New Round, with a player's name typed in. */
+  const inNewRound = async () => {
+    const user = userEvent.setup();
+    launchWith('');
+    await noNewerBuild();
+    await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    await user.type(screen.getByPlaceholderText('Player 1'), 'Al');
+    return user;
+  };
+
+  const refusedThenBack = async (user: ReturnType<typeof userEvent.setup>) => {
+    expect(await screen.findByText(BUSY)).toBeTruthy();
+    expect(updating()).toBeNull();
+    expect(window.location.hash).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+  };
+
+  it('is refused with a way forward on New Round, which is still there after', async () => {
+    const user = await inNewRound();
+    follow('#zzz=ABC');
+    await refusedThenBack(user);
+  });
+
+  it('is refused the same way when it is a round from a newer Trunk', async () => {
+    const user = await inNewRound();
+    follow(await fromNewerTrunk());
+    await refusedThenBack(user);
+  });
+
+  it('still waits on the newer build when it arrives on an idle Home', async () => {
+    launchWith('');
+    await noNewerBuild();
+    follow('#zzz=ABC');
+    expect(updating()).not.toBeNull();
+    expect(window.location.hash).toBe('#zzz=ABC');
+  });
+});
