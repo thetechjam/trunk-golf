@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { GAMES } from './games';
 import { renderSite } from './site/render';
 import { CALCULATOR_PATH, GAME_PAGES, gamePath } from './site/pages';
+import { PROMO_VIDEO_URL } from './videos';
 
 /**
  * The landing page at trunk.golf/welcome/ (public/welcome/index.html). It is
@@ -226,6 +227,13 @@ describe('public/welcome/index.html content', () => {
       expect(block, String(region)).toContain('href="/games/"');
       expect(block, String(region)).toContain('href="/calculator/"');
     }
+  });
+
+  it('links the promo on Trunk’s channel from the hero and the last section', () => {
+    // The promo moved channels once already; every youtu.be link on the page
+    // is the one address in src/videos.ts, so a stale copy cannot linger.
+    const videos = tags('a').map((a) => a.href ?? '').filter((h) => /youtu\.be\//.test(h));
+    expect(videos).toEqual([PROMO_VIDEO_URL, PROMO_VIDEO_URL]);
   });
 
   it('mentions last week’s features: events, Wrapped and the sample round', () => {

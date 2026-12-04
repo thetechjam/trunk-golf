@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Sheet } from './Sheet';
 import { EmptyFlagArt, WalkGroupArt, WalkSettleArt } from '../icons';
+import { PROMO_VIDEO_URL } from '../videos';
 
 interface Props {
   /** The X, the scrim, Escape or a drag on the sheet's grabber or header. */
@@ -10,8 +11,6 @@ interface Props {
   /** "Full rules": the long How to Play text, which stays under Settings. */
   onRules: () => void;
 }
-
-const VIDEO = 'https://youtu.be/bUL6qcGF6XI';
 
 const CARDS = [
   {
@@ -170,7 +169,7 @@ export function Walkthrough({ onClose, onStart, onRules }: Props) {
         </div>
 
         <div className="walk-links">
-          <a href={VIDEO} target="_blank" rel="noopener noreferrer">
+          <a href={PROMO_VIDEO_URL} target="_blank" rel="noopener noreferrer">
             Watch the 80-second video ↗
           </a>
           <button type="button" className="walk-rules" onClick={onRules}>

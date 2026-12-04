@@ -17,7 +17,7 @@ features talk to small Netlify serverless functions when you tap them —
 
 **▶️ Live app: [trunk.golf](https://trunk.golf)**
 
-**🎬 Promo: [youtu.be/bUL6qcGF6XI](https://youtu.be/bUL6qcGF6XI)** — Trunk in 80 seconds
+**🎬 Promo: [youtu.be/O3YKDwsGfwI](https://youtu.be/O3YKDwsGfwI)** — Trunk in 80 seconds
 
 **Landing page: [trunk.golf/welcome/](https://trunk.golf/welcome/)** — the
 page to send people who have not opened the app yet. It is a static file,
