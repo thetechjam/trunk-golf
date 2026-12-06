@@ -22,7 +22,7 @@ import {
 import { notSavedReason } from '../notSaved';
 import { SetupRow } from '../components/SetupRow';
 import { TripPicker } from '../components/TripPicker';
-import { activeTrip, listTrips, tripMeta } from '../trips';
+import { activeTrip, findTrip, listTrips, tripMeta } from '../trips';
 import { courseSummary, holesSummary, gamesSummary, gamesStakes } from '../setupSummary';
 import { buildRoster, lastCrew, isFirstEverRound, type RosterEntry, placePlayer } from '../roster';
 import { SendRound } from '../lazyScreens';
@@ -907,7 +907,15 @@ export function Setup({
           // course list and the recall chips read them again.
           onDataChanged={() => {
             reloadCourses();
-            setSavedRounds(listRounds());
+            const fresh = listRounds();
+            setSavedRounds(fresh);
+            // A restore can change the chosen trip's paid marks and cup; the
+            // round would otherwise start with the ones from before it. A
+            // trip being named right now is in no saved round and stays.
+            setTrip((cur) => {
+              const saved = cur && findTrip(fresh, cur.id);
+              return saved ? tripMeta(saved) : cur;
+            });
           }}
         />
       )}

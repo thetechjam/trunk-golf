@@ -147,19 +147,15 @@ describe('trips', () => {
     expect(withTrip(r, { id: 't2', name: '  Pinehurst ' }).trip).toEqual({ id: 't2', name: 'Pinehurst' });
   });
 
-  it('keeps its paid marks and cup when a round from a share link becomes its newest', () => {
+  it('takes paid marks and the cup from its most recently touched round, so a cleared one stays cleared', () => {
     const cup = { teamA: 'Pine', teamB: 'Gold', rosters: { al: 'A' as const, bo: 'B' as const }, points: {} };
-    const marked = { ...MYRTLE, paid: ['bo>al:4500', 'drinks|bo>al:200'], cup };
-    const here = round('a', '2027-04-01', { Al: 3, Bo: 5 }, { trip: marked, updatedAt: 1 });
-    // A mate's round on the same trip, sent by link: the link carries the
-    // trip's id and name only. Kept, it is the newest round on the phone.
-    const sent = unpackRound(JSON.parse(JSON.stringify(packRound(round('b', '2027-04-02', { Al: 4, Bo: 5 })))));
-    expect(sent.ok && sent.round.trip).toEqual(MYRTLE);
-    const kept = { ...(sent.ok ? sent.round : here), updatedAt: 2 };
-    const trip = findTrip([here, kept], MYRTLE.id)!;
-    expect(trip.rounds.map((r) => r.id)).toEqual(['b', 'a']);
-    expect(trip.paid).toEqual(['bo>al:4500', 'drinks|bo>al:200']);
-    expect(trip.cup).toEqual(cup);
+    // A still holds the mark and the cup from before they were cleared; B,
+    // touched since, is the trip as it is now: nothing marked, no cup.
+    const a = round('a', '2027-04-01', { Al: 3, Bo: 5 }, { trip: { ...MYRTLE, paid: ['bo>al:4500'], cup }, updatedAt: 1 });
+    const b = round('b', '2027-04-02', { Al: 3, Bo: 5 }, { trip: MYRTLE, updatedAt: 2 });
+    const trip = findTrip([a, b], MYRTLE.id)!;
+    expect(trip.paid).toBeUndefined();
+    expect(trip.cup).toBeUndefined();
   });
 
   it('gives a round joining a trip all of the trip: name, paid marks and cup', () => {
@@ -341,8 +337,9 @@ describe('drinks on a trip', () => {
 
   it('adds drinks in whole hundredths, with nothing left over', () => {
     // Four players, a drink of stroke play, three tied for low: Di's drink is
-    // split three ways, 0.34 / 0.33 / 0.33, in each of two rounds. Thirds
-    // added up in floating point would leave the totals off zero.
+    // split three ways, 0.34 / 0.33 / 0.33, in each of five rounds. Added up
+    // as floating-point drinks, Al's five 0.34s come to 1.7000000000000002
+    // and Bo's 0.33s to 1.6500000000000001.
     const tie = (id: string, date: string): Round => {
       const hs = holes(9);
       const ps = ['Al', 'Bo', 'Cy', 'Di'].map((n, i) => player(`${id}-${i}`, n));
@@ -361,20 +358,20 @@ describe('drinks on a trip', () => {
       });
       return { ...r, id, date, trip: MYRTLE };
     };
-    const first = tie('d', '2027-04-01');
-    expect(computeSettlement(first).totals).toEqual({ 'd-0': 0.34, 'd-1': 0.33, 'd-2': 0.33, 'd-3': -1 });
-    const ledger = tripLedger([first, tie('e', '2027-04-02')]);
+    const rounds = [1, 2, 3, 4, 5].map((d) => tie(`r${d}`, `2027-04-0${d}`));
+    expect(computeSettlement(rounds[0]).totals).toEqual({ 'r1-0': 0.34, 'r1-1': 0.33, 'r1-2': 0.33, 'r1-3': -1 });
+    const ledger = tripLedger(rounds);
     expect(ledger.drinks.players.map((p) => [p.name, p.total])).toEqual([
-      ['Al', 0.68],
-      ['Bo', 0.66],
-      ['Cy', 0.66],
-      ['Di', -2],
+      ['Al', 1.7],
+      ['Bo', 1.65],
+      ['Cy', 1.65],
+      ['Di', -5],
     ]);
     expect(ledger.drinks.players.reduce((n, p) => n + Math.round(p.total * 100), 0)).toBe(0);
     expect(ledger.drinks.transactions).toEqual([
-      { from: 'Di', to: 'Al', amount: 0.68 },
-      { from: 'Di', to: 'Bo', amount: 0.66 },
-      { from: 'Di', to: 'Cy', amount: 0.66 },
+      { from: 'Di', to: 'Al', amount: 1.7 },
+      { from: 'Di', to: 'Bo', amount: 1.65 },
+      { from: 'Di', to: 'Cy', amount: 1.65 },
     ]);
     expect(ledger.players).toEqual([]);
   });

@@ -118,7 +118,12 @@ export async function renderTripCard(
       ctx.fillStyle = BRIGHT;
       setLS(ctx, 4);
       ctx.textAlign = 'center';
-      ctx.fillText('ALL SQUARE — EVERYONE’S EVEN', W / 2, y + 36);
+      // With drinks still to come below, "everyone's even" would be untrue.
+      ctx.fillText(
+        ledger.drinks.rounds > 0 ? 'MONEY ALL SQUARE' : 'ALL SQUARE — EVERYONE’S EVEN',
+        W / 2,
+        y + 36
+      );
       ctx.textAlign = 'left';
       setLS(ctx, 0);
       y += 70;

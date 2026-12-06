@@ -213,6 +213,8 @@ describe('a new round on a trip that has paid marks and a cup', () => {
     render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
     await name2(user);
     await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    // The round itself carries all of the trip, not just its id and name.
+    expect(started[0].trip).toEqual(marked);
     const after = trip([...before, { ...started[0], updatedAt: Date.now() + 1000 }]);
     expect(after.rounds).toHaveLength(2);
     expect(after.paid).toEqual(marked.paid);
@@ -230,9 +232,39 @@ describe('a new round on a trip that has paid marks and a cup', () => {
     await user.click(screen.getByRole('button', { name: "Myrtle '27" }));
     await name2(user);
     await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    expect(started[0].trip).toEqual(marked);
     const after = trip([...before, { ...started[0], updatedAt: Date.now() + 1000 }]);
     expect(after.paid).toEqual(marked.paid);
     expect(after.cup).toEqual(marked.cup);
   });
-});
 
+  it('starts with the trip as restored, when a restore runs while New Round is open', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    store([round('a', { trip: marked, updatedAt: Date.now() - 1000 })]);
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
+    // The restore: the same trip, its marks cleared and its cup off. Any
+    // change Settings reports reaches New Round the same way, so the backup
+    // reminder switch stands in for the restore button.
+    store([round('a', { trip: TRIP, updatedAt: Date.now() - 500 })]);
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('checkbox', { name: /Backup reminders/ }));
+    await user.click(screen.getByRole('button', { name: /Close|Done/ }));
+    await name2(user);
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    expect(started[0].trip).toEqual(TRIP);
+  });
+
+  it('keeps a trip being named through the same refresh', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} startTrip />);
+    await user.type(nameField()!, 'Bandon');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('checkbox', { name: /Backup reminders/ }));
+    await user.click(screen.getByRole('button', { name: /Close|Done/ }));
+    await name2(user);
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    expect(started[0].trip?.name).toBe('Bandon');
+  });
+});

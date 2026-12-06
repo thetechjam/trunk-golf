@@ -169,6 +169,23 @@ describe('the trip settle-up image', () => {
     expect(d.some((t) => t.includes('SETTLED'))).toBe(false);
   });
 
+  it('draws MONEY ALL SQUARE when the cash came out even and drinks are on the trip', async () => {
+    const a = tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 });
+    const b = tripRound('b', 'True Blue', '2026-10-02', { Al: 5, Bo: 3 });
+    const d = as(tripRound('c', 'Dunes', '2026-10-03', { Al: 3, Bo: 5 }), 'drinks');
+    let trip = findTrip([a, b, d], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1–3');
+    at('MONEY ALL SQUARE');
+    expect(drawn.some((t) => t.includes('EVERYONE’S EVEN'))).toBe(false);
+    expect(drawn.indexOf('MONEY ALL SQUARE')).toBeLessThan(drawn.indexOf('DRINKS OWED'));
+    // Cash alone, even: the wording it always had.
+    drawn = [];
+    trip = findTrip([a, b], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1–2');
+    at('ALL SQUARE — EVERYONE’S EVEN');
+    expect(drawn).not.toContain('MONEY ALL SQUARE');
+  });
+
   it('draws no drinks section on a cash-only trip', async () => {
     const trip = findTrip([tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 })], 't1')!;
     await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1');

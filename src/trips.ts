@@ -58,15 +58,13 @@ export function listTrips(rounds: Round[]): Trip[] {
       const sorted = [...list].sort(newestFirst);
       // The name on the most recently touched round wins: that is the one a
       // rename last wrote, should a copy from before it arrive by link.
-      const byTouch = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
-      const named = byTouch[0];
-      // Paid marks and the cup come from the newest round that has them. A
-      // round kept from a share link carries only the trip's id and name, and
-      // as the newest round it used to wipe both from the trip. Clearing the
-      // last mark or turning the cup off rewrites every round on the trip, so
-      // an older round never brings back what was cleared.
-      const paid = byTouch.find((r) => r.trip?.paid?.length)?.trip?.paid;
-      const cup = byTouch.find((r) => r.trip?.cup)?.trip?.cup;
+      // Its paid marks and cup too: a round with none on it is the trip with
+      // none, since clearing them rewrites every round, and an older round
+      // still holding them must not bring them back. A round joining the trip
+      // carries them (`tripMeta`), so it does not clear them by being newest.
+      const named = [...list].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      const paid = named.trip?.paid?.length ? named.trip.paid : undefined;
+      const cup = named.trip?.cup;
       return {
         id,
         name: named.trip!.name,

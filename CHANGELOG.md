@@ -93,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   yet" before a stake is set; with drinks on the trip, even money reads "Money
   all square". The shared picture draws a money settlement only when cash
   rounds put money on the trip, where it used to say "All square — everyone's
-  even" on a trip played for points or with no stakes. "This season" on Stats
+  even" on a trip played for points or with no stakes, and says "Money all
+  square" when the cash came out even with drinks still owed. "This season" on Stats
   and Wrapped took the same sum, so The Bank and ATM of the Year could be
   drinks counted as dollars while "Moved" was cash only; every dollar figure
   there is now cash only. Nothing stored changes. A trip payment marked paid
@@ -106,10 +107,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Starting the next round from New Round, with the trip picked for you or from
   its chip, put the round on the trip by id and name alone; as the newest
   round it was the one the trip read its marks and cup from, so every payment
-  marked paid and the cup's teams and points vanished. A round kept from a
-  share link, which carries only the trip's id and name, did the same. A
-  round joining a trip now takes all of it (`tripMeta` in `src/trips.ts`), and
-  a trip reads its marks and cup from the newest round that has them.
+  marked paid and the cup's teams and points vanished. A round started on a
+  trip now takes all of it (`tripMeta` in `src/trips.ts`), and New Round
+  picks up the trip as it stands after a restore run from its Settings.
 - **Points rounds no longer talk about money.** A points round had no ATM
   award ("Bo funded the round") to give, and now gives none. A trip of only
   points rounds says "Played for points" on Home with "See the trip ›", not
