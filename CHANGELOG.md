@@ -98,6 +98,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and nothing reloads by itself while a course or round that arrived by link
   awaits a choice, a course save failed, or a round is being put on an
   event's board.
+- **A link no longer wipes New Round.** A round, course or league link that
+  arrived while New Round was open (followed in the same tab, or with the
+  browser reusing it) replaced the whole app: the players, handicaps, games
+  and stakes typed there were gone, even when the link failed or the golfer
+  said No thanks or Go to Trunk. Two things did it. The browser's popstate
+  for the link was read as Back and went Home first (`src/navigation.ts`,
+  `stay()`); and every arrival screen — "Opening round…", the round, course
+  and league questions, "Updating Trunk…", "Can’t open that link" — was
+  rendered in place of the app. The arrival screen is now laid over the
+  app's screens, which stay mounted, out of reach and out of the
+  accessibility tree, underneath (`src/App.tsx`); turning the link down or
+  leaving a failed one returns to the screen as it was, with focus where it
+  was and at the same scroll position. The same holds for a sheet open at
+  the time, a scramble, league or event form, and Results or the card.
+  Opening what the link brought leaves the screen as before. Nothing ever
+  reloads by itself under a link while New Round is open: the update waits
+  until the golfer is back on Home.
 - **A round played for points has no settle-up.** Its card on Home and in
   History said "3 unpaid" for good, since points are a tally and there is
   nothing to mark paid; and on a trip its points were added to the trip's

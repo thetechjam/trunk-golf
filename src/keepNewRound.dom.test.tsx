@@ -1,0 +1,337 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import App from './App';
+import type { Round, SavedCourse, SavedLeaguePreset } from './types';
+import { SHARE_FORMAT, encodeRound, packRound, toPayload } from './shareLink';
+import { encodeCourse } from './shareCourse';
+import { encodeLeaguePreset } from './shareLeague';
+import { reloading } from './components/reloadOwed';
+
+/**
+ * A link arriving while New Round is half filled in.
+ *
+ * Every arrival screen used to replace the whole app, so New Round unmounted
+ * under it and the players, handicaps and games typed there were gone — also
+ * when the link failed, or the golfer turned down what it brought. New Round
+ * now stays mounted, out of reach, under the arrival screen, and is there as
+ * it was when the golfer goes back to it. Opening what the link brought still
+ * leaves New Round, as before.
+ */
+
+const registration = {
+  update: vi.fn(() => Promise.resolve()),
+} as unknown as ServiceWorkerRegistration;
+let registered: ((url: string, r?: ServiceWorkerRegistration) => void) | undefined;
+let takeOver: (() => void) | undefined;
+let newBuild: ((v: boolean) => void) | undefined;
+const applyUpdate = vi.fn((_reload?: boolean) => Promise.resolve());
+let reload: ReturnType<typeof vi.fn>;
+
+// The real plugin needs a service worker, which happy-dom does not have. This
+// one also hands the test the plugin's "a new build has taken over" signal and
+// its "a new build is waiting" flag.
+vi.mock('virtual:pwa-register/react', async () => {
+  const { useState } = await import('react');
+  return {
+    useRegisterSW: (opts?: {
+      onRegisteredSW?: (url: string, r?: ServiceWorkerRegistration) => void;
+      onNeedReload?: () => void;
+    }) => {
+      const [needRefresh, setNeedRefresh] = useState(false);
+      registered = opts?.onRegisteredSW;
+      takeOver = opts?.onNeedReload;
+      newBuild = setNeedRefresh;
+      return {
+        needRefresh: [needRefresh, setNeedRefresh],
+        offlineReady: [false, vi.fn()],
+        updateServiceWorker: applyUpdate,
+      };
+    },
+  };
+});
+
+const holes9 = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
+const sent: Round = {
+  id: 'sent1234',
+  course: 'Someone Else’s Club',
+  date: '2026-09-11',
+  createdAt: 1,
+  updatedAt: 2,
+  players: [
+    { id: 'a1b2c3d4', name: 'Al' },
+    { id: 'e5f6g7h8', name: 'Bo' },
+  ],
+  holes: holes9,
+  games: ['skins'],
+  options: {
+    useNet: false,
+    stablefordMode: 'standard',
+    loneWolfMultiplier: 2,
+    blindWolfMultiplier: 3,
+    stakes: { skins: 5 },
+  },
+  scores: { 1: { a1b2c3d4: 4, e5f6g7h8: 5 } },
+  wolf: {},
+  status: 'finished',
+};
+const course: SavedCourse = {
+  id: 'local001',
+  name: 'Torrey Pines South',
+  holes: Array.from({ length: 18 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 })),
+};
+const league: SavedLeaguePreset = {
+  id: 'lp1',
+  name: 'Deerfield Thursday League',
+  course: { name: 'Deerfield Golf Club', holes: holes9 },
+  rules: { strokeBaseline: 'foursome', teamFormat: 'bestBall', maxStrokes: 9, maxScore: 9, autoOrderAB: true },
+  updatedAt: 100,
+};
+
+const BUSY =
+  'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
+
+/**
+ * A link followed with Trunk already open in this tab, as a browser does it:
+ * a fragment navigation pushes an entry with no state, pops to it, and then
+ * says the hash changed.
+ */
+const follow = (hash: string) =>
+  act(() => {
+    window.history.pushState(null, '', `/${hash}`);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+const playerField = (n: number) => screen.getByPlaceholderText(`Player ${n}`) as HTMLInputElement;
+const newRoundHeading = () => screen.queryByRole('heading', { name: 'New Round' });
+const gamePicked = (name: string) =>
+  screen.getByRole('button', { name, pressed: true, hidden: true }).getAttribute('aria-pressed') === 'true';
+
+/**
+ * New Round with two players named, a handicap and a game picked. Ends with
+ * focus in the handicap field, where the golfer was typing.
+ */
+async function inNewRound() {
+  const user = userEvent.setup();
+  render(<App />);
+  await act(async () => registered?.('/sw.js', registration));
+  await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+  expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Nassau' }));
+  await user.type(playerField(1), 'Al');
+  await user.type(playerField(2), 'Bo');
+  await user.type(screen.getByLabelText('Handicap for Al'), '12');
+  return user;
+}
+
+/** Everything inNewRound typed, still there. */
+function stillTyped() {
+  expect(newRoundHeading()).not.toBeNull();
+  expect(playerField(1).value).toBe('Al');
+  expect(playerField(2).value).toBe('Bo');
+  expect((screen.getByLabelText('Handicap for Al') as HTMLInputElement).value).toBe('12');
+  expect(gamePicked('Nassau')).toBe(true);
+}
+
+/**
+ * New Round is under the arrival screen and out of reach: not in what a
+ * screen reader is given, and not focusable. Still mounted, with what was
+ * typed in it.
+ */
+function coveredNotLost() {
+  expect(newRoundHeading()).toBeNull();
+  expect(screen.queryByPlaceholderText('Player 1')).not.toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Name of player 1' })).toBeNull();
+  const field = screen.getByPlaceholderText('Player 1') as HTMLInputElement;
+  expect(field.value).toBe('Al');
+  const before = document.activeElement;
+  field.focus();
+  expect(document.activeElement).not.toBe(field);
+  expect(document.activeElement).toBe(before);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  registered = undefined;
+  takeOver = undefined;
+  applyUpdate.mockClear();
+  // A reload owed is remembered for the page, which outlives a test here.
+  reloading();
+  reload = vi.fn();
+  // UpdatePrompt reloads with window.location.reload; this makes it visible.
+  Object.defineProperty(window.location, 'reload', { value: reload, configurable: true });
+  Object.defineProperty(navigator, 'serviceWorker', { value: {}, configurable: true });
+  Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+  window.history.replaceState(null, '', '/');
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, 'serviceWorker');
+  window.history.replaceState(null, '', '/');
+});
+
+describe('a course link arriving over New Round', () => {
+  it('is turned down, and New Round is back as it was, focus where it was', async () => {
+    const user = await inNewRound();
+    const typing = document.activeElement;
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    coveredNotLost();
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    stillTyped();
+    expect(screen.queryByRole('heading', { name: 'A course was sent to you' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(typing));
+  });
+
+  it('is saved, and New Round is back as it was', async () => {
+    const user = await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'Save this course' }));
+    stillTyped();
+    expect(localStorage.getItem('press.courses.v1')).toContain('Torrey Pines South');
+    // The link's history entry is New Round's: its Back still goes Home.
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+});
+
+describe('a league link arriving over New Round', () => {
+  it('is turned down, and New Round is back as it was', async () => {
+    const user = await inNewRound();
+    follow(`#l=${await encodeLeaguePreset(league)}`);
+    await waitFor(() => expect(screen.getByText(/Deerfield Thursday League/)).toBeTruthy());
+    coveredNotLost();
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    stillTyped();
+  });
+
+  it('is opened, which leaves New Round for the league setup as before', async () => {
+    const user = await inNewRound();
+    follow(`#l=${await encodeLeaguePreset(league)}`);
+    await waitFor(() => expect(screen.getByText(/Deerfield Thursday League/)).toBeTruthy());
+    // Mounted under the league until it is opened.
+    expect(screen.getByRole('heading', { name: 'New Round', hidden: true })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Save & open Golf League/ }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New Round', hidden: true })).toBeNull());
+    expect(screen.queryByPlaceholderText('Player 1')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('a round link arriving over New Round', () => {
+  it('that cannot be opened goes back to New Round as it was', async () => {
+    const user = await inNewRound();
+    const whole = await encodeRound(sent);
+    follow(`#r=${whole.slice(0, 12)}`);
+    expect(await screen.findByRole('heading', { name: 'Can’t open that link' })).toBeTruthy();
+    coveredNotLost();
+    await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
+    stillTyped();
+  });
+
+  it('for a round this phone has opens it as before, New Round kept until then', async () => {
+    const user = await inNewRound();
+    localStorage.setItem('press.rounds.v1', JSON.stringify([sent]));
+    follow(`#r=${await encodeRound(sent)}`);
+    expect(await screen.findByRole('heading', { name: 'You already have this round' })).toBeTruthy();
+    coveredNotLost();
+    await user.click(screen.getByRole('button', { name: 'Open it' }));
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeTruthy();
+    expect(screen.getByText('Someone Else’s Club')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'New Round', hidden: true })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('for a round this phone has never seen keeps New Round while opening, then opens it as before', async () => {
+    await inNewRound();
+    follow(`#r=${await encodeRound(sent)}`);
+    expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+    coveredNotLost();
+    expect(await screen.findByText('Sent to you')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'New Round', hidden: true })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+/**
+ * A link that needs a newer build than this one. Waiting on it ends in a
+ * reload, which New Round must never get, under whatever is on top of it.
+ */
+describe('a link from a newer Trunk arriving over New Round', () => {
+  it('is refused without waiting or reloading, and goes back to New Round as it was', async () => {
+    const user = await inNewRound();
+    // One no build reads is a notice on New Round itself, as before.
+    follow('#zzz=ABC');
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    stillTyped();
+
+    // A round from a newer Trunk is refused on a screen of its own.
+    follow(`#r=${await toPayload({ ...packRound(sent), v: SHARE_FORMAT + 1 })}`);
+    expect(await screen.findByText(BUSY)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Updating Trunk…' })).toBeNull();
+    coveredNotLost();
+
+    // A new build turns up and takes over while the refusal is on screen.
+    // Nothing applies it unasked, and nothing reloads.
+    const waiting = { ...registration, waiting: new EventTarget() };
+    await act(async () => registered?.('/sw.js', waiting as unknown as ServiceWorkerRegistration));
+    act(() => newBuild?.(true));
+    act(() => takeOver?.());
+    expect(applyUpdate).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
+    stillTyped();
+    // Back on New Round the reload is still owed, and still not taken.
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    expect(applyUpdate).not.toHaveBeenCalled();
+
+    // It is taken on Home, where nothing is lost.
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+});
+
+/**
+ * "Updating Trunk…" over an open app: Go to Trunk after ten seconds goes
+ * back to the screen under it. A link only waits on a newer build where a
+ * reload loses nothing, so that screen is an idle Home.
+ */
+describe('Go to Trunk from a long wait on a newer build', () => {
+  it('goes back to Home under it, which was never unmounted', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    const start = screen.getByRole('button', { name: 'Start New Round' });
+    follow('#zzz=ABC');
+    expect(screen.getByRole('heading', { name: 'Updating Trunk…' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start New Round' })).toBeNull();
+    act(() => vi.advanceTimersByTime(10_000));
+    await act(async () => screen.getByRole('button', { name: 'Go to Trunk' }).click());
+    // The same Home, not a new one.
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBe(start);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sheet open on New Round when a link arrives', () => {
+  it('is still open, over New Round as it was, after the link is turned down', async () => {
+    const user = await inNewRound();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    stillTyped();
+  });
+});

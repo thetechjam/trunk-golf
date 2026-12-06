@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, Suspense, type ReactNode } from 'react';
 import type { GameType, Round, RoundEvent, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
 import { eventFromHash, eventShareUrl, eventTemplate, linkRoundToEvent } from './eventSync';
@@ -225,9 +225,10 @@ export default function App() {
   const [courseUnsaved, setCourseUnsaved] = useState(false);
   /**
    * A link this copy cannot read that arrived in the middle of something.
-   * Shown over the current screen rather than in place of it: an `incoming`
-   * state replaces the whole tree, and New Round would lose what was typed —
-   * for a link that, before newer links were waited on, was simply ignored.
+   * Shown as a notice on the current screen rather than as a screen of its
+   * own: waiting on a newer build there would end in a reload that loses what
+   * was typed — for a link that, before newer links were waited on, was
+   * simply ignored.
    */
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   /**
@@ -247,7 +248,9 @@ export default function App() {
    * whose round or course exists only in memory; no round being put on an
    * event's board; and no arriving course, league or round on screen waiting
    * for a choice. A link still opening, one that failed, or one itself
-   * waiting on a newer build holds nothing the user chose or typed. Also read
+   * waiting on a newer build holds nothing the user chose or typed. The
+   * screens stay mounted under an arriving link, and `view` and the sheet
+   * count are theirs, so New Round under one is never idle. Also read
    * through a ref by the link effect below, which depends on `nav` alone.
    */
   const idle =
@@ -261,6 +264,19 @@ export default function App() {
   useEffect(() => {
     idleRef.current = idle;
   }, [idle]);
+
+  /**
+   * The app's own screens have been on screen. From then on they stay
+   * mounted under an arriving link, which is laid over them rather than put
+   * in their place: New Round half filled in, a sheet with something typed in
+   * it, edits to a round not yet kept — all of it lives in those screens, and
+   * a link that fails, or one the golfer turns down, now goes back to it as
+   * it was. Before that, at launch on a link, there is nothing to keep, and
+   * Home is not mounted under it only to run its first-open effects unseen.
+   */
+  const [screensShown, setScreensShown] = useState(incoming === null);
+  if (incoming === null && !screensShown) setScreensShown(true);
+  const covered = incoming !== null && screensShown;
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM
@@ -896,76 +912,62 @@ export default function App() {
     nav.goTo('leagueSetup');
   };
 
-  if (incoming?.state === 'league') {
-    return (
-      <div className="app">
-        {courseUnsaved && <NotSavedBanner what="league" />}
-        <Suspense fallback={null}>
-          <ArrivingLeague
-            preset={incoming.preset}
-            clash={incoming.clash}
-            onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
-          />
-        </Suspense>
-      </div>
-    );
-  }
+  // The link is let go of either way: out of the address bar, so a reload
+  // does not wait on it again, and no longer held.
+  const dropLink = () => {
+    heldLink.current = null;
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  };
 
-  if (incoming?.state === 'course') {
-    return (
-      <div className="app">
-        {courseUnsaved && <NotSavedBanner what="course" />}
-        <Suspense fallback={null}>
-          <ArrivingCourse
-            course={incoming.course}
-            clash={incoming.clash}
-            onChoose={(choice) => resolveCourse(incoming.course, choice)}
-          />
-        </Suspense>
-      </div>
-    );
-  }
+  /** What an arriving link puts on screen: over the app's screens, or at launch alone. */
+  const arrivingScreen = () => {
+    if (incoming?.state === 'league') {
+      return (
+        <>
+          {courseUnsaved && <NotSavedBanner what="league" />}
+          <Suspense fallback={null}>
+            <ArrivingLeague
+              preset={incoming.preset}
+              clash={incoming.clash}
+              onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
+            />
+          </Suspense>
+        </>
+      );
+    }
 
-  if (incoming?.state === 'deciding') {
-    return (
-      <div className="app">
-        {unsaved && <NotSavedBanner />}
-        <Suspense fallback={null}>
-          <Arrival
-            incoming={incoming.round}
-            arrival={incoming.arrival}
-            onResolve={(resolution) => resolve(incoming.round, resolution)}
-          />
-        </Suspense>
-      </div>
-    );
-  }
+    if (incoming?.state === 'course') {
+      return (
+        <>
+          {courseUnsaved && <NotSavedBanner what="course" />}
+          <Suspense fallback={null}>
+            <ArrivingCourse
+              course={incoming.course}
+              clash={incoming.clash}
+              onChoose={(choice) => resolveCourse(incoming.course, choice)}
+            />
+          </Suspense>
+        </>
+      );
+    }
 
-  if (incoming?.state === 'updating') {
-    // The link is let go of either way: out of the address bar, so a reload
-    // does not wait on it again, and no longer held.
-    const dropLink = () => {
-      heldLink.current = null;
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-    };
-    return (
-      // The prompt is the first child here as it is on the main screens, so
-      // React keeps the one instance when a link arrives on an open app: it
-      // already knows the registration and can ask for the update at once.
-      <div className="app">
-        <UpdatePrompt
-          linkWaiting
-          onNoUpdate={(why) => {
-            dropLink();
-            const message =
-              navigator.onLine === false
-                ? OFFLINE_LINK
-                : why === 'failed'
-                  ? UNCHECKED_LINK
-                  : incoming.fallback;
-            setIncoming(message ? { state: 'failed', message } : null);
-          }}
-        />
+    if (incoming?.state === 'deciding') {
+      return (
+        <>
+          {unsaved && <NotSavedBanner />}
+          <Suspense fallback={null}>
+            <Arrival
+              incoming={incoming.round}
+              arrival={incoming.arrival}
+              onResolve={(resolution) => resolve(incoming.round, resolution)}
+            />
+          </Suspense>
+        </>
+      );
+    }
+
+    if (incoming?.state === 'updating') {
+      return (
         <div className="screen arriving">
           <h1 tabIndex={-1}>Updating Trunk…</h1>
           <p className="arriving-note">This link needs the newest version of Trunk. One moment.</p>
@@ -981,35 +983,30 @@ export default function App() {
             </button>
           )}
         </div>
-      </div>
-    );
-  }
+      );
+    }
 
-  if (incoming) {
+    if (!incoming) return null;
     return (
-      <div className="app">
-        <div className="screen arriving">
-          <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening round…' : 'Can’t open that link'}</h1>
-          {incoming.state === 'failed' && (
-            <>
-              <p className="arriving-note">{incoming.message}</p>
-              <button className="btn-primary big" onClick={() => setIncoming(null)}>
-                Go to Trunk
-              </button>
-            </>
-          )}
-        </div>
+      <div className="screen arriving">
+        <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening round…' : 'Can’t open that link'}</h1>
+        {incoming.state === 'failed' && (
+          <>
+            <p className="arriving-note">{incoming.message}</p>
+            <button className="btn-primary big" onClick={() => setIncoming(null)}>
+              Go to Trunk
+            </button>
+          </>
+        )}
       </div>
     );
-  }
+  };
 
-  return (
-    <div className="app">
-      {/* Mounted on every view so the service worker registers on every load;
-          the prompt itself stays hidden while a round is being scored, and on
-          an idle Home a new build is applied without asking. */}
-      <UpdatePrompt suppressed={view === 'play'} idle={idle} />
+  /** The link "Updating Trunk…" is waiting on a newer build for, if it is up. */
+  const waitingLink = incoming?.state === 'updating' ? incoming : null;
 
+  const screens = (
+    <>
       {unsaved && <NotSavedBanner />}
 
       {linkNotice && (
@@ -1378,7 +1375,138 @@ export default function App() {
         />
       )}
       </Suspense>
-    </div>
+    </>
+  );
+
+  return (
+    <>
+      {/* Under an arriving link the screens stay as they were, out of reach:
+          inert takes them out of the tab order and, with aria-hidden, out of
+          what a screen reader reads, while ArrivalLayer covers them. */}
+      <div className="app" inert={covered} aria-hidden={covered || undefined}>
+        {/* Mounted in every state, and always the first child, so it is one
+            instance throughout: it registers the service worker on every
+            load, and when a link arrives on an open app it already knows the
+            registration and can ask for the update at once. Its banner stays
+            hidden while a round is being scored and while a link is on
+            screen; on an idle Home a new build is applied without asking.
+            With a link on screen it is never told idle, as before, when it
+            was not mounted under one at all, or stood with idle unset on
+            "Updating Trunk…". */}
+        <UpdatePrompt
+          suppressed={view === 'play' || incoming !== null}
+          idle={idle && incoming === null}
+          linkWaiting={waitingLink !== null}
+          onNoUpdate={(why) => {
+            if (!waitingLink) return;
+            dropLink();
+            const message =
+              navigator.onLine === false
+                ? OFFLINE_LINK
+                : why === 'failed'
+                  ? UNCHECKED_LINK
+                  : waitingLink.fallback;
+            setIncoming(message ? { state: 'failed', message } : null);
+          }}
+        />
+        {screensShown ? screens : arrivingScreen()}
+      </div>
+      {incoming && screensShown && (
+        <ArrivalLayer step={incoming.state}>
+          <div className="app">{arrivingScreen()}</div>
+        </ArrivalLayer>
+      )}
+    </>
+  );
+}
+
+/**
+ * An arriving link laid over the app's screens, which stay mounted under it.
+ *
+ * A modal <dialog>, for the same reasons Sheet is one, and one more: a sheet
+ * left open on the screen underneath is itself a modal dialog in the top
+ * layer, which nothing with a z-index can cover and which would make anything
+ * outside it inert. Opened after it, this one is on top, and the sheet waits
+ * under it as it was. App also marks the screens inert, for browsers and
+ * tools that do not take that from the dialog.
+ *
+ * Focus goes to the screen's heading, again whenever the link moves on to
+ * another step ("Opening round…" to the question about it), and on close back
+ * to where it was on the screen underneath — or that screen's heading, if that
+ * is gone — without scrolling: the page under the layer was never moved.
+ */
+function ArrivalLayer({ step, children }: { step: string; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  /** On screen: a close nobody asked for (Escape, Android's Back) is undone. */
+  const up = useRef(false);
+  /** Where focus was on the screen underneath when the link arrived. */
+  const returnTo = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    // Not focus already inside: StrictMode runs this twice, the second time
+    // after the heading below has taken it.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !d.contains(active)) returnTo.current = active;
+    up.current = true;
+    if (!d.open) d.showModal();
+    document.documentElement.classList.add('arrival-open');
+    return () => {
+      up.current = false;
+      document.documentElement.classList.remove('arrival-open');
+      if (d.open) d.close();
+      // After the commit, once the screens underneath are no longer inert.
+      // Focus put on another screen by a choice that changed it (Open it,
+      // Save & open) is left where it is.
+      queueMicrotask(() => {
+        if (up.current) return;
+        const now = document.activeElement;
+        if (now && now !== document.body && now.isConnected) return;
+        const back = returnTo.current;
+        const to =
+          back?.isConnected && back !== document.body
+            ? back
+            : document.querySelector<HTMLElement>('.app .screen h1');
+        to?.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    // The arrival screens are lazy, and on a cold cache the heading may be a
+    // frame behind the layer.
+    const focusHeading = () => {
+      const h = d.querySelector<HTMLElement>('h1');
+      h?.focus({ preventScroll: true });
+      return !!h;
+    };
+    if (focusHeading()) return;
+    const watch = new MutationObserver(() => {
+      if (focusHeading()) watch.disconnect();
+    });
+    watch.observe(d, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [step]);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="arrival-layer"
+      // Escape is no answer to the link: each screen has its own way out.
+      onCancel={(e) => e.preventDefault()}
+      // A browser may close a modal without a cancellable `cancel` (a second
+      // Escape, Android's Back). Closed, the layer is display: none and the
+      // screens under it inert, with nothing to tap: put it straight back.
+      onClose={(e) => {
+        const d = e.currentTarget;
+        if (up.current && d.isConnected && !d.open) d.showModal();
+      }}
+    >
+      {children}
+    </dialog>
   );
 }
 

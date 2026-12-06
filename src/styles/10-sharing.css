@@ -206,3 +206,31 @@
   font-size: var(--fs-sm);
   color: var(--ink);
 }
+
+/* An arriving link over an open app (ArrivalLayer in App.tsx): a modal
+   <dialog> the size of the viewport, painted like the page, with the app's
+   screens left exactly where they were under it. The UA's dialog box is
+   undone first, as for .sheet-backdrop. It scrolls itself; `contain` keeps
+   that scroll from reaching the page under it. */
+.arrival-layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: inherit;
+  background-color: var(--bg);
+  background-image: var(--topo);
+  background-size: 420px 420px;
+}
+/* The page under the layer holds still, at the scroll position it had; see
+   html.sheet-open, which does the same for a sheet. */
+html.arrival-open {
+  overflow: hidden;
+}
