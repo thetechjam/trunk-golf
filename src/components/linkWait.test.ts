@@ -9,6 +9,7 @@ const base: LinkInput = {
   check: 'pending',
   waiting: false,
   installing: false,
+  activating: false,
   owed: false,
   timeout: null,
   failed: false,
@@ -70,6 +71,16 @@ const rows: [string, Partial<LinkInput>, LinkStep][] = [
   ['6: offline, the registration known with a build waiting: applied', { online: false, waiting: true }, 'applyNewer'],
   ['6: offline, the registration never answers by the find limit: could not check', { online: false, registration: 'pending', timeout: 'find' }, failed],
   ['6: offline, the registration known and nothing waiting: could not check', { online: false, check: 'pending' }, failed],
+
+  // Rule 7: a newer build taking over by itself (Safari, a first-visit tab).
+  ['7: waits for a build activating once the check has answered', { check: 'found', activating: true }, 'wait'],
+  ['7: with no signal too', { online: false, check: 'pending', activating: true }, 'wait'],
+  ['7: past the find limit too', { check: 'found', activating: true, timeout: 'find' }, 'wait'],
+  ['7: does not apply an older build waiting meanwhile', { check: 'found', activating: true, waiting: true }, 'wait'],
+  ['7: does not reload into an older build owed meanwhile', { check: 'found', activating: true, owed: true }, 'wait'],
+  ['7: once it has taken over, the reload into it is owed', { check: 'found', owed: true }, 'reloadOwed'],
+  ['7: if it fails, nothing owed: could not check', { check: 'found', failed: true }, failed],
+  ['7: at the last limit, still activating: could not check', { check: 'found', activating: true, timeout: 'wait' }, failed],
 
   // Sequences A–E (the last round).
   ['A: the newer build fails to install after the check: reload owed', { owed: true, check: 'found', failed: true }, 'reloadOwed'],
