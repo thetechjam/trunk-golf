@@ -22,7 +22,7 @@ import {
 import { notSavedReason } from '../notSaved';
 import { SetupRow } from '../components/SetupRow';
 import { TripPicker } from '../components/TripPicker';
-import { activeTrip, listTrips } from '../trips';
+import { activeTrip, listTrips, tripMeta } from '../trips';
 import { courseSummary, holesSummary, gamesSummary, gamesStakes } from '../setupSummary';
 import { buildRoster, lastCrew, isFirstEverRound, type RosterEntry, placePlayer } from '../roster';
 import { SendRound } from '../lazyScreens';
@@ -191,7 +191,7 @@ export function Setup({
   const [trip, setTrip] = useState<RoundTrip | null>(() => {
     if (initialTrip) return initialTrip;
     const t = activeTrip(savedRounds);
-    return t ? { id: t.id, name: t.name } : null;
+    return t ? tripMeta(t) : null;
   });
   // The trip block: a single quiet line (or "On the … trip") until asked for,
   // then the picker for the rest of the visit, so the chips show the choice.

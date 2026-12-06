@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RoundTrip } from '../types';
-import type { Trip } from '../trips';
+import { tripMeta, type Trip } from '../trips';
 import { uid } from '../storage';
 
 interface Props {
@@ -62,7 +62,7 @@ export function TripPicker({ trips, value, onChange, startNaming = false }: Prop
               key={t.id}
               className={`recent-chip trip-chip${on ? ' on' : ''}`}
               aria-pressed={on}
-              onClick={() => pick({ id: t.id, name: t.name })}
+              onClick={() => pick(tripMeta(t))}
             >
               {t.name}
             </button>

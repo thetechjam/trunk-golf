@@ -7,6 +7,7 @@ import {
   listTrips,
   tripCandidates,
   tripLedger,
+  tripMeta,
   tripSettleText,
   withTrip,
   ACTIVE_TRIP_DAYS,
@@ -144,6 +145,29 @@ describe('trips', () => {
     const r = round('a', '2027-04-01', { Al: 4 });
     expect(withTrip(r, null).trip).toBeUndefined();
     expect(withTrip(r, { id: 't2', name: '  Pinehurst ' }).trip).toEqual({ id: 't2', name: 'Pinehurst' });
+  });
+
+  it('keeps its paid marks and cup when a round from a share link becomes its newest', () => {
+    const cup = { teamA: 'Pine', teamB: 'Gold', rosters: { al: 'A' as const, bo: 'B' as const }, points: {} };
+    const marked = { ...MYRTLE, paid: ['bo>al:4500', 'drinks|bo>al:200'], cup };
+    const here = round('a', '2027-04-01', { Al: 3, Bo: 5 }, { trip: marked, updatedAt: 1 });
+    // A mate's round on the same trip, sent by link: the link carries the
+    // trip's id and name only. Kept, it is the newest round on the phone.
+    const sent = unpackRound(JSON.parse(JSON.stringify(packRound(round('b', '2027-04-02', { Al: 4, Bo: 5 })))));
+    expect(sent.ok && sent.round.trip).toEqual(MYRTLE);
+    const kept = { ...(sent.ok ? sent.round : here), updatedAt: 2 };
+    const trip = findTrip([here, kept], MYRTLE.id)!;
+    expect(trip.rounds.map((r) => r.id)).toEqual(['b', 'a']);
+    expect(trip.paid).toEqual(['bo>al:4500', 'drinks|bo>al:200']);
+    expect(trip.cup).toEqual(cup);
+  });
+
+  it('gives a round joining a trip all of the trip: name, paid marks and cup', () => {
+    const cup = { teamA: 'Pine', teamB: 'Gold', rosters: {}, points: {} };
+    const marked = { ...MYRTLE, paid: ['bo>al:4500'], cup };
+    const trip = findTrip([round('a', '2027-04-01', { Al: 4 }, { trip: marked })], MYRTLE.id)!;
+    expect(tripMeta(trip)).toEqual(marked);
+    expect(tripMeta({ id: 't1', name: ' Myrtle ', paid: [] })).toEqual({ id: 't1', name: 'Myrtle' });
   });
 
   it('travels with a share link', () => {

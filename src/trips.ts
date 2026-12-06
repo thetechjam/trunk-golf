@@ -58,12 +58,20 @@ export function listTrips(rounds: Round[]): Trip[] {
       const sorted = [...list].sort(newestFirst);
       // The name on the most recently touched round wins: that is the one a
       // rename last wrote, should a copy from before it arrive by link.
-      const named = [...list].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      const byTouch = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+      const named = byTouch[0];
+      // Paid marks and the cup come from the newest round that has them. A
+      // round kept from a share link carries only the trip's id and name, and
+      // as the newest round it used to wipe both from the trip. Clearing the
+      // last mark or turning the cup off rewrites every round on the trip, so
+      // an older round never brings back what was cleared.
+      const paid = byTouch.find((r) => r.trip?.paid?.length)?.trip?.paid;
+      const cup = byTouch.find((r) => r.trip?.cup)?.trip?.cup;
       return {
         id,
         name: named.trip!.name,
-        ...(named.trip?.paid?.length ? { paid: named.trip.paid } : {}),
-        ...(named.trip?.cup ? { cup: named.trip.cup } : {}),
+        ...(paid ? { paid } : {}),
+        ...(cup ? { cup } : {}),
         rounds: sorted,
         first: sorted[sorted.length - 1].date,
         last: sorted[0].date,
@@ -217,14 +225,23 @@ export function tripLedger(rounds: Round[]): TripLedger {
   };
 }
 
+/**
+ * Everything a round stores about its trip: id, name, paid marks and cup.
+ * A round joining a trip takes all of it, not just `{ id, name }`: the newest
+ * round is the one an older copy of the app reads them from.
+ */
+export function tripMeta(trip: RoundTrip): RoundTrip {
+  const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
+  if (trip.paid?.length) next.paid = trip.paid;
+  if (trip.cup) next.cup = trip.cup;
+  return next;
+}
+
 /** A round with its trip set, or cleared. */
 export const withTrip = (round: Round, trip: RoundTrip | null): Round => {
   const { trip: _old, ...rest } = round;
   if (!trip) return rest;
-  const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
-  if (trip.paid?.length) next.paid = trip.paid;
-  if (trip.cup) next.cup = trip.cup;
-  return { ...rest, trip: next };
+  return { ...rest, trip: tripMeta(trip) };
 };
 
 /** How far either side of a trip's dates a round can be offered for it. */

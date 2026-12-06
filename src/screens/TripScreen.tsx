@@ -23,6 +23,7 @@ import {
   tripDates,
   tripLedger,
   tripPlayerNames,
+  tripMeta,
   tripSettleText,
   withTrip,
 } from '../trips';
@@ -138,17 +139,13 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
     );
   }
 
-  const metaOf = (over: Partial<RoundTrip> = {}): RoundTrip => {
-    const next: RoundTrip = {
+  const metaOf = (over: Partial<RoundTrip> = {}): RoundTrip =>
+    tripMeta({
       id: trip.id,
       name: over.name ?? trip.name,
-    };
-    const paid = 'paid' in over ? over.paid : trip.paid;
-    if (paid?.length) next.paid = paid;
-    const cup = 'cup' in over ? over.cup : trip.cup;
-    if (cup) next.cup = cup;
-    return next;
-  };
+      paid: 'paid' in over ? over.paid : trip.paid,
+      cup: 'cup' in over ? over.cup : trip.cup,
+    });
 
   const rename = () => {
     const name = draft.trim();

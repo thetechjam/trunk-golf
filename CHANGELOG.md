@@ -97,6 +97,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paid list with `drinks|` in front of the usual key, so settling "Bo owes Al
   2 drinks" never ticks off "Bo pays Al $2", or the reverse; cash marks keep
   the key they always had, and a single drinks round's marks are unchanged.
+- **A new round on a trip no longer wipes its paid marks and Ryder Cup.**
+  Starting the next round from New Round, with the trip picked for you or from
+  its chip, put the round on the trip by id and name alone; as the newest
+  round it was the one the trip read its marks and cup from, so every payment
+  marked paid and the cup's teams and points vanished. A round kept from a
+  share link, which carries only the trip's id and name, did the same. A
+  round joining a trip now takes all of it (`tripMeta` in `src/trips.ts`), and
+  a trip reads its marks and cup from the newest round that has them.
 - **Points rounds no longer talk about money.** A points round had no ATM
   award ("Bo funded the round") to give, and now gives none. A trip of only
   points rounds says "Played for points" on Home with "See the trip ›", not

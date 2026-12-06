@@ -7,6 +7,7 @@ import { Setup } from './Setup';
 import { SetupRow } from '../components/SetupRow';
 import { todayIso } from '../roundDate';
 import { makeRound, player, holes } from '../games/testFixtures';
+import { findTrip } from '../trips';
 
 /**
  * New Round without a Money row, and with the trip as a quiet line rather
@@ -193,3 +194,45 @@ describe('opened from Home’s Trip row', () => {
     expect(started[0]?.trip).toEqual(TRIP);
   });
 });
+
+describe('a new round on a trip that has paid marks and a cup', () => {
+  // A cash mark and a drinks mark, saved as the trip screen saves them, and a
+  // Ryder Cup: all three belong to the trip, not to the round that holds them.
+  const marked = {
+    ...TRIP,
+    paid: ['bo>al:1000', 'drinks|bo>al:200'],
+    cup: { teamA: 'Pine', teamB: 'Gold', rosters: { al: 'A' as const, bo: 'B' as const }, points: {} },
+  };
+  const trip = (rounds: Round[]) => findTrip(rounds, TRIP.id)!;
+
+  it('keeps them when the round joins the trip already going', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    const before = [round('a', { trip: marked, updatedAt: Date.now() - 1000 })];
+    store(before);
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
+    await name2(user);
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    const after = trip([...before, { ...started[0], updatedAt: Date.now() + 1000 }]);
+    expect(after.rounds).toHaveLength(2);
+    expect(after.paid).toEqual(marked.paid);
+    expect(after.cup).toEqual(marked.cup);
+  });
+
+  it('keeps them when the trip is picked from the chips', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    // Last played months ago, so nothing is pre-selected: the chip picks it.
+    const before = [round('a', { date: '2025-06-01', trip: marked, updatedAt: Date.now() - 1000 })];
+    store(before);
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
+    await user.click(screen.getByRole('button', { name: /Add to a trip/ }));
+    await user.click(screen.getByRole('button', { name: "Myrtle '27" }));
+    await name2(user);
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    const after = trip([...before, { ...started[0], updatedAt: Date.now() + 1000 }]);
+    expect(after.paid).toEqual(marked.paid);
+    expect(after.cup).toEqual(marked.cup);
+  });
+});
+
