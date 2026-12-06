@@ -111,16 +111,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser reusing it) replaced the whole app: the players, handicaps, games
   and stakes typed there were gone, even when the link failed or the golfer
   said No thanks or Go to Trunk. Two things did it. The browser's popstate
-  for the link was read as Back and went Home first (`src/navigation.ts`,
-  `stay()`); and every arrival screen — "Opening round…", the round, course
-  and league questions, "Updating Trunk…", "Can’t open that link" — was
-  rendered in place of the app. The arrival screen is now laid over the
-  app's screens, which stay mounted, out of reach and out of the
-  accessibility tree, underneath (`src/App.tsx`); turning the link down or
-  leaving a failed one returns to the screen as it was, with focus where it
-  was and at the same scroll position. The same holds for a sheet open at
-  the time, a scramble, league or event form, and Results or the card.
-  Opening what the link brought leaves the screen as before. Nothing ever
+  for the link was read as Back and went Home first; and every arrival
+  screen — "Opening round…", the round, course and league questions,
+  "Updating Trunk…", "Can’t open that link" — was rendered in place of the
+  app. The arrival screen is now laid over the app's screens, which stay
+  mounted, out of reach and out of the accessibility tree, underneath
+  (`src/App.tsx`); turning the link down, leaving a failed one, or Back
+  returns to the screen as it was, with focus where it was and at the same
+  scroll position. The same holds for a sheet open at the time, a scramble,
+  league or event form, and Results or the card. The question about a round
+  this phone already has gains Not now. A link's history entry goes with the
+  link (`src/navigation.ts`), so Back after one, and Back from a round
+  started after one, go where they would have without it. A sheet that
+  opens under a link waits for it, voice setup stops listening, the live
+  and event boards stop polling, and a course or league setup the link
+  saved is in the screen's lists when it goes (`src/cover.ts`). Opening
+  what the link brought leaves the screen as before; a round never seen on
+  this phone, a live link and an event link still open at once. Nothing
   reloads by itself under a link while New Round is open: the update waits
   until the golfer is back on Home.
 - **A round played for points has no settle-up.** Its card on Home and in
