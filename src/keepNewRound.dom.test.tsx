@@ -658,3 +658,102 @@ describe('focus around a link laid over New Round', () => {
     expect(onH1.every((c) => !c.preventScroll)).toBe(true);
   });
 });
+
+/** Screens that go on working on their own, under a link nobody can see past. */
+describe('screens under a link hold still', () => {
+  const room = {
+    code: 'ROOMAAAA',
+    version: 1,
+    updatedAt: 1,
+    expiresAt: 9e15,
+    round: { ...sent, status: 'in_progress' },
+    scoreTs: {},
+  };
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await act(async () => {});
+  };
+
+  it('a live board stops polling while covered, and starts again after', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('live') ? json(room) : new Response('{}', { status: 404 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const polls = () => fetchMock.mock.calls.filter(([u]) => String(u).includes('live')).length;
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    window.history.replaceState(null, '', '/#live=ROOMAAAA');
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    expect(await screen.findByRole('heading', { name: 'Someone Else’s Club' })).toBeTruthy();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    await settle();
+    const before = polls();
+    act(() => vi.advanceTimersByTime(20_000));
+    await settle();
+    expect(polls()).toBe(before);
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    await settle();
+    act(() => vi.advanceTimersByTime(4_000));
+    await settle();
+    expect(polls()).toBeGreaterThan(before);
+  });
+
+  it('an event board stops polling while covered, and starts again after', async () => {
+    const event = {
+      code: 'ABCD2345',
+      version: 1,
+      name: 'Saturday Game',
+      holes: holes9,
+      pots: {},
+      groups: [],
+      expiresAt: 9e15,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('event') ? json(event) : new Response('{}', { status: 404 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const polls = () => fetchMock.mock.calls.filter(([u]) => String(u).includes('event')).length;
+    window.history.replaceState(null, '', '/#event=ABCD2345');
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    await waitFor(() => expect(polls()).toBeGreaterThan(0));
+    // From here on time is the test's: the board polls again (coming back
+    // online), and its next poll is a timer the test runs.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settle();
+    const hash = `#c=${await encodeCourse(course)}`;
+    follow(hash);
+    for (let i = 0; i < 100 && !screen.queryByRole('heading', { name: 'A course was sent to you' }); i++) {
+      act(() => vi.advanceTimersByTime(20));
+      await settle();
+    }
+    expect(screen.getByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    const before = polls();
+    act(() => vi.advanceTimersByTime(60_000));
+    await settle();
+    expect(polls()).toBe(before);
+    act(() => screen.getByRole('button', { name: 'No thanks' }).click());
+    await settle();
+    act(() => vi.advanceTimersByTime(12_000));
+    await settle();
+    expect(polls()).toBeGreaterThan(before);
+  });
+
+  it('Escape answered under the link does not close the par picker on the card', async () => {
+    const user = await inNewRound();
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    await user.click(await screen.findByRole('button', { name: /Change this hole's par/ }));
+    expect(screen.getByRole('group', { name: 'Par for hole 1' })).toBeTruthy();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    fireEvent.keyDown(document.querySelector('dialog.arrival-layer')!, { key: 'Escape' });
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    expect(screen.getByRole('group', { name: 'Par for hole 1' })).toBeTruthy();
+  });
+});
