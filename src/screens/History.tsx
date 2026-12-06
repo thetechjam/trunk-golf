@@ -288,7 +288,7 @@ export function History({ onBack, onResume, onViewResults, onTrip, onStandings }
               const txCount = ledger.transactions.length;
               const unpaid =
                 txCount > 0 ? ledger.transactions.filter((tx) => !isPaid(t.paid, tx)).length : 0;
-              const showBadge = txCount > 0 && (unpaid === 0 || ledger.unfinished === 0);
+              const showBadge = txCount > 0 && (unpaid === 0 || ledger.unfinishedCash === 0);
               return (
                 <button
                   key={t.id}

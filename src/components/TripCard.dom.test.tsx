@@ -75,4 +75,34 @@ describe('the trip card', () => {
     expect(c.textContent).not.toContain('drink');
     expect(c.textContent).toContain('Al up $45');
   });
+
+  it('offers no settle-up and promises no money on a trip of only points rounds', () => {
+    const c = card([tripRound('a', 'points'), tripRound('b', 'points')]);
+    expect(c.textContent).not.toContain('settle-up');
+    expect(c.textContent).not.toContain('No money on it yet');
+    expect(c.querySelector('.trip-card-standing')?.textContent).toBe('Played for points');
+    expect(c.querySelector('.trip-card-cta')?.textContent).toBe('See the trip ›');
+  });
+
+  it('still offers the settle-up on a cash trip with nothing staked yet', () => {
+    const r = tripRound('a', 'cash');
+    const c = card([{ ...r, options: { ...r.options, stakes: {} } }]);
+    expect(c.querySelector('.trip-card-standing')?.textContent).toBe('No money on it yet');
+    expect(c.querySelector('.trip-card-cta')?.textContent).toBe('Trip settle-up ›');
+  });
+
+  it('keeps the unpaid tag while a points or drinks round is still being played', () => {
+    for (const mode of ['points', 'drinks'] as const) {
+      const live = { ...tripRound('b', mode), status: 'in_progress' as const };
+      const c = card([tripRound('a', 'cash'), live]);
+      expect(c.querySelector('.tag.unpaid')?.textContent).toBe('1 unpaid');
+      cleanup();
+    }
+  });
+
+  it('holds the unpaid tag back while a cash round can still move the money', () => {
+    const live = { ...tripRound('b', 'cash'), status: 'in_progress' as const };
+    const c = card([tripRound('a', 'cash'), live]);
+    expect(c.querySelector('.tag.unpaid')).toBeNull();
+  });
 });

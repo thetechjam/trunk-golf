@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import type { BbbClaims, JunkClaims, Round, WolfChoice } from '../types';
-import { computeSettlement } from '../games/settlement';
+import { computeSettlement, moneyBoardTitle } from '../games/settlement';
 import { leagueMaxScoreFor, pickedUp } from '../games/league';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { Leaderboard } from '../components/Leaderboard';
@@ -429,7 +429,8 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
   // means anything, so no card asking for one.
   const showMoney = !round.options.league && !(scramble && round.players.length < 2);
   const jumpTargets = [
-    ...(showMoney ? [{ id: 'board-money', label: 'Money' }] : []),
+    // Named as the card it jumps to names itself (MoneyBoard).
+    ...(showMoney ? [{ id: 'board-money', label: moneyBoardTitle(round) }] : []),
     ...results.map((r) => ({ id: `board-${r.gameType}`, label: r.title })),
     ...(scramble ? [{ id: TEE_SHOTS_ID, label: 'Tee shots' }] : []),
   ];

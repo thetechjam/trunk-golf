@@ -117,6 +117,17 @@ describe('trips', () => {
     const ledger = tripLedger([round('a', '2027-04-01', { Al: 3, Bo: 5 }), noMoney, live]);
     expect(ledger.moneyRounds).toBe(2);
     expect(ledger.unfinished).toBe(1);
+    expect(ledger.unfinishedCash).toBe(1);
+  });
+
+  it('counts only cash rounds in play as able to move the money', () => {
+    const live = (id: string, stakeMode: 'points' | 'drinks') => {
+      const r = round(id, '2027-04-03', { Al: 3, Bo: 5 }, { status: 'in_progress' });
+      return { ...r, options: { ...r.options, stakeMode } };
+    };
+    const ledger = tripLedger([round('a', '2027-04-01', { Al: 3, Bo: 5 }), live('b', 'points'), live('c', 'drinks')]);
+    expect(ledger.unfinished).toBe(2);
+    expect(ledger.unfinishedCash).toBe(0);
   });
 
   it('nets to zero, with no one-cent payments left over', () => {

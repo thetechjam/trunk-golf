@@ -315,11 +315,13 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
             <h2 className="board-title">
               <CoinIcon size={16} /> Settle up
             </h2>
-            {/* Only when it explains something: a round with no stakes adds
-                nothing here, and the totals should not look like they missed it. */}
+            {/* Only when it explains something: a round with no stakes, or
+                played for drinks or points, adds nothing here, and the totals
+                should not look like they missed it. "Had stakes" was untrue
+                of a points round that had them. */}
             {ledger.moneyRounds < n && ledger.moneyRounds > 0 && (
               <span className="board-status">
-                {ledger.moneyRounds} of {n} had stakes
+                {ledger.moneyRounds} of {n} for money
               </span>
             )}
           </div>

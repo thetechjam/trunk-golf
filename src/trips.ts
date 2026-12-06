@@ -143,6 +143,12 @@ export interface TripLedger {
   /** Rounds still being played, whatever they are played for. */
   unfinished: number;
   /**
+   * Cash rounds still being played: the ones that can still move the money,
+   * so the ones that decide whether "2 unpaid" is the last word yet. A points
+   * or drinks round in play used to hide the cash rounds' unpaid tag.
+   */
+  unfinishedCash: number;
+  /**
    * The drinks rounds, added up on their own. A drink is not a dollar: summed
    * into the money they made "Bo pays Al $12" out of $10 and two drinks.
    */
@@ -204,6 +210,9 @@ export function tripLedger(rounds: Round[]): TripLedger {
     ...settle(cash),
     moneyRounds,
     unfinished: rounds.filter((r) => r.status !== 'finished').length,
+    unfinishedCash: rounds.filter(
+      (r) => r.status !== 'finished' && !r.options.league && !isScramble(r) && isCashRound(r)
+    ).length,
     drinks: { ...settle(drinks), rounds: drinksRounds },
   };
 }

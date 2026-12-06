@@ -491,4 +491,45 @@ describe('paid badges and past trips in History', () => {
     expect(tag('Points only')).toBeNull();
     expect(trips.textContent).not.toContain('$');
   });
+
+  it('keeps a trip’s unpaid tag while only a points round on it is still being played', () => {
+    const hs = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
+    const scores = Object.fromEntries(hs.map((h) => [h.number, { p1: 3, p2: 5 }]));
+    const trip = { id: 'tw', name: 'Weekend' };
+    const base = (id: string, over: Partial<Round>) =>
+      round({
+        id,
+        course: `Course ${id}`,
+        date: '2026-09-10',
+        players: [
+          { id: 'p1', name: 'Al' },
+          { id: 'p2', name: 'Bo' },
+        ],
+        holes: hs,
+        scores,
+        trip,
+        ...over,
+        options: {
+          useNet: false,
+          stablefordMode: 'standard',
+          loneWolfMultiplier: 2,
+          blindWolfMultiplier: 3,
+          stakes: { skins: 5 },
+          ...over.options,
+        },
+      });
+    localStorage.setItem(
+      'press.rounds.v1',
+      JSON.stringify([
+        base('w1', {}),
+        base('w2', {
+          status: 'in_progress',
+          options: { ...round({}).options, stakes: { skins: 5 }, stakeMode: 'points' },
+        }),
+      ])
+    );
+    render(<History onBack={() => {}} onResume={() => {}} onViewResults={() => {}} onTrip={() => {}} />);
+    const trips = screen.getByRole('region', { name: 'Trips' });
+    expect(trips.querySelector('.tag.unpaid')?.textContent).toBe('1 unpaid');
+  });
 });

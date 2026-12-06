@@ -94,6 +94,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there is now cash only. Nothing stored changes. A trip payment marked paid
   while drinks were still in its total no longer matches the new, smaller
   amount and shows as unpaid again.
+- **Points rounds no longer talk about money.** A points round had no ATM
+  award ("Bo funded the round") to give, and now gives none. A trip of only
+  points rounds says "Played for points" on Home with "See the trip ›", not
+  "No money on it yet · Trip settle-up ›". The trip screen's "1 of 2 had
+  stakes", said of a cash round beside a staked points round, now reads "1 of
+  2 for money". A points or drinks round still being played no longer hides
+  the "2 unpaid" tag of the trip's finished cash rounds, on Home or in
+  History. On the Board tab, the jump chip for the money card says "Points"
+  or "Drinks" as the card does, not "Money".
 
 ## [2.0.0] - 2026-11-30
 

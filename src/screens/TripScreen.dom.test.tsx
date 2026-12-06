@@ -200,6 +200,20 @@ describe('points rounds on a trip', () => {
     expect(document.querySelector('.trip-meta')?.textContent).toMatch(/^2 rounds/);
   });
 
+  it('counts a staked points round as not for money, rather than as having no stakes', () => {
+    store([round('a', { Al: 3, Bo: 5 }), points('b', { Al: 5, Bo: 3 })]);
+    show();
+    // Both rounds had stakes; one of them was for money.
+    expect(document.querySelector('.trip-settle .board-status')?.textContent).toBe('1 of 2 for money');
+  });
+
+  it('counts a drinks round as not for money either', () => {
+    const r = round('b', { Al: 5, Bo: 3 });
+    store([round('a', { Al: 3, Bo: 5 }), { ...r, options: { ...r.options, stakeMode: 'drinks' } }]);
+    show();
+    expect(document.querySelector('.trip-settle .board-status')?.textContent).toBe('1 of 2 for money');
+  });
+
   it('has nothing to settle on a trip of only points rounds, and says why', () => {
     store([points('a', { Al: 3, Bo: 5 }), points('b', { Al: 5, Bo: 3 }, { status: 'in_progress' })]);
     show();

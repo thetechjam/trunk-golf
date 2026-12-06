@@ -202,6 +202,15 @@ export function isCashRound(round: Round): boolean {
   return (round.options.stakeMode ?? 'cash') === 'cash';
 }
 
+/**
+ * What the Board tab calls a round's money card, and so its jump chip: the
+ * chip said "Money" above a card titled "Points" or "Drinks".
+ */
+export function moneyBoardTitle(round: Round): string {
+  const mode = round.options.stakeMode ?? 'cash';
+  return mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks';
+}
+
 /** True when this transfer has been marked paid. */
 export function isPaid(paid: readonly string[] | undefined, tx: Transaction): boolean {
   return Boolean(paid?.includes(paymentKey(tx)));

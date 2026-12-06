@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Trip } from '../trips';
 import { tripLedger } from '../trips';
-import { formatMoney, isPaid } from '../games/settlement';
+import { formatMoney, isPaid, settlesUp } from '../games/settlement';
 import { CoinIcon } from '../icons';
 import { seatColor } from '../player';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -25,7 +25,10 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
   const txCount = ledger.transactions.length;
   const unpaidCount =
     txCount > 0 ? ledger.transactions.filter((tx) => !isPaid(trip.paid, tx)).length : 0;
-  const showPaidBadge = txCount > 0 && (unpaidCount === 0 || ledger.unfinished === 0);
+  const showPaidBadge = txCount > 0 && (unpaidCount === 0 || ledger.unfinishedCash === 0);
+  // Nothing on the trip is owed: points are a tally. No settle-up to offer,
+  // and no "No money on it yet", which promised some was coming.
+  const pointsOnly = trip.rounds.every((r) => !settlesUp(r));
 
   return (
     <button className="trip-card" onClick={onOpen}>
@@ -62,6 +65,8 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
             </>
           ) : ledger.moneyRounds > 0 ? (
             'All square across the trip'
+          ) : pointsOnly ? (
+            'Played for points'
           ) : (
             'No money on it yet'
           )}
@@ -85,7 +90,7 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
         </span>
       )}
       <span className="trip-card-cta">
-        Trip settle-up <span aria-hidden="true">›</span>
+        {pointsOnly ? 'See the trip' : 'Trip settle-up'} <span aria-hidden="true">›</span>
       </span>
     </button>
   );

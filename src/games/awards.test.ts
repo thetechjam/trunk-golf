@@ -160,6 +160,31 @@ describe('The ATM', () => {
 
     expect(find(round, 'atm')).toBeUndefined();
   });
+
+  test('does not fire on a round played for points, which nobody funds', () => {
+    const round = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: 5 }, stakeMode: 'points' },
+      scores,
+    });
+
+    expect(find(round, 'atm')).toBeUndefined();
+    expect(computeAwards(round).some((a) => a.line.includes('funded'))).toBe(false);
+  });
+
+  test('still names who bought the most drinks on a drinks round', () => {
+    const round = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: 1 }, stakeMode: 'drinks' },
+      scores,
+    });
+
+    expect(find(round, 'atm')?.detail).toBe('−3 drinks');
+  });
 });
 
 describe('Highway Robbery', () => {
