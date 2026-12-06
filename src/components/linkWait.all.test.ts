@@ -89,6 +89,14 @@ const properties: Record<string, Property> = {
     s !== 'reloadOwed' || i.timeout === 'wait' || !((i.waiting && i.mayApply) || installingOnline(i) || mayStillAnswer(i)),
 };
 
+/** Rows where, other inputs the same, a later time limit goes back to 'wait'. */
+const goesBackToWaiting = (step: (i: LinkInput) => LinkStep) =>
+  all.filter((i) => {
+    if (i.timeout !== null) return false;
+    const steps = ([null, 'find', 'wait'] as const).map((timeout) => step({ ...i, timeout }));
+    return steps.some((s, n) => n > 0 && s === 'wait' && steps[n - 1] !== 'wait');
+  });
+
 const brokenRows = (step: (i: LinkInput) => LinkStep, holds: Property) => all.filter((i) => !holds(i, step(i)));
 
 /**
@@ -109,10 +117,11 @@ const mutants: [string, (i: LinkInput) => LinkStep][] = [
   ],
   [
     'never a give-up before the last limit while the registration or the check may still answer, or a build installs online',
-    // Gives up instead of waiting.
+    // Gives up instead of waiting — but not where a reload owed or a build
+    // waiting could be had, which other properties already forbid.
     (i) => {
       const s = linkStep(i);
-      return s === 'wait' && !i.owed ? { giveUp: 'failed' } : s;
+      return s === 'wait' && !(i.owed && i.mayReload) && !(i.waiting && i.mayApply) ? { giveUp: 'failed' } : s;
     },
   ],
   [
@@ -136,16 +145,17 @@ describe('linkStep, for every input', () => {
   });
 
   it('never goes back to waiting as time passes', () => {
-    const broken = all.filter((i) => {
-      if (i.timeout !== null) return false;
-      const steps = ([null, 'find', 'wait'] as const).map((timeout) => linkStep({ ...i, timeout }));
-      return steps.some((s, n) => n > 0 && s === 'wait' && steps[n - 1] !== 'wait');
-    });
+    const broken = goesBackToWaiting(linkStep);
     expect(broken.slice(0, 3), `${broken.length} rows`).toEqual([]);
   });
 
   it.each(mutants)('catches a copy that breaks: %s', (name, broken) => {
     expect(properties[name]).toBeDefined();
     expect(brokenRows(broken, properties[name]).length).toBeGreaterThan(0);
+    // It breaks that property alone, so it is that property that catches it.
+    for (const [other, holds] of Object.entries(properties)) {
+      if (other !== name) expect(brokenRows(broken, holds).length, other).toBe(0);
+    }
+    expect(goesBackToWaiting(broken)).toHaveLength(0);
   });
 });
