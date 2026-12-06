@@ -51,4 +51,28 @@ describe('the trip card', () => {
     expect(c.querySelector('.tag.unpaid')?.textContent).toBe('1 unpaid');
     expect(c.textContent).toContain('Al up $45');
   });
+
+  it('shows dollars from the cash round and drinks on a line of their own (mixed trip)', () => {
+    const c = card([tripRound('a', 'cash'), tripRound('b', 'drinks')]);
+    const lines = [...c.querySelectorAll('.trip-card-standing')].map((l) => l.textContent);
+    // $45 from the cash round, not $90: the drinks are not dollars.
+    expect(lines).toEqual(['Al up $45 · Bo down $45', 'Al up 45 drinks · Bo down 45 drinks']);
+    // The unpaid tag counts the money's one payment, not the drinks.
+    expect(c.querySelector('.tag.unpaid')?.textContent).toBe('1 unpaid');
+  });
+
+  it('shows no dollars on a trip played only for drinks', () => {
+    const c = card([tripRound('a', 'drinks'), tripRound('b', 'drinks')]);
+    expect(c.textContent).not.toContain('$');
+    expect(c.textContent).not.toContain('No money on it yet');
+    expect(c.querySelector('.trip-card-drinks')?.textContent).toBe('Al up 90 drinks · Bo down 90 drinks');
+    expect(c.querySelector('.tag.paid, .tag.unpaid')).toBeNull();
+  });
+
+  it('has no drinks line on a cash-only trip', () => {
+    const c = card([tripRound('a')]);
+    expect(c.querySelector('.trip-card-drinks')).toBeNull();
+    expect(c.textContent).not.toContain('drink');
+    expect(c.textContent).toContain('Al up $45');
+  });
 });

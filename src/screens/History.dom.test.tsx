@@ -439,4 +439,56 @@ describe('paid badges and past trips in History', () => {
     expect(screen.getByRole('region', { name: 'Trips' }).textContent).toContain('Points weekend');
     expect(container.querySelector('.tag.paid, .tag.unpaid')).toBeNull();
   });
+
+  it('tags a trip by its cash payments only, never counting drinks as money', () => {
+    const hs = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
+    const scores = Object.fromEntries(hs.map((h) => [h.number, { p1: 3, p2: 5 }]));
+    const on = (
+      id: string,
+      trip: { id: string; name: string; paid?: string[] },
+      stakeMode?: 'cash' | 'drinks' | 'points'
+    ) =>
+      round({
+        id,
+        course: `Course ${id}`,
+        date: '2026-09-10',
+        players: [
+          { id: 'p1', name: 'Al' },
+          { id: 'p2', name: 'Bo' },
+        ],
+        holes: hs,
+        games: ['skins'],
+        options: {
+          useNet: false,
+          stablefordMode: 'standard',
+          loneWolfMultiplier: 2,
+          blindWolfMultiplier: 3,
+          stakes: { skins: 5 },
+          ...(stakeMode ? { stakeMode } : {}),
+        },
+        scores,
+        trip,
+      });
+    // The mixed trip's $45 is marked paid; its 45 drinks are not settled.
+    const mixed = { id: 'tm', name: 'Mixed', paid: ['bo>al:4500'] };
+    localStorage.setItem(
+      'press.rounds.v1',
+      JSON.stringify([
+        on('c1', { id: 'tc', name: 'Cash only' }),
+        on('d1', { id: 'td', name: 'Drinks only' }, 'drinks'),
+        on('m1', mixed, 'cash'),
+        on('m2', mixed, 'drinks'),
+        on('p1', { id: 'tp', name: 'Points only' }, 'points'),
+      ])
+    );
+    render(<History onBack={() => {}} onResume={() => {}} onViewResults={() => {}} onTrip={() => {}} />);
+    const trips = screen.getByRole('region', { name: 'Trips' });
+    const tag = (name: string) =>
+      within(trips).getByRole('button', { name: new RegExp(name) }).querySelector('.tag')?.textContent ?? null;
+    expect(tag('Cash only')).toBe('1 unpaid');
+    expect(tag('Drinks only')).toBeNull();
+    expect(tag('Mixed')).toBe('All paid');
+    expect(tag('Points only')).toBeNull();
+    expect(trips.textContent).not.toContain('$');
+  });
 });

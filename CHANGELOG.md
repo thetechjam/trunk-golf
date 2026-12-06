@@ -80,6 +80,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Points rounds now carry no paid tag and stay out of a trip's money
   (`settlesUp` in `src/games/settlement.ts`). Nothing stored changes: a round
   switched back to cash shows its paid marks again.
+- **Drinks are no longer added to a trip's dollars.** A trip with a cash round
+  where Al won $10 from Bo and a drinks round where he won two drinks said
+  "Bo pays Al $12", with Venmo buttons. The trip's money now comes from its
+  cash rounds alone (`isCashRound` in `src/games/settlement.ts`), and drinks
+  are added up apart (`drinks` in `tripLedger`, `src/trips.ts`): on the trip
+  screen in a "Drinks owed" block ("Bo owes Al 2 drinks", marked settled like
+  a drinks round's, no payment apps or bar tab), on Home's trip card on a line
+  of their own, and under their own heading in the shared text and picture. A
+  trip played only for drinks shows no dollars at all. "This season" on Stats
+  and Wrapped took the same sum, so The Bank and ATM of the Year could be
+  drinks counted as dollars while "Moved" was cash only; every dollar figure
+  there is now cash only. Nothing stored changes. A trip payment marked paid
+  while drinks were still in its total no longer matches the new, smaller
+  amount and shows as unpaid again.
 
 ## [2.0.0] - 2026-11-30
 

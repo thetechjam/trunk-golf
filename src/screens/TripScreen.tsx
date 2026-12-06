@@ -221,6 +221,29 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
   // the same colour here as on the card the group has been looking at all day.
   const colorOf = (name: string, i: number) => seatColor(trip.rounds, name, i);
   const n = trip.rounds.length;
+  const drinks = ledger.drinks;
+  // The share buttons close whichever block is last: the drinks when there
+  // are any, as the text and image carry both.
+  const shareActions = (
+    <div className="trip-share-actions">
+      <button
+        type="button"
+        className="btn-secondary trip-share"
+        aria-disabled={sharingImage}
+        aria-busy={sharingImage}
+        onClick={() => void shareImage()}
+      >
+        <ShareIcon size={16} /> {sharingImage ? 'Building…' : 'Share image'}
+      </button>
+      <button
+        type="button"
+        className="btn-ghost trip-share"
+        onClick={async () => setCopied(await shareText(tripSettleText(trip, ledger)))}
+      >
+        {copied ? 'Copied — paste it in the chat' : 'Send text'}
+      </button>
+    </div>
+  );
 
   return (
     <div className="screen trip">
@@ -283,99 +306,122 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
         />
       )}
 
-      <section className="board settlement trip-settle">
-        <div className="board-head">
-          <h2 className="board-title">
-            <CoinIcon size={16} /> Settle up
-          </h2>
-          {/* Only when it explains something: a round with no stakes adds
-              nothing here, and the totals should not look like they missed it. */}
-          {ledger.moneyRounds < n && ledger.moneyRounds > 0 && (
-            <span className="board-status">
-              {ledger.moneyRounds} of {n} had stakes
-            </span>
-          )}
-        </div>
-
-        {ledger.players.length === 0 ? (
-          <div className="board-note">
-            {/* "Set stakes" would send someone who set point values off to
-                set them again; points are not added up here at all. */}
-            {trip.rounds.some((r) => !settlesUp(r))
-              ? 'Nothing to settle: rounds played for points are a tally, not money. A round played for cash or drinks counts here.'
-              : 'No money on these rounds yet. Set stakes on a round and it counts here.'}
+      {/* The money section: cash rounds only. A drinks-only trip has no
+          money to settle, and "No money on these rounds yet" would tell its
+          players to go and set stakes they already set. */}
+      {!(ledger.players.length === 0 && drinks.players.length > 0) && (
+        <section className="board settlement trip-settle">
+          <div className="board-head">
+            <h2 className="board-title">
+              <CoinIcon size={16} /> Settle up
+            </h2>
+            {/* Only when it explains something: a round with no stakes adds
+                nothing here, and the totals should not look like they missed it. */}
+            {ledger.moneyRounds < n && ledger.moneyRounds > 0 && (
+              <span className="board-status">
+                {ledger.moneyRounds} of {n} had stakes
+              </span>
+            )}
           </div>
-        ) : (
-          <>
-            <ol className="board-list net-list">
-              {ledger.players.map((p, i) => {
-                const open = opened === p.name;
-                const perRound = trip.rounds
-                  .filter((r) => r.id in p.byRound)
-                  .map((r) => ({ round: r, net: p.byRound[r.id] }));
-                return (
-                  <li key={p.name} className="net-row net-row-open">
-                    <button
-                      type="button"
-                      className="net-row-btn"
-                      aria-expanded={open}
-                      onClick={() => setOpened(open ? null : p.name)}
-                    >
-                      <PlayerAvatar name={p.name} color={colorOf(p.name, i)} size={22} />
-                      <span className="net-name">{p.name}</span>
-                      <span className={`net-amount${p.total > 0 ? ' up' : p.total < 0 ? ' down' : ''}`}>
-                        {p.total === 0 ? '—' : formatMoney(p.total)}
-                      </span>
-                      <span className="net-row-chevron" aria-hidden="true">
-                        {open ? '▾' : '▸'}
-                      </span>
-                    </button>
-                    {open && (
-                      <ul className="net-breakdown">
-                        {perRound.map(({ round: r, net }) => (
-                          <li key={r.id}>
-                            <span className="net-breakdown-round">
-                              {r.course || 'Round'} · {formatRoundDate(r.date)}
-                            </span>
-                            <span className={`net-amount${net > 0 ? ' up' : net < 0 ? ' down' : ''}`}>
-                              {net === 0 ? '—' : formatMoney(net)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-            <PaymentList
-              transactions={ledger.transactions}
-              paid={trip.paid}
-              onTogglePaid={handleTogglePaid}
-              label={trip.name}
-              netByName={Object.fromEntries(ledger.players.map((p) => [p.name, p.total]))}
-            />
-            <div className="trip-share-actions">
-              <button
-                type="button"
-                className="btn-secondary trip-share"
-                aria-disabled={sharingImage}
-                aria-busy={sharingImage}
-                onClick={() => void shareImage()}
-              >
-                <ShareIcon size={16} /> {sharingImage ? 'Building…' : 'Share image'}
-              </button>
-              <button
-                type="button"
-                className="btn-ghost trip-share"
-                onClick={async () => setCopied(await shareText(tripSettleText(trip, ledger)))}
-              >
-                {copied ? 'Copied — paste it in the chat' : 'Send text'}
-              </button>
+
+          {ledger.players.length === 0 ? (
+            <div className="board-note">
+              {/* "Set stakes" would send someone who set point values off to
+                  set them again; points are not added up here at all. */}
+              {trip.rounds.some((r) => !settlesUp(r))
+                ? 'Nothing to settle: rounds played for points are a tally, not money. A round played for cash or drinks counts here.'
+                : 'No money on these rounds yet. Set stakes on a round and it counts here.'}
             </div>
-          </>
-        )}
-      </section>
+          ) : (
+            <>
+              <ol className="board-list net-list">
+                {ledger.players.map((p, i) => {
+                  const open = opened === p.name;
+                  const perRound = trip.rounds
+                    .filter((r) => r.id in p.byRound)
+                    .map((r) => ({ round: r, net: p.byRound[r.id] }));
+                  return (
+                    <li key={p.name} className="net-row net-row-open">
+                      <button
+                        type="button"
+                        className="net-row-btn"
+                        aria-expanded={open}
+                        onClick={() => setOpened(open ? null : p.name)}
+                      >
+                        <PlayerAvatar name={p.name} color={colorOf(p.name, i)} size={22} />
+                        <span className="net-name">{p.name}</span>
+                        <span className={`net-amount${p.total > 0 ? ' up' : p.total < 0 ? ' down' : ''}`}>
+                          {p.total === 0 ? '—' : formatMoney(p.total)}
+                        </span>
+                        <span className="net-row-chevron" aria-hidden="true">
+                          {open ? '▾' : '▸'}
+                        </span>
+                      </button>
+                      {open && (
+                        <ul className="net-breakdown">
+                          {perRound.map(({ round: r, net }) => (
+                            <li key={r.id}>
+                              <span className="net-breakdown-round">
+                                {r.course || 'Round'} · {formatRoundDate(r.date)}
+                              </span>
+                              <span className={`net-amount${net > 0 ? ' up' : net < 0 ? ' down' : ''}`}>
+                                {net === 0 ? '—' : formatMoney(net)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+              <PaymentList
+                transactions={ledger.transactions}
+                paid={trip.paid}
+                onTogglePaid={handleTogglePaid}
+                label={trip.name}
+                netByName={Object.fromEntries(ledger.players.map((p) => [p.name, p.total]))}
+              />
+              {drinks.players.length === 0 && shareActions}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* Drinks are owed, not paid: their own block, counted in drinks, with
+          no payment apps and no bar tab. Marked settled the way a single
+          drinks round's Results marks them, on the trip's paid list. */}
+      {drinks.players.length > 0 && (
+        <section className="board settlement trip-drinks" aria-label="Drinks owed">
+          <div className="board-head">
+            <h2 className="board-title">
+              <CoinIcon size={16} /> Drinks owed
+            </h2>
+            <span className="board-status">
+              {drinks.rounds} {drinks.rounds === 1 ? 'round' : 'rounds'} for drinks
+            </span>
+          </div>
+          <ol className="board-list net-list">
+            {drinks.players.map((p, i) => (
+              <li key={p.name} className="net-row">
+                <PlayerAvatar name={p.name} color={colorOf(p.name, i)} size={22} />
+                <span className="net-name">{p.name}</span>
+                <span className={`net-amount${p.total > 0 ? ' up' : p.total < 0 ? ' down' : ''}`}>
+                  {p.total === 0 ? '—' : formatMoney(p.total, 'drinks')}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <PaymentList
+            transactions={drinks.transactions}
+            paid={trip.paid}
+            onTogglePaid={handleTogglePaid}
+            label={trip.name}
+            stakeMode="drinks"
+          />
+          {shareActions}
+        </section>
+      )}
 
       {trip.cup && cupStanding ? (
         <section className="board cup-board" aria-label="Ryder Cup standings">

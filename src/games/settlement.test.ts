@@ -12,6 +12,7 @@ import {
   paymentNote,
   settleBalances,
   settlesUp,
+  isCashRound,
   togglePaid,
   unitFor,
   venmoUrl,
@@ -1031,5 +1032,20 @@ describe('settlesUp', () => {
 
   it('is false for points, a tally nobody pays', () => {
     expect(settlesUp(as('points'))).toBe(false);
+  });
+});
+
+describe('isCashRound', () => {
+  const as = (stakeMode?: 'cash' | 'points' | 'drinks') =>
+    makeRound({ games: ['skins'], options: { stakes: { skins: 5 }, stakeMode } });
+
+  it('is true for cash, and for a round saved before stake modes', () => {
+    expect(isCashRound(as('cash'))).toBe(true);
+    expect(isCashRound(as())).toBe(true);
+  });
+
+  it('is false for drinks and for points, which are not dollars', () => {
+    expect(isCashRound(as('drinks'))).toBe(false);
+    expect(isCashRound(as('points'))).toBe(false);
   });
 });

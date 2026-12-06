@@ -193,6 +193,15 @@ export function settlesUp(round: Round): boolean {
   return (round.options.stakeMode ?? 'cash') !== 'points';
 }
 
+/**
+ * Whether this round is played for money. Drinks settle up too, but a drink
+ * is not a dollar, so anything that adds rounds up into dollars takes only
+ * these. A round saved before stake modes existed has no mode and is cash.
+ */
+export function isCashRound(round: Round): boolean {
+  return (round.options.stakeMode ?? 'cash') === 'cash';
+}
+
 /** True when this transfer has been marked paid. */
 export function isPaid(paid: readonly string[] | undefined, tx: Transaction): boolean {
   return Boolean(paid?.includes(paymentKey(tx)));

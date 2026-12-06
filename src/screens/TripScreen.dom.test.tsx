@@ -214,6 +214,75 @@ describe('points rounds on a trip', () => {
   });
 });
 
+describe('drinks rounds on a trip', () => {
+  const drinks = (id: string, cards: Record<string, number>, over: Partial<Round> = {}) => {
+    const r = round(id, cards, over);
+    // A drink a skin, so Al alone low on nine holes is owed nine drinks.
+    return { ...r, options: { ...r.options, stakes: { skins: 1 }, stakeMode: 'drinks' as const } };
+  };
+  const rows = (root: ParentNode) =>
+    [...root.querySelectorAll('.payment')].map((p) => p.textContent);
+
+  it('shows dollars from cash rounds and drinks in a block of their own (mixed trip)', () => {
+    store([round('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
+    show();
+    const money = document.querySelector('.trip-settle')!;
+    const owed = document.querySelector('.trip-drinks')!;
+    // $45 from the cash round alone, not $54.
+    expect(rows(money)).toEqual(['Bo pays Al$45']);
+    expect(money.textContent).not.toContain('drink');
+    expect(within(money as HTMLElement).getByRole('radio', { name: 'Venmo' })).toBeTruthy();
+    expect(rows(owed)).toEqual(['Bo owes Al9 drinks']);
+    expect(owed.textContent).not.toContain('$');
+    expect(owed.textContent).toContain('1 round for drinks');
+    // No payment apps or bar tab for drinks.
+    expect(within(owed as HTMLElement).queryByRole('radio', { name: 'Venmo' })).toBeNull();
+    expect(within(owed as HTMLElement).queryByText('Bar Tab')).toBeNull();
+    expect(owed.querySelector('a.pay-cta')).toBeNull();
+    expect(within(owed as HTMLElement).getByRole('heading', { name: /Drinks owed/ })).toBeTruthy();
+  });
+
+  it('marks a drinks debt settled on the trip, as a drinks round marks it', async () => {
+    store([round('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
+    show();
+    const owed = document.querySelector('.trip-drinks') as HTMLElement;
+    await userEvent.click(within(owed).getByRole('button', { name: 'Mark Bo owes Al 9 drinks as settled' }));
+    expect(within(owed).getByText('Settled')).toBeTruthy();
+    // The money is still to pay.
+    const money = document.querySelector('.trip-settle') as HTMLElement;
+    expect(within(money).queryByText('Paid')).toBeNull();
+    expect(listRounds().every((r) => r.trip?.paid?.length === 1)).toBe(true);
+  });
+
+  it('has no money section on a trip played only for drinks', () => {
+    store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
+    show();
+    expect(document.querySelector('.trip-settle')).toBeNull();
+    expect(document.body.textContent).not.toContain('$');
+    expect(document.body.textContent).not.toContain('No money on these rounds');
+    expect(rows(document.querySelector('.trip-drinks')!)).toEqual(['Bo owes Al18 drinks']);
+    // Still shareable, from the drinks block.
+    expect(document.querySelector('.trip-drinks .trip-share')).not.toBeNull();
+  });
+
+  it('shows no drinks block on a cash-only trip', () => {
+    store([round('a', { Al: 3, Bo: 5 })]);
+    show();
+    expect(document.querySelector('.trip-drinks')).toBeNull();
+    expect(rows(document.querySelector('.trip-settle')!)).toEqual(['Bo pays Al$45']);
+    expect(document.querySelector('.trip-settle .trip-share')).not.toBeNull();
+  });
+
+  it('shows neither money nor drinks on a points-only trip', () => {
+    const r = round('a', { Al: 3, Bo: 5 });
+    store([{ ...r, options: { ...r.options, stakeMode: 'points' } }]);
+    show();
+    expect(document.querySelector('.trip-drinks')).toBeNull();
+    expect(document.querySelector('.payment')).toBeNull();
+    expect(document.body.textContent).not.toContain('drinks owed');
+  });
+});
+
 describe('one person under two names', () => {
   it('asks above the payments, and merging settles them as one', async () => {
     const user = userEvent.setup();

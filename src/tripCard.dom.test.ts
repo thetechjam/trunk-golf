@@ -110,4 +110,58 @@ describe('the trip settle-up image', () => {
     // Still listed among the rounds played.
     at('TRUE BLUE');
   });
+
+  const as = (r: Round, stakeMode: 'cash' | 'drinks' | 'points'): Round => ({
+    ...r,
+    options: { ...r.options, stakeMode },
+  });
+
+  it('draws the cash round’s dollars, then the drinks on their own (mixed trip)', async () => {
+    const cash = tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 });
+    const drinks = as(tripRound('b', 'True Blue', '2026-10-02', { Al: 3, Bo: 5 }), 'drinks');
+    const trip = findTrip([cash, drinks], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1–2');
+
+    // $45, not $90: the drinks round adds nothing to the dollars.
+    at('AL WINS $45');
+    expect(drawn.filter((t) => t.includes('PAYS'))).toEqual(['BO PAYS AL']);
+    expect(drawn).toContain('$45');
+    expect(drawn.some((t) => t.includes('$90'))).toBe(false);
+    const standings = at('NET STANDINGS');
+    const owed = at('DRINKS OWED');
+    const line = drawn.indexOf('BO OWES AL');
+    expect(drawn[line - 1]).toBe('45 drinks');
+    expect(standings).toBeLessThan(owed);
+    expect(owed).toBeLessThan(line);
+    expect(line).toBeLessThan(drawn.indexOf('ROUNDS'));
+  });
+
+  it('draws a drinks-only trip with no dollars and no money settlement', async () => {
+    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 45 })];
+    const drinks = as(tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 }, paid), 'drinks');
+    const trip = findTrip([drinks], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1');
+
+    expect(drawn.some((t) => t.includes('$'))).toBe(false);
+    expect(drawn).not.toContain('SETTLEMENT');
+    expect(drawn.some((t) => t.includes('EVERYONE’S EVEN'))).toBe(false);
+    at('DRINKS OWED');
+    at('45 drinks ✓ SETTLED');
+    at('BO OWES AL');
+  });
+
+  it('draws no drinks section on a cash-only trip', async () => {
+    const trip = findTrip([tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 })], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1');
+    expect(drawn.some((t) => t.includes('DRINK') || t.includes('drink'))).toBe(false);
+    at('SETTLEMENT');
+  });
+
+  it('draws a points-only trip with no dollars and no drinks', async () => {
+    const pts = as(tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 }), 'points');
+    const trip = findTrip([pts], 't1')!;
+    await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1');
+    expect(drawn.some((t) => t.includes('$') || t.includes('PAYS') || t.includes('DRINK'))).toBe(false);
+    at('CALEDONIA');
+  });
 });

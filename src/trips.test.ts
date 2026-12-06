@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Round } from './types';
+import type { Round, StakeMode } from './types';
 import {
   activeTrip,
   computeTripAwards,
@@ -11,7 +11,7 @@ import {
   withTrip,
   ACTIVE_TRIP_DAYS,
 } from './trips';
-import { computeSettlement } from './games/settlement';
+import { computeSettlement, paymentKey } from './games/settlement';
 import { makeRound, player, holes, scoresFrom, scrambleRound } from './games/testFixtures';
 import { packRound, unpackRound } from './shareLink';
 
@@ -205,19 +205,153 @@ describe('a points round on a trip', () => {
     expect(ledger.unfinished).toBe(1);
   });
 
-  it('keeps drinks in the trip’s settle-up, as before', () => {
-    const drinks = round('a', '2027-04-01', { Al: 3, Bo: 5 });
-    const asDrinks = { ...drinks, options: { ...drinks.options, stakeMode: 'drinks' as const } };
-    expect(tripLedger([asDrinks])).toEqual(tripLedger([drinks]));
-    expect(tripLedger([asDrinks]).transactions).toHaveLength(1);
-  });
-
   it('writes a settle-up text with no amounts from points', () => {
     const rounds = [points('a', '2027-04-01', { Al: 3, Bo: 5 })];
     const trip = findTrip(rounds, MYRTLE.id)!;
     const text = tripSettleText(trip, tripLedger(trip.rounds));
     expect(text).not.toContain('$');
     expect(text).not.toContain('pays');
+  });
+});
+
+describe('drinks on a trip', () => {
+  /**
+   * Al and Bo, Al alone low on every hole, a skin of `stake` a hole: Al wins
+   * `holeCount × stake` from Bo. `stakeMode` left out is a round saved
+   * before stake modes, which was played for cash.
+   */
+  const skins = (
+    id: string,
+    date: string,
+    holeCount: number,
+    stake: number,
+    stakeMode?: StakeMode,
+    over: Partial<Round> = {}
+  ): Round => {
+    const hs = holes(holeCount);
+    const r = makeRound({
+      players: [player(`${id}-1`, 'Al'), player(`${id}-2`, 'Bo')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: stake }, ...(stakeMode ? { stakeMode } : {}) },
+      scores: scoresFrom(hs, {
+        [`${id}-1`]: Array(holeCount).fill(3),
+        [`${id}-2`]: Array(holeCount).fill(5),
+      }),
+      status: 'finished',
+    });
+    return { ...r, id, date, trip: MYRTLE, ...over };
+  };
+  // The worked example: $10 in cash, and two drinks, both from Bo to Al.
+  const cash = skins('a', '2027-04-01', 2, 5, 'cash');
+  const drinks = skins('b', '2027-04-02', 2, 1, 'drinks');
+
+  it('keeps $10 and two drinks apart, rather than making Bo pay Al $12', () => {
+    const ledger = tripLedger([cash, drinks]);
+    expect(ledger.transactions).toEqual([{ from: 'Bo', to: 'Al', amount: 10 }]);
+    expect(ledger.players.map((p) => [p.name, p.total])).toEqual([['Al', 10], ['Bo', -10]]);
+    expect(ledger.moneyRounds).toBe(1);
+    expect(ledger.drinks.transactions).toEqual([{ from: 'Bo', to: 'Al', amount: 2 }]);
+    expect(ledger.drinks.players.map((p) => [p.name, p.total])).toEqual([['Al', 2], ['Bo', -2]]);
+    expect(ledger.drinks.rounds).toBe(1);
+    // Each ledger's per-round figures name only its own rounds.
+    expect(ledger.players[0].byRound).toEqual({ a: 10 });
+    expect(ledger.drinks.players[0].byRound).toEqual({ b: 2 });
+  });
+
+  it('settles cash exactly as a trip without the drinks round would', () => {
+    const { drinks: _d, ...withDrinks } = tripLedger([cash, drinks]);
+    const { drinks: _n, ...without } = tripLedger([cash]);
+    expect(withDrinks).toEqual(without);
+  });
+
+  it('has no money at all on a trip played only for drinks', () => {
+    const ledger = tripLedger([drinks, skins('c', '2027-04-03', 3, 1, 'drinks')]);
+    expect(ledger.players).toEqual([]);
+    expect(ledger.transactions).toEqual([]);
+    expect(ledger.moneyRounds).toBe(0);
+    expect(ledger.drinks.transactions).toEqual([{ from: 'Bo', to: 'Al', amount: 5 }]);
+    expect(ledger.drinks.rounds).toBe(2);
+  });
+
+  it('has neither money nor drinks on a trip played only for points', () => {
+    const ledger = tripLedger([skins('a', '2027-04-01', 2, 5, 'points')]);
+    expect(ledger.players).toEqual([]);
+    expect(ledger.transactions).toEqual([]);
+    expect(ledger.moneyRounds).toBe(0);
+    expect(ledger.drinks).toEqual({ players: [], transactions: [], rounds: 0 });
+  });
+
+  it('counts a round saved with no stake mode as cash', () => {
+    const legacy = skins('a', '2027-04-01', 2, 5);
+    expect(legacy.options.stakeMode).toBeUndefined();
+    const ledger = tripLedger([legacy, drinks]);
+    expect(ledger.transactions).toEqual([{ from: 'Bo', to: 'Al', amount: 10 }]);
+    expect(ledger.drinks.transactions).toEqual([{ from: 'Bo', to: 'Al', amount: 2 }]);
+  });
+
+  it('matches a player across drinks rounds by name, under one spelling in both ledgers', () => {
+    const later = skins('c', '2027-04-03', 3, 1, 'drinks');
+    const renamed: Round = {
+      ...later,
+      players: [player('c-1', 'al '), player('c-2', 'BO')],
+      scores: later.scores,
+    };
+    const ledger = tripLedger([cash, drinks, renamed]);
+    expect(ledger.drinks.players.map((p) => [p.name, p.total])).toEqual([['al', 5], ['BO', -5]]);
+    // The latest spelling wins for the cash side too: one person, one name.
+    expect(ledger.players.map((p) => p.name)).toEqual(['al', 'BO']);
+    expect(ledger.drinks.transactions).toEqual([{ from: 'BO', to: 'al', amount: 5 }]);
+  });
+
+  it('adds drinks in whole hundredths, with nothing left over', () => {
+    // Three ways, a drink a skin: splits in thirds would drift in floating point.
+    const hs = holes(3);
+    const three = makeRound({
+      players: [player('d-1', 'Al'), player('d-2', 'Bo'), player('d-3', 'Cy')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: 1 }, stakeMode: 'drinks' },
+      scores: scoresFrom(hs, { 'd-1': [3, 5, 5], 'd-2': [5, 3, 5], 'd-3': [5, 5, 3] }),
+      status: 'finished',
+    });
+    const ledger = tripLedger([{ ...three, id: 'd', trip: MYRTLE }, drinks]);
+    const sum = ledger.drinks.players.reduce((n, p) => n + Math.round(p.total * 100), 0);
+    expect(sum).toBe(0);
+  });
+
+  it('writes the settle-up text with dollars, then drinks under their own heading', () => {
+    const trip = findTrip([cash, drinks], MYRTLE.id)!;
+    const text = tripSettleText(trip, tripLedger(trip.rounds));
+    expect(text).toContain('Bo pays Al $10');
+    expect(text).not.toContain('$12');
+    expect(text).toContain('\nDrinks\n');
+    expect(text).toContain('Bo owes Al 2 drinks');
+    expect(text).toContain('Al: 2 drinks');
+    expect(text.indexOf('Bo pays Al $10')).toBeLessThan(text.indexOf('Drinks'));
+  });
+
+  it('writes a drinks-only trip with no dollars in it', () => {
+    const trip = findTrip([drinks], MYRTLE.id)!;
+    const text = tripSettleText(trip, tripLedger(trip.rounds));
+    expect(text).not.toContain('$');
+    expect(text).not.toContain('pays');
+    expect(text).toContain('Bo owes Al 2 drinks');
+  });
+
+  it('marks a drinks debt settled from the trip’s paid list', () => {
+    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 2 })];
+    const rounds = [{ ...drinks, trip: { ...MYRTLE, paid } }];
+    const trip = findTrip(rounds, MYRTLE.id)!;
+    expect(tripSettleText(trip, tripLedger(trip.rounds))).toContain('Bo owes Al 2 drinks ✓ settled');
+  });
+
+  it('writes a cash-only trip as it always has', () => {
+    const trip = findTrip([cash], MYRTLE.id)!;
+    const text = tripSettleText(trip, tripLedger(trip.rounds));
+    expect(text).toBe(
+      [`Myrtle '27 — trip settle-up`, '1 round', '', 'Al: $10', 'Bo: −$10', '', 'Bo pays Al $10', '', 'Scored with Trunk · trunk.golf'].join('\n')
+    );
   });
 });
 
