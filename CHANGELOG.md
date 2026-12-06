@@ -109,7 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while it waits is heard at once, finding it again starts the check, and a
   build another tab brings in reloads it. Leaving "Updating Trunk…" while
   the build it applied is taking over no longer lets Home or a tap on
-  Update reload into the old build first. It gives up only when it can have neither, and says the link
+  Update reload into the old build first, nor into an older one owed; and
+  a link given up on whose check answers late no longer answers for the
+  next link. It gives up only when it can have neither, and says the link
   is damaged only when there is truly nothing newer on the phone and the
   server said so; otherwise that Trunk could not check. A failed install
   does not use up the once-a-minute limit, is not offered again, and lets
