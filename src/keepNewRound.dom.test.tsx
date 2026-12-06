@@ -360,3 +360,86 @@ describe('a tap on Update just before a link arrives over New Round', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 });
+
+/** The browser's or the phone's Back. */
+const back = () => act(() => window.history.back());
+const layerUp = () => screen.queryByRole('dialog') !== null;
+
+describe('Back with a link laid over New Round', () => {
+  it('closes the link once, and leaves New Round as it was', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    back();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    // The next Back leaves New Round, as it would have without the link.
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+
+  it('closes the second of two links in a row in one Back too', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    follow(`#l=${await encodeLeaguePreset(league)}`);
+    await waitFor(() => expect(screen.getByText(/Deerfield Thursday League/)).toBeTruthy());
+    back();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+
+  it('closes "Updating Trunk…" over Home and lets the link go', async () => {
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    follow('#zzz=ABC');
+    expect(screen.getByRole('heading', { name: 'Updating Trunk…' })).toBeTruthy();
+    back();
+    expect(screen.queryByRole('heading', { name: 'Updating Trunk…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+});
+
+describe('history after a link over New Round', () => {
+  it('turned down, then the round started: Back from the card goes Home, as without the link', async () => {
+    const user = await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'No thanks' }));
+    stillTyped();
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    expect(await screen.findByRole('button', { name: 'Back to rounds' })).toBeTruthy();
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(window.history.state).toEqual({ view: 'home', depth: 0 });
+  });
+
+  it('cold launch on a link, then a second link: each turned down leaves Home where it was', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/#c=${await encodeCourse(course)}`);
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    await user.click(await screen.findByRole('button', { name: 'No thanks' }));
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    const length = window.history.length;
+    expect(window.history.state).toEqual({ view: 'home', depth: 0 });
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'No thanks' }));
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(layerUp()).toBe(false);
+    // Back at the bottom entry; the link's entry is behind it, to be dropped.
+    expect(window.history.state).toEqual({ view: 'home', depth: 0 });
+    expect(window.history.length).toBe(length + 1);
+  });
+});
+
+describe('a fragment that is no link, followed over New Round', () => {
+  it.each(['#top', '#r='])('%s leaves New Round as it was', async (hash) => {
+    await inNewRound();
+    follow(hash);
+    expect(layerUp()).toBe(false);
+    stillTyped();
+  });
+});

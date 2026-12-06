@@ -327,6 +327,16 @@ export default function App() {
   const pendingLive = useRef<LiveHashTarget | null>(null);
   /** A fragment put back in the address bar to wait on a newer build — see below. */
   const heldLink = useRef<string | null>(null);
+  /**
+   * Counts links arriving, and Back closing one: a decode that finishes after
+   * either is for a link no longer on screen, and is dropped.
+   */
+  const arrivals = useRef(0);
+  /** `incoming`, for the popstate listener, which is registered once. */
+  const incomingRef = useRef(incoming);
+  useLayoutEffect(() => {
+    incomingRef.current = incoming;
+  }, [incoming]);
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -370,8 +380,27 @@ export default function App() {
     // before the hashchange the link effect below answers. That is not Back:
     // read as one it went Home, and New Round, or whatever else was open, was
     // gone before the link was even read.
-    const onPop = (e: PopStateEvent) =>
-      e.state === null && isLinkFragment(window.location.hash) ? nav.stay() : nav.handlePop(e.state);
+    // An anchor that is no link (`#top`, a cut-off `#r=`) is a fragment
+    // navigation too, and keeps the screen just the same.
+    const onPop = (e: PopStateEvent) => {
+      if (e.state === null && window.location.hash) {
+        nav.stay(isLinkFragment(window.location.hash));
+        return;
+      }
+      // Back with a link on screen closes the link and nothing else (a jump
+      // the navigator made itself, dropping a link's entry, is no Back): the pop
+      // lands on the entry of the screen under it, or on a link's, which
+      // goes on down to it. A decode still under way is let go of, and a link
+      // waiting on a newer build is out of the address bar with its entry.
+      if (incomingRef.current && !nav.jumping()) {
+        arrivals.current += 1;
+        pendingShare.current = null;
+        pendingLive.current = null;
+        heldLink.current = null;
+        setIncoming(null);
+      }
+      nav.handlePop(e.state);
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [nav]);
@@ -472,6 +501,7 @@ export default function App() {
       heldLink.current = null;
       // Any link arriving replaces the notice about the last one.
       if (window.location.hash) setLinkNotice(null);
+      const seq = ++arrivals.current;
 
       // An event's board (`#event=CODE`). Nothing to fetch here: the board
       // reads the event itself, and says so when it has ended.
@@ -498,7 +528,7 @@ export default function App() {
         }
         setIncoming({ state: 'opening' });
         void fetchLiveRoom(liveTarget.code).then((res) => {
-          if (!live) return;
+          if (!live || seq !== arrivals.current) return;
           pendingLive.current = null;
           if (res.status === 'ok') {
             const joined: Round = {
@@ -553,6 +583,8 @@ export default function App() {
           } else {
             window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
             setLinkNotice(BUSY_LINK);
+            // Shown on the screen, not over it: the link's entry goes now.
+            nav.dropLinks();
           }
         }
         return;
@@ -585,7 +617,7 @@ export default function App() {
 
       if (shared.kind === 'course') {
         void decodeCourse(shared.payload).then((result) => {
-          if (!live) return;
+          if (!live || seq !== arrivals.current) return;
           pendingShare.current = null;
           if (!result.ok) return refused(result);
           setIncoming({
@@ -599,7 +631,7 @@ export default function App() {
 
       if (shared.kind === 'league') {
         void decodeLeaguePreset(shared.payload).then((result) => {
-          if (!live) return;
+          if (!live || seq !== arrivals.current) return;
           pendingShare.current = null;
           if (!result.ok) return refused(result);
           setIncoming({
@@ -612,7 +644,7 @@ export default function App() {
       }
 
       void decodeRound(shared.payload).then((result) => {
-        if (!live) return;
+        if (!live || seq !== arrivals.current) return;
         pendingShare.current = null;
         if (!result.ok) return refused(result);
 
@@ -812,6 +844,16 @@ export default function App() {
     });
   };
 
+  /**
+   * The link is done with and the screen under it stays as it was: turned
+   * down, failed, or waited on for nothing. The history entry it pushed goes
+   * with it, so the next Back leaves the screen.
+   */
+  const dismiss = () => {
+    setIncoming(null);
+    nav.dropLinks();
+  };
+
   /** Applies what the user chose about a round that this device already had. */
   const resolve = (incomingRound: Round, resolution: Resolution) => {
     if (resolution.action === 'open-mine') {
@@ -839,7 +881,7 @@ export default function App() {
   const resolveCourse = (course: SavedCourse, choice: CourseChoice) => {
     if (choice === 'skip') {
       setCourseUnsaved(false);
-      setIncoming(null);
+      dismiss();
       return;
     }
     // `saveCourse` upserts by id, so replacing means reusing the local record's
@@ -863,7 +905,7 @@ export default function App() {
       return;
     }
     setCourseUnsaved(false);
-    setIncoming(null);
+    dismiss();
   };
 
   // This phone's own round in the event on screen, so the board can offer the
@@ -877,7 +919,7 @@ export default function App() {
   const resolveLeaguePreset = (preset: SavedLeaguePreset, choice: LeaguePresetChoice) => {
     if (choice === 'skip') {
       setCourseUnsaved(false);
-      setIncoming(null);
+      dismiss();
       return;
     }
     let active = preset;
@@ -978,7 +1020,7 @@ export default function App() {
               className="btn-primary big"
               onClick={() => {
                 dropLink();
-                setIncoming(null);
+                dismiss();
               }}
             >
               Go to Trunk
@@ -995,7 +1037,7 @@ export default function App() {
         {incoming.state === 'failed' && (
           <>
             <p className="arriving-note">{incoming.message}</p>
-            <button className="btn-primary big" onClick={() => setIncoming(null)}>
+            <button className="btn-primary big" onClick={dismiss}>
               Go to Trunk
             </button>
           </>
@@ -1409,7 +1451,8 @@ export default function App() {
                 : why === 'failed'
                   ? UNCHECKED_LINK
                   : waitingLink.fallback;
-            setIncoming(message ? { state: 'failed', message } : null);
+            if (message) setIncoming({ state: 'failed', message });
+            else dismiss();
           }}
         />
         {screensShown ? screens : arrivingScreen()}

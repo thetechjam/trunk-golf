@@ -98,10 +98,22 @@ const DAMAGED = 'That link is damaged or incomplete.';
 const UNCHECKED =
   'Trunk could not check for an update this link may need. Open the link again where you have a better signal.';
 
-/** An app already open, on Home, when a link is followed. */
+/**
+ * A link followed with the app already open in this tab, as a browser does
+ * it: a fragment navigation pushes an entry with no state, pops to it, and
+ * then says the hash changed.
+ */
 const follow = (hash: string) =>
   act(() => {
-    window.history.replaceState(window.history.state, '', `/${hash}`);
+    window.history.pushState(null, '', `/${hash}`);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+/** The fragment goes from the address bar, with nothing pushed. */
+const fragmentGoes = () =>
+  act(() => {
+    window.history.replaceState(window.history.state, '', '/');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
 
@@ -401,8 +413,8 @@ describe('a link from a newer Trunk, gone from the address bar and followed agai
     for (let i = 0; i < 20 && !updating(); i++) await act(async () => {});
     expect(updating()).not.toBeNull();
     act(() => vi.advanceTimersByTime(6_000));
-    // Back to an entry with no fragment, then the same link again.
-    follow('');
+    // The link leaves the address bar, then the same link again.
+    fragmentGoes();
     follow(newer);
     for (let i = 0; i < 20; i++) await act(async () => {});
     expect(updating()).not.toBeNull();
@@ -577,11 +589,7 @@ describe('a link this copy cannot read, arriving mid-task', () => {
     // A browser's fragment navigation: push an entry with no state, pop to
     // it, then the hashchange. The pop is not Back and must not go Home.
     await inNewRound();
-    act(() => {
-      window.history.pushState(null, '', '/#zzz=ABC');
-      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
+    follow('#zzz=ABC');
     expect(screen.getByRole('alert').textContent).toContain(BUSY);
     expect(updating()).toBeNull();
     expect(screen.getByRole('heading', { name: 'New Round' })).toBeTruthy();

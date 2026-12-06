@@ -27,6 +27,11 @@ export interface HistoryLike {
 export interface NavEntry {
   view: string;
   depth: number;
+  /**
+   * An entry the browser pushed for a link followed in this tab, the nth such
+   * above the screen's own entry (see `stay`). Absent on every other entry.
+   */
+  links?: number;
 }
 
 export interface NavigatorOptions<V extends string> {
@@ -52,13 +57,25 @@ export interface Navigator<V extends string> {
   /** Feed it `event.state` from a popstate listener. */
   handlePop(state: unknown): void;
   /**
-   * The browser pushed an entry of its own and popped to it: a link followed
-   * in this tab is a fragment navigation, which does that, with no state on
-   * the entry. Not a Back, so the screen stays; the entry becomes this
-   * screen's, one deeper, so going Home still collapses every entry above
-   * the bottom one.
+   * The browser pushed an entry of its own and popped to it, with no state:
+   * a fragment navigation. Not a Back, so the screen stays and the entry
+   * becomes the screen's, one deeper. `link`: the fragment is a link Trunk
+   * acts on, and the entry is marked as the link's, to go when the link does
+   * (`dropLinks`, or a step to another screen, which takes its place). An
+   * anchor is a plain entry, which Back undoes as a browser would.
    */
-  stay(): void;
+  stay(link: boolean): void;
+  /**
+   * The link is done with and left the screen as it was (turned down, or
+   * failed): collapse the entries it pushed, in one jump, so the next Back
+   * leaves the screen. Nothing on a cold launch, which pushed none.
+   */
+  dropLinks(): void;
+  /**
+   * A jump this navigator made is still on its way, so the next popstate is
+   * its landing rather than the user's Back. Read before `handlePop`.
+   */
+  jumping(): boolean;
 }
 
 export function createNavigator<V extends string>({
@@ -83,12 +100,29 @@ export function createNavigator<V extends string>({
   // carrying the user off the bottom of the app's own stack and, in an
   // installed PWA, out of the app entirely.
   let collapsePending = false;
+  // Entries above the screen's own that the browser pushed for links followed
+  // in this tab (see stay). Only ever on top of the stack.
+  let links = 0;
+  // True while the link entries are being collapsed (dropLinks, or a Back
+  // that landed on one). A step asked for meanwhile is held in `then` and
+  // taken once the jump lands: taken at once, it would write over the link's
+  // entry, which the jump then leaves for the screen's own.
+  let dropping = false;
+  let then: (() => void) | null = null;
+  const held = (step: () => void) => {
+    if (!dropping) return false;
+    then = step;
+    return true;
+  };
 
   const start = () => {
     history.replaceState({ view: home, depth: 0 } satisfies NavEntry, '');
     view = home;
     depth = 0;
     collapsePending = false;
+    links = 0;
+    dropping = false;
+    then = null;
   };
 
   const handlePop = (state: unknown) => {
@@ -97,23 +131,65 @@ export function createNavigator<V extends string>({
     view = next;
     depth = typeof entry?.depth === 'number' ? entry.depth : 0;
     collapsePending = false;
+    links = 0;
+    dropping = false;
     onView(next);
+    // Landed on an entry a link left behind (Back from a second link, or
+    // from the screen a link opened): on down to the screen's own.
+    const under = typeof entry?.links === 'number' && entry.links > 0 ? entry.links : 0;
+    if (under) {
+      dropping = true;
+      history.go(-under);
+      return;
+    }
+    const step = then;
+    then = null;
+    step?.();
   };
 
-  const stay = () => {
+  const stay = (link: boolean) => {
     depth += 1;
-    history.replaceState({ view, depth } satisfies NavEntry, '');
+    // A collapse in flight may have been cancelled by this navigation, and
+    // would otherwise swallow every later one.
+    collapsePending = false;
+    if (link) links += 1;
+    history.replaceState(
+      (link ? { view, depth, links } : { view, depth }) satisfies NavEntry,
+      ''
+    );
+  };
+
+  const dropLinks = () => {
+    if (links === 0) return;
+    const n = links;
+    links = 0;
+    dropping = true;
+    history.go(-n);
   };
 
   const goTo = (next: V) => {
+    if (held(() => goTo(next))) return;
     // Guard against a double-push (or double-pop) on a repeated transition to
-    // the same view — a fast double-tap firing the handler twice.
-    if (next === view) return;
+    // the same view — a fast double-tap firing the handler twice. A link
+    // accepted onto the screen already showing leaves it as it was.
+    if (next === view) return dropLinks();
+
+    // A link accepted onto another screen: that screen takes the link's
+    // entry, rather than stacking on it, so Back from it goes where Back
+    // from the screen under the link would have.
+    if (links > 0 && next !== home) {
+      links = 0;
+      view = next;
+      onView(next);
+      history.replaceState({ view: next, depth } satisfies NavEntry, '');
+      return;
+    }
 
     if (next === home) {
       if (collapsePending) return;
       if (depth > 0) {
         collapsePending = true;
+        links = 0;
         // Deliberately not setting the view here: let the pop handler land us
         // on the seeded bottom entry and change the screen from there. Setting
         // it directly leaves the view and history.state disagreeing, which is
@@ -136,14 +212,18 @@ export function createNavigator<V extends string>({
   };
 
   const replace = (next: V) => {
+    if (held(() => replace(next))) return;
     if (next === view) return;
     // Home is the seeded bottom entry; replacing the current one with it
     // would leave the real bottom underneath. Collapse instead.
     if (next === home) return goTo(next);
+    links = 0;
     view = next;
     onView(next);
     history.replaceState({ view: next, depth } satisfies NavEntry, '');
   };
 
-  return { start, goTo, replace, handlePop, stay };
+  const jumping = () => dropping || collapsePending;
+
+  return { start, goTo, replace, handlePop, stay, dropLinks, jumping };
 }

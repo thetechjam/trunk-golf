@@ -66,6 +66,11 @@ class FakeHistory implements HistoryLike {
 
   /** True if any traversal tried to go below the bottom of the stack. */
   overshot = false;
+
+  /** A navigation that cancels the traversals still queued, as a browser may. */
+  cancelPending() {
+    this.pending = [];
+  }
 }
 
 /** A navigator wired to a fresh fake history, with the view it last painted. */
@@ -291,38 +296,148 @@ describe('replace', () => {
   });
 });
 
-describe('stay', () => {
+/**
+ * A link followed with Trunk open in the tab is a fragment navigation: the
+ * browser pushes an entry with no state and pops to it. `stay(true)` keeps the
+ * screen and marks that entry as the link's; the entries a link leaves behind
+ * go when the link does, so Back and going Home stay as they are without one.
+ */
+describe('a link followed in this tab', () => {
   /** What a browser does for a link followed in this tab: push, then pop to it. */
-  const fragmentNavigation = (history: FakeHistory) => history.pushState(null);
+  const followLink = (history: FakeHistory, nav: ReturnType<typeof setup>['nav'], link = true) => {
+    history.pushState(null);
+    nav.stay(link);
+  };
 
-  it('keeps the screen and makes the entry the browser pushed its own', () => {
+  it('keeps the screen and marks the entry the browser pushed as the link’s', () => {
     const { history, nav, painted } = setup();
     nav.goTo('setup');
-    fragmentNavigation(history);
-    nav.stay();
+    followLink(history, nav);
     expect(painted).toEqual(['setup']);
-    expect(history.state).toEqual({ view: 'setup', depth: 2 });
+    expect(history.state).toEqual({ view: 'setup', depth: 2, links: 1 });
   });
 
-  it('so Back from it stays on the same screen', () => {
+  it('turned down: the link’s entry is collapsed in one jump, Back then leaves the screen', () => {
     const { history, nav, view } = setup();
     nav.goTo('setup');
-    fragmentNavigation(history);
-    nav.stay();
+    followLink(history, nav);
+    nav.dropLinks();
+    expect(history.goCalls).toEqual([-1]);
+    history.settle();
+    expect(history.index).toBe(1);
+    expect(view()).toBe('setup');
+    history.go(-1);
+    history.settle();
+    expect(view()).toBe('home');
+  });
+
+  it('turned down on a cold launch, where no entry was pushed: nothing moves', () => {
+    const { history, nav } = setup();
+    nav.dropLinks();
+    expect(history.goCalls).toEqual([]);
+  });
+
+  it('two in a row, then Back once: lands on the screen’s own entry', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    followLink(history, nav);
+    followLink(history, nav);
+    history.go(-1);
+    history.settle();
+    // Landing on the first link's entry collapses it too.
+    expect(history.goCalls).toEqual([-1, -1]);
+    history.settle();
+    expect(history.index).toBe(1);
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+  });
+
+  it('turned down, then the round started: Back from the card goes Home, as without the link', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    followLink(history, nav);
+    nav.dropLinks();
+    history.settle();
+    nav.replace('play');
+    history.go(-1);
+    history.settle();
+    expect(view()).toBe('home');
+    expect(history.index).toBe(0);
+  });
+
+  it('a step taken while the collapse is in flight is taken once it lands', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    followLink(history, nav);
+    nav.dropLinks();
+    nav.replace('play');
+    history.settle();
+    expect(view()).toBe('play');
+    expect(history.entries.slice(0, history.index + 1)).toEqual([
+      { view: 'home', depth: 0 },
+      { view: 'play', depth: 1 },
+    ]);
+  });
+
+  it('accepted onto another screen: replaces the link’s entry rather than stacking on it', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    followLink(history, nav);
+    nav.goTo('results');
+    expect(history.entries).toEqual([
+      { view: 'home', depth: 0 },
+      { view: 'setup', depth: 1 },
+      { view: 'results', depth: 2 },
+    ]);
     history.go(-1);
     history.settle();
     expect(view()).toBe('setup');
-  });
-
-  it('and going Home collapses it with the rest', () => {
-    const { history, nav, view } = setup();
-    nav.goTo('setup');
-    fragmentNavigation(history);
-    nav.stay();
     nav.goTo('home');
-    expect(history.goCalls).toEqual([-2]);
     history.settle();
     expect(history.index).toBe(0);
+    expect(history.overshot).toBe(false);
+  });
+
+  it('accepted onto the screen already showing: the link’s entry goes', () => {
+    const { history, nav } = setup();
+    nav.goTo('setup');
+    followLink(history, nav);
+    nav.goTo('setup');
+    expect(history.goCalls).toEqual([-1]);
+  });
+
+  it('arriving while a collapse to Home is in flight does not wedge the next one', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    nav.goTo('home');
+    followLink(history, nav);
+    // Whether the browser still takes the jump or drops it, the next one goes.
+    history.cancelPending();
+    nav.goTo('home');
+    history.settle();
     expect(view()).toBe('home');
+    expect(history.index).toBe(0);
+    expect(history.overshot).toBe(false);
+  });
+
+  it('says its own jump is on the way, so its landing is not read as Back', () => {
+    const { history, nav } = setup();
+    nav.goTo('setup');
+    followLink(history, nav);
+    expect(nav.jumping()).toBe(false);
+    nav.dropLinks();
+    expect(nav.jumping()).toBe(true);
+    history.settle();
+    expect(nav.jumping()).toBe(false);
+  });
+
+  it('an anchor that is not a link keeps the screen and is no link’s entry', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    followLink(history, nav, false);
+    expect(history.state).toEqual({ view: 'setup', depth: 2 });
+    nav.dropLinks();
+    expect(history.goCalls).toEqual([]);
+    expect(view()).toBe('setup');
   });
 });
