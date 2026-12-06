@@ -997,7 +997,7 @@ export default function App() {
       {/* Mounted on every view so the service worker registers on every load;
           the prompt itself stays hidden while a round is being scored, and on
           an idle Home a new build is applied without asking. */}
-      <UpdatePrompt suppressed={view === 'play'} idle={idle} />
+      <UpdatePrompt suppressed={view === 'play'} idle={idle} view={view} />
 
       {unsaved && <NotSavedBanner />}
 

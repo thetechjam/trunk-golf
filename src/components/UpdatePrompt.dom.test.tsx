@@ -82,7 +82,7 @@ vi.mock('virtual:pwa-register/react', async () => {
 });
 
 const { UpdatePrompt } = await import('./UpdatePrompt');
-const { reloading } = await import('./reloadOwed');
+const { reloading, oweReload } = await import('./reloadOwed');
 
 type Props = Parameters<typeof UpdatePrompt>[0];
 const reload = vi.fn();
@@ -665,12 +665,13 @@ describe('a tap on Update that is over', () => {
   const later = () => userEvent.click(screen.getByRole('button', { name: 'Later' }));
   const update_ = () => userEvent.click(screen.getByRole('button', { name: 'Update' }));
 
-  it('does not reload a busy screen when a later build takes over after a failed install and Later', async () => {
+  it('does not reload a busy screen when a later build takes over after a failed install', async () => {
     mount({ idle: false });
     newBuildWaits();
     await update_();
     failInstall(waitingWorker);
-    await later();
+    // The failed build is gone, and is not offered any more.
+    expect(banner()).toBeNull();
     // New Round, typing. Another tab applies a further build.
     newWorkerTakesOver();
     expect(reload).not.toHaveBeenCalled();
@@ -858,6 +859,174 @@ describe('a tap on Update that has gone stale', () => {
 
   it('still reloads an idle Home long after the tap', () => {
     tappedThenTakesOver(30_000, true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Round 4 of the review of PR #161. Each block is one finding.
+ */
+describe('a reload owed, for a link on a prompt that has just mounted', () => {
+  // The prompt is unmounted while a round link decodes ("Opening round…"),
+  // so the one that waits for the link starts with no registration yet.
+  it('waits to see what is waiting before taking the reload', async () => {
+    oweReload();
+    const onNoUpdate = vi.fn();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    // A newer build than the one the reload is owed for is waiting.
+    act(() => captured?.('/sw.js', registration));
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('waits on a newer build still installing', async () => {
+    oweReload();
+    const r = { update, installing: fakeWorker() } as { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker };
+    mount({ linkWaiting: true, onNoUpdate: vi.fn() }, r as unknown as ServiceWorkerRegistration);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    r.waiting = r.installing;
+    r.installing = undefined;
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the reload once it is known nothing newer is coming', async () => {
+    oweReload();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={vi.fn()} />);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    act(() => captured?.('/sw.js', bare));
+    await act(async () => {});
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('still ends the wait at the time limit when the registration never comes', () => {
+    vi.useFakeTimers();
+    oweReload();
+    const onNoUpdate = vi.fn();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(onNoUpdate).toHaveBeenCalledWith('failed');
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('an apply the user tapped for is not an unasked one', () => {
+  const tap = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+  const guardSpentJustNow = () => sessionStorage.setItem('trunk.autoUpdateAt', String(Date.now() - 5_000));
+
+  it('does not let its takeover skip the once-a-minute limit on Home', async () => {
+    guardSpentJustNow();
+    const { rerender } = mount({ idle: false });
+    newBuildWaits();
+    await tap('Update');
+    await tap('Later');
+    activate(waitingWorker);
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    // The limit holds: offered, not taken.
+    expect(reload).not.toHaveBeenCalled();
+    expect(banner()).not.toBeNull();
+  });
+
+  it('is not told to go ahead again by an idle Home without the limit', async () => {
+    guardSpentJustNow();
+    const { rerender } = mount({ idle: false });
+    newBuildWaits();
+    await tap('Update');
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    await tap('Later');
+    newBuildWaits();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(banner()).not.toBeNull();
+  });
+
+  it('leaves the limit an earlier reload set when it fails', async () => {
+    guardSpentJustNow();
+    const at = sessionStorage.getItem('trunk.autoUpdateAt');
+    mount({ idle: false });
+    newBuildWaits();
+    await tap('Update');
+    failInstall(waitingWorker);
+    expect(sessionStorage.getItem('trunk.autoUpdateAt')).toBe(at);
+  });
+});
+
+describe('a tap on Update, and the user moving on', () => {
+  const tapUpdate = () => act(() => screen.getByRole('button', { name: 'Update' }).click());
+
+  it('says the tap was taken, and cannot be tapped twice', () => {
+    mount({ idle: false });
+    newBuildWaits();
+    tapUpdate();
+    const button = screen.getByRole('button', { name: 'Updating…' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it('does not reload a screen the user went on to within the ten seconds', () => {
+    vi.useFakeTimers();
+    const { rerender } = mount({ idle: false, view: 'results' });
+    newBuildWaits();
+    tapUpdate();
+    act(() => vi.advanceTimersByTime(3_000));
+    rerender(<UpdatePrompt reload={reload} view="setup" />);
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    expect(banner()).not.toBeNull();
+  });
+
+  it('does not reload the scorecard the user went back to within the ten seconds', () => {
+    vi.useFakeTimers();
+    const { rerender } = mount({ idle: false, view: 'results' });
+    newBuildWaits();
+    tapUpdate();
+    act(() => vi.advanceTimersByTime(3_000));
+    rerender(<UpdatePrompt reload={reload} view="results" suppressed />);
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('Later between the two signals of one takeover', () => {
+  it('stays dismissed when the second signal comes', async () => {
+    const { rerender } = mount({ idle: true });
+    newBuildWaits();
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    newWorkerTakesOver();
+    expect(banner()).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Later' }));
+    activate(waitingWorker);
+    expect(banner()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed install on an idle Home', () => {
+  it('is not tried again by itself, and a later build is applied', () => {
+    const r = { update, waiting: waitingWorker } as { update: typeof update; waiting?: ServiceWorker };
+    mount({ idle: true }, r as unknown as ServiceWorkerRegistration);
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    r.waiting = undefined;
+    failInstall(waitingWorker);
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(banner()).toBeNull();
+    // A later build arrives.
+    const next = fakeWorker();
+    r.waiting = next;
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
+    activate(next);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });

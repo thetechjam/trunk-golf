@@ -35,6 +35,16 @@ describe('a link this copy cannot read', () => {
     expect(sharedFromHash(`#c=${payload}&fbclid=x`)).toEqual({ kind: 'course', payload });
   });
 
+  it('is not someone else’s fragment that starts with r=, c= or l=', () => {
+    // Only a payload that could be ours makes what follows an `&` an add-on.
+    expect(sharedFromHash('#r=1&x=y')).toBeNull();
+    expect(sharedFromHash('#r=x&utm_source=chat')).toBeNull();
+    expect(sharedFromHash('#c=abc&tab=2')).toBeNull();
+    expect(sharedFromHash('#l=en&ref=home')).toBeNull();
+    expect(unreadableLink('#r=1&x=y')).toBe(true);
+    expect(ourLinkKind('#r=1&x=y')).toBe(false);
+  });
+
   it('keeps a live link’s edit token whatever case its key is in', () => {
     expect(liveFromHash('#live=ABCDEF&Edit=Tok9')).toEqual({ code: 'ABCDEF', token: 'Tok9' });
     expect(liveFromHash('#Live=abcdef')).toEqual({ code: 'ABCDEF' });

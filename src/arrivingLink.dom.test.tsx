@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from 'vitest';
 import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
@@ -9,6 +9,7 @@ import { SHARE_FORMAT, encodeRound, packRound, toPayload } from './shareLink';
 import { encodeCourse } from './shareCourse';
 import { encodeLeaguePreset } from './shareLeague';
 import { refuseStorageKey } from './testQuota';
+import { reloading } from './components/reloadOwed';
 
 /**
  * A link that arrives on a copy of Trunk too old to read it.
@@ -26,6 +27,7 @@ const registration = {
 } as unknown as ServiceWorkerRegistration;
 let registered: ((url: string, r?: ServiceWorkerRegistration) => void) | undefined;
 let newBuild: ((v: boolean) => void) | undefined;
+let takesOver: (() => void) | undefined;
 const applyUpdate = vi.fn((_reload?: boolean) => Promise.resolve());
 
 // The real plugin needs a service worker, which happy-dom does not have. This
@@ -36,9 +38,13 @@ vi.mock('virtual:pwa-register/react', async () => {
   return {
     useRegisterSW: (opts?: {
       onRegisteredSW?: (url: string, r?: ServiceWorkerRegistration) => void;
+      onNeedReload?: () => void;
     }) => {
+      // Like the real hook, the options are read once, on the first render.
+      const [first] = useState(() => opts);
       const [needRefresh, setNeedRefresh] = useState(false);
       registered = opts?.onRegisteredSW;
+      takesOver = first?.onNeedReload;
       newBuild = setNeedRefresh;
       return {
         needRefresh: [needRefresh, setNeedRefresh],
@@ -102,6 +108,8 @@ const follow = (hash: string) =>
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  // A reload owed outlives a mount on purpose; each test is a fresh page.
+  reloading();
   registered = undefined;
   applyUpdate.mockClear();
   vi.mocked(registration.update).mockReset();
@@ -456,6 +464,44 @@ describe('links this copy reads, as before', () => {
     expect(updating()).toBeNull();
     expect(await screen.findByRole('heading', { name: 'Someone Else’s Club' })).toBeTruthy();
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('a fragment of someone else’s that starts like a round link', () => {
+  it('lands on Home without a word', async () => {
+    launchWith('#r=1&x=y');
+    await noNewerBuild();
+    await waitFor(() => expect(home()).not.toBeNull());
+    expect(screen.queryByText(DAMAGED)).toBeNull();
+    expect(screen.queryByText('Opening round…')).toBeNull();
+  });
+});
+
+/**
+ * A tap on Update, then New Round before the build has taken over. The tap
+ * was for the screen it was made on; what is typed on the next must stay.
+ */
+describe('a tap on Update, then New Round', () => {
+  it('does not reload what is being typed when the build takes over', async () => {
+    const reload = vi.fn();
+    const spy = vi.spyOn(window.location, 'reload').mockImplementation(reload);
+    onTestFinished(() => spy.mockRestore());
+    const user = userEvent.setup();
+    launchWith('');
+    const waiting = { ...registration, waiting: new EventTarget() };
+    await act(async () => registered?.('/sw.js', waiting as unknown as ServiceWorkerRegistration));
+    // A sheet over Home: the build is offered, not applied.
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    act(() => newBuild?.(true));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    expect(applyUpdate).toHaveBeenCalledWith(true);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    await user.type(screen.getByPlaceholderText('Player 1'), 'Al');
+    act(() => takesOver?.());
+    expect(reload).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
   });
 });
 
