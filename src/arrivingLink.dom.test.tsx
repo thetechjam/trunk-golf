@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import App from './App';
 import type { Round } from './types';
 import { SHARE_FORMAT, encodeRound, packRound, toPayload } from './shareLink';
+import { encodeCourse } from './shareCourse';
 
 /**
  * A link that arrives on a copy of Trunk too old to read it.
@@ -85,17 +86,30 @@ const noNewerBuild = () => act(async () => registered?.('/sw.js', registration))
 
 const home = () => screen.queryByRole('button', { name: 'Start New Round' });
 const updating = () => screen.queryByRole('heading', { name: 'Updating Trunk…' });
+const DAMAGED = 'That link is damaged or incomplete.';
+const UNCHECKED =
+  'Trunk could not check for an update this link may need. Open the link again where you have a better signal.';
+
+/** An app already open, on Home, when a link is followed. */
+const follow = (hash: string) =>
+  act(() => {
+    window.history.replaceState(window.history.state, '', `/${hash}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
 
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   registered = undefined;
   applyUpdate.mockClear();
+  vi.mocked(registration.update).mockReset();
+  vi.mocked(registration.update).mockImplementation(() => Promise.resolve());
   Object.defineProperty(navigator, 'serviceWorker', { value: {}, configurable: true });
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'serviceWorker');
   window.history.replaceState(null, '', '/');
@@ -110,11 +124,13 @@ describe('a kind of link this copy has never heard of', () => {
     expect(window.location.hash).toBe('#zzz=ABC');
   });
 
-  it('says the link is damaged when there is no newer build, and lets go of it', async () => {
+  it('lands on Home without a word when there is no newer build, and lets go of it', async () => {
+    // It may be a fragment some other site put there, which was ignored
+    // before links waited on a newer build: no "damaged" for it.
     launchWith('#zzz=ABC');
     await noNewerBuild();
-    expect(await screen.findByRole('heading', { name: 'Can’t open that link' })).toBeTruthy();
-    expect(screen.getByText('That link is damaged or incomplete.')).toBeTruthy();
+    await waitFor(() => expect(home()).not.toBeNull());
+    expect(screen.queryByText('That link is damaged or incomplete.')).toBeNull();
     expect(window.location.hash).toBe('');
   });
 
@@ -139,6 +155,16 @@ describe('a kind of link this copy has never heard of', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(updating()).not.toBeNull();
+  });
+
+  it('says Trunk could not check, not that the link is damaged, when the check fails', async () => {
+    // A captive or weak network: online, but the server never answers.
+    vi.mocked(registration.update).mockImplementation(() => Promise.reject(new Error('no route')));
+    launchWith('#zzz=ABC');
+    await noNewerBuild();
+    expect(await screen.findByText(UNCHECKED)).toBeTruthy();
+    expect(screen.queryByText(DAMAGED)).toBeNull();
+    expect(window.location.hash).toBe('');
   });
 
   it('leaves a fragment that is nobody’s link alone', () => {
@@ -180,6 +206,109 @@ describe('a round made by a newer Trunk', () => {
     expect(window.location.hash).toBe(hash);
     await noNewerBuild();
     expect(await screen.findByRole('heading', { name: 'Can’t open that link' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+});
+
+/**
+ * A fragment shaped like a link is still waited on, in case it is one from a
+ * newer Trunk; what it ends in when there is nothing newer depends on whether
+ * it is wholly one of Trunk's own kinds of link.
+ */
+describe('a fragment no build reads', () => {
+  it('lands on Home for one of ours with something added by another site', async () => {
+    launchWith(`#r=${await encodeRound(sent)}&utm_source=chat`);
+    expect(updating()).not.toBeNull();
+    await noNewerBuild();
+    await waitFor(() => expect(home()).not.toBeNull());
+    expect(screen.queryByText(DAMAGED)).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('says one of our own kinds of link is damaged', async () => {
+    // A live code too short for any build so far.
+    launchWith('#live=AB');
+    await noNewerBuild();
+    expect(await screen.findByText(DAMAGED)).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('says Trunk could not check when the check fails for one of ours', async () => {
+    vi.mocked(registration.update).mockImplementation(() => Promise.reject(new Error('no route')));
+    launchWith('#live=AB');
+    await noNewerBuild();
+    expect(await screen.findByText(UNCHECKED)).toBeTruthy();
+  });
+
+  it('opens an event link written in capitals, without waiting on an update', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    launchWith('#EVENT=ABCD2345');
+    expect(updating()).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+});
+
+/**
+ * "Updating Trunk…" can wait on a build that is downloading for up to thirty
+ * seconds. Past the first ten the user may leave, the link with it.
+ */
+describe('a long wait on a newer build', () => {
+  it('offers Go to Trunk after ten seconds, which lands on Home and lets the link go', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    launchWith('#zzz=ABC');
+    // A newer build is there, and is applied, but never takes over.
+    const waiting = { ...registration, waiting: new EventTarget() };
+    await act(async () => registered?.('/sw.js', waiting as unknown as ServiceWorkerRegistration));
+    act(() => newBuild?.(true));
+    expect(applyUpdate).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('button', { name: 'Go to Trunk' })).toBeNull();
+    act(() => vi.advanceTimersByTime(9_999));
+    expect(screen.queryByRole('button', { name: 'Go to Trunk' })).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(updating()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Trunk' }));
+    expect(updating()).toBeNull();
+    expect(home()).not.toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+});
+
+/**
+ * A link arriving while another is on screen waiting for a choice. Waiting on
+ * a newer build ends in a reload, which would lose that choice.
+ */
+describe('a link this copy cannot read, arriving over another', () => {
+  it('leaves a course being looked at where it is', async () => {
+    const course = {
+      id: 'local001',
+      name: 'Torrey Pines South',
+      holes: Array.from({ length: 18 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 })),
+    };
+    launchWith(`#c=${await encodeCourse(course)}`);
+    await noNewerBuild();
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    follow('#zzz=ABC');
+    expect(updating()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+  });
+});
+
+describe('a link from a newer Trunk followed again', () => {
+  it('is handled again after another link came in between', async () => {
+    const newer = await fromNewerTrunk();
+    launchWith(newer);
+    await waitFor(() => expect(updating()).not.toBeNull());
+    // Another link, before any newer build came: a round this copy reads.
+    follow(`#r=${await encodeRound(sent)}`);
+    expect(await screen.findByText('Sent to you')).toBeTruthy();
+    // The first link again. On Results a reload would cost something, so it
+    // is refused with a way forward — but it is not passed over.
+    follow(newer);
+    expect(
+      await screen.findByText(
+        'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.'
+      )
+    ).toBeTruthy();
     expect(window.location.hash).toBe('');
   });
 });
@@ -244,12 +373,6 @@ describe('a new build on Home', () => {
 describe('a link this copy cannot read, arriving mid-task', () => {
   const BUSY =
     'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
-
-  const follow = (hash: string) =>
-    act(() => {
-      window.history.replaceState(window.history.state, '', `/${hash}`);
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
 
   /** On New Round, with a player's name typed in. */
   const inNewRound = async () => {

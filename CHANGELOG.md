@@ -77,6 +77,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the banner, and a tab mid-round is no longer reloaded because another
   tab updated. Share payloads gain only an optional `newer` marker on the
   refusal; nothing stored changes.
+  A check for a newer build that fails or times out, or a build that fails
+  to install, now says Trunk could not check rather than that the link is
+  damaged, and after ten seconds "Updating Trunk…" offers Go to Trunk. A
+  fragment that is not wholly one of Trunk's own links (`#ref=…`, or one of
+  ours with `&utm=…` added) lands on Home as before when nothing newer reads
+  it, and `#EVENT=` opens like `#event=`. Later on the banner no longer stops
+  the next update or a link that needs the build put off; a link from a newer
+  Trunk followed again after another link is no longer passed over; and
+  nothing reloads by itself while a course or round that arrived by link
+  awaits a choice, a course save failed, or a round is being put on an
+  event's board.
 - **A round played for points has no settle-up.** Its card on Home and in
   History said "3 unpaid" for good, since points are a tally and there is
   nothing to mark paid; and on a trip its points were added to the trip's

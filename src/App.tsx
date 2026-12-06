@@ -28,7 +28,7 @@ import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { useAnySheetOpen } from './components/Sheet';
-import { unreadableLink } from './arrivingLink';
+import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
 import { createNavigator } from './navigation';
 import { COURSE_KEY, LEAGUE_KEY, SHARE_KEY, decodeRound, sharedFromHash } from './shareLink';
@@ -93,18 +93,35 @@ type Incoming =
   /**
    * A link this copy cannot read, left in the address bar while a newer build
    * is fetched and applied: the reload opens it. `fallback` is what to say if
-   * no newer build comes.
+   * the server has nothing newer; null lands on Home without a word, for a
+   * fragment that may be nobody's link.
    */
-  | { state: 'updating'; fallback: string }
+  | { state: 'updating'; fallback: string | null }
   | null;
 
 /**
- * What a link of a kind this copy does not know turns out to be when no newer
- * build arrives to read it, and what to say when there is no signal to fetch one.
+ * What one of Trunk's own kinds of link turns out to be when the server has
+ * nothing newer to read it; what to say when there is no signal to ask; and
+ * when the asking failed or took too long, which says nothing about the link.
  */
 const DAMAGED_LINK = 'That link is damaged or incomplete.';
 const OFFLINE_LINK =
   'This link needs a newer version of Trunk than this phone has saved. Connect to the internet and open the link again.';
+const UNCHECKED_LINK =
+  'Trunk could not check for an update this link may need. Open the link again where you have a better signal.';
+
+/**
+ * What waiting on a newer build for an unreadable fragment ends in when there
+ * is none: one of Trunk's own kinds of link is damaged; anything else may be a
+ * fragment some other site put there, and was ignored before links waited.
+ */
+const unreadableFallback = (hash: string) => (ourLinkKind(hash) ? DAMAGED_LINK : null);
+/**
+ * How long "Updating Trunk…" stands before it offers a way out to Home: as
+ * long as the app gives a check for a newer build to answer. A build found
+ * in that time may take longer to arrive, and that wait is the user's to cut.
+ */
+const SLOW_UPDATE = 10 * 1000;
 /** The same link arriving while a reload would cost the user something. */
 const BUSY_LINK =
   'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
@@ -158,7 +175,7 @@ export default function App() {
     eventFromHash(window.location.hash)
       ? { state: 'opening' }
       : unreadableLink(window.location.hash)
-        ? { state: 'updating', fallback: DAMAGED_LINK }
+        ? { state: 'updating', fallback: unreadableFallback(window.location.hash) }
         : null
   );
   /**
@@ -210,14 +227,33 @@ export default function App() {
    * for a link that, before newer links were waited on, was simply ignored.
    */
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  /**
+   * The wait on "Updating Trunk…" that has gone past SLOW_UPDATE, which then
+   * offers a way out. Held as the wait itself, so the next one starts over.
+   */
+  const [slowUpdate, setSlowUpdate] = useState<Incoming>(null);
+  useEffect(() => {
+    if (incoming?.state !== 'updating') return;
+    const t = window.setTimeout(() => setSlowUpdate(incoming), SLOW_UPDATE);
+    return () => window.clearTimeout(t);
+  }, [incoming]);
   const anySheetOpen = useAnySheetOpen();
   /**
    * Nothing would be lost by a reload: Home, with no sheet up (Settings,
-   * How Trunk works, Wrapped — the only overlays Home has) and no failed save
-   * whose round exists only in memory. Also read through a ref by the link
-   * effect below, which depends on `nav` alone.
+   * How Trunk works, Wrapped — the only overlays Home has); no failed save
+   * whose round or course exists only in memory; no round being put on an
+   * event's board; and no arriving course, league or round on screen waiting
+   * for a choice. A link still opening, one that failed, or one itself
+   * waiting on a newer build holds nothing the user chose or typed. Also read
+   * through a ref by the link effect below, which depends on `nav` alone.
    */
-  const idle = view === 'home' && !anySheetOpen && !unsaved;
+  const idle =
+    view === 'home' &&
+    !anySheetOpen &&
+    !unsaved &&
+    !courseUnsaved &&
+    !linkingEventId &&
+    !(incoming?.state === 'deciding' || incoming?.state === 'course' || incoming?.state === 'league');
   const idleRef = useRef(idle);
   useEffect(() => {
     idleRef.current = idle;
@@ -400,8 +436,11 @@ export default function App() {
     const open = () => {
       // The link this page has already decoded and put back for the reload.
       // Nothing here should arrive twice for it, but opening it again would
-      // put it back again: a loop, if anything ever did.
+      // put it back again: a loop, if anything ever did. Any other link is
+      // handled instead, so the held one is let go: arriving again later, it
+      // is a new arrival.
       if (window.location.hash && window.location.hash === heldLink.current) return;
+      if (window.location.hash) heldLink.current = null;
       // Any link arriving replaces the notice about the last one.
       if (window.location.hash) setLinkNotice(null);
 
@@ -481,7 +520,7 @@ export default function App() {
         // the address bar for the reload a newer build brings.
         if (unreadableLink(window.location.hash)) {
           if (mayReload) {
-            setIncoming({ state: 'updating', fallback: DAMAGED_LINK });
+            setIncoming({ state: 'updating', fallback: unreadableFallback(window.location.hash) });
           } else {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
             setLinkNotice(BUSY_LINK);
@@ -892,6 +931,12 @@ export default function App() {
   }
 
   if (incoming?.state === 'updating') {
+    // The link is let go of either way: out of the address bar, so a reload
+    // does not wait on it again, and no longer held.
+    const dropLink = () => {
+      heldLink.current = null;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    };
     return (
       // The prompt is the first child here as it is on the main screens, so
       // React keeps the one instance when a link arrives on an open app: it
@@ -899,18 +944,31 @@ export default function App() {
       <div className="app">
         <UpdatePrompt
           linkWaiting
-          onNoUpdate={() => {
-            heldLink.current = null;
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            setIncoming({
-              state: 'failed',
-              message: navigator.onLine === false ? OFFLINE_LINK : incoming.fallback,
-            });
+          onNoUpdate={(why) => {
+            dropLink();
+            const message =
+              navigator.onLine === false
+                ? OFFLINE_LINK
+                : why === 'failed'
+                  ? UNCHECKED_LINK
+                  : incoming.fallback;
+            setIncoming(message ? { state: 'failed', message } : null);
           }}
         />
         <div className="screen arriving">
           <h1 tabIndex={-1}>Updating Trunk…</h1>
           <p className="arriving-note">This link needs the newest version of Trunk. One moment.</p>
+          {slowUpdate === incoming && (
+            <button
+              className="btn-primary big"
+              onClick={() => {
+                dropLink();
+                setIncoming(null);
+              }}
+            >
+              Go to Trunk
+            </button>
+          )}
         </div>
       </div>
     );

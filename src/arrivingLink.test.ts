@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unreadableLink } from './arrivingLink';
+import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { encodeRound } from './shareLink';
 import { makeRound } from './games/testFixtures';
 
@@ -20,6 +20,9 @@ describe('a link this copy cannot read', () => {
     expect(unreadableLink('#live=ABCDEF&edit=tok')).toBe(false);
     // Event codes are six to twelve letters and digits (EVENT_CODE_RE).
     expect(unreadableLink('#event=ABCD2345')).toBe(false);
+    // In capitals, as a QR reader or a retyped link can leave it.
+    expect(unreadableLink('#EVENT=ABCD2345')).toBe(false);
+    expect(unreadableLink('#Event=abcd2345')).toBe(false);
   });
 
   it('is a kind of link this copy has never heard of', () => {
@@ -35,5 +38,37 @@ describe('a link this copy cannot read', () => {
     expect(unreadableLink('')).toBe(false);
     expect(unreadableLink('#')).toBe(false);
     expect(unreadableLink('#top')).toBe(false);
+  });
+});
+
+/**
+ * Which unreadable fragments are wholly one of Trunk's own kinds of link, and
+ * so damaged when no newer build reads them either. Anything else may be some
+ * other site's fragment, and lands on Home as it did before links waited.
+ */
+describe('one of Trunk’s own kinds of link', () => {
+  it('is each kind, with only its own keys, in any case', () => {
+    expect(ourLinkKind('#r=x')).toBe(true);
+    expect(ourLinkKind('#C=x')).toBe(true);
+    expect(ourLinkKind('#l=x')).toBe(true);
+    expect(ourLinkKind('#live=AB')).toBe(true);
+    expect(ourLinkKind('#live=AB&edit=tok')).toBe(true);
+    expect(ourLinkKind('#LIVE=AB&EDIT=tok')).toBe(true);
+    expect(ourLinkKind('#event=x')).toBe(true);
+  });
+
+  it('is not a key Trunk has never used', () => {
+    expect(ourLinkKind('#ref=x')).toBe(false);
+    expect(ourLinkKind('#zzz=ABC')).toBe(false);
+    expect(ourLinkKind('')).toBe(false);
+    expect(ourLinkKind('#')).toBe(false);
+  });
+
+  it('is not one of ours with another site’s keys added', () => {
+    expect(ourLinkKind('#r=x&utm_source=chat')).toBe(false);
+    expect(ourLinkKind('#live=AB&ref=x')).toBe(false);
+    // A key of one kind does not belong to another.
+    expect(ourLinkKind('#r=x&edit=tok')).toBe(false);
+    expect(ourLinkKind('#edit=tok')).toBe(false);
   });
 });

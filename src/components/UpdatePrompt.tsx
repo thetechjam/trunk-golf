@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { oweReload, reloadOwed, reloading } from './reloadOwed';
 
 /**
  * How often to ask whether there is a new build, on top of asking every time
@@ -50,19 +51,13 @@ function mayUpdateUnasked(): boolean {
 }
 
 /**
- * The new build has taken over this page's worker, but this page did not
- * reload for it. Module-level because it belongs to the page, not to one
- * mount of the prompt: App unmounts the prompt on the arrival screens, and
- * the mount that comes back has to know the page is out of date.
+ * Why a waiting link gets no newer build. `none`: the server was asked and
+ * has nothing newer, so the link is as this copy reads it. `failed`: the
+ * question was never answered — the check failed or timed out, or the build
+ * it found failed to install or never took over — so nothing is known about
+ * the link yet.
  */
-let reloadOwed = false;
-const oweReload = () => {
-  reloadOwed = true;
-};
-// Cleared as the page goes: it is about this page, and this page is done.
-const reloading = () => {
-  reloadOwed = false;
-};
+export type NoUpdate = 'none' | 'failed';
 
 interface Props {
   /**
@@ -91,8 +86,8 @@ interface Props {
    * link; call `onNoUpdate` when there is none to be had.
    */
   linkWaiting?: boolean;
-  /** No newer build is coming for `linkWaiting`. Called at most once per wait. */
-  onNoUpdate?: () => void;
+  /** No newer build is coming for `linkWaiting`, and why. Called at most once per wait. */
+  onNoUpdate?: (why: NoUpdate) => void;
   /** Reloads the page. A prop so tests can watch it; the default is the real one. */
   reload?: () => void;
 }
@@ -115,13 +110,15 @@ export function UpdatePrompt({
   // The same registration again, as state, for the one effect that has to
   // wait for it: a link can be on screen before the worker has registered.
   const [known, setKnown] = useState<ServiceWorkerRegistration | null>(null);
-  const [owed, setOwed] = useState(() => reloadOwed);
+  const [owed, setOwed] = useState(reloadOwed);
   /** The loop guard said no here, so the banner is the way to update. */
   const [refused, setRefused] = useState(false);
   /** `update()` settled with a newer worker on its way, for `linkWaiting`. */
   const [found, setFound] = useState(false);
   /** The user tapped Update in this tab. */
   const tapped = useRef(false);
+  /** The user tapped Later on the build still waiting. */
+  const putOff = useRef(false);
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
   /** `reload` has been called: the page is going, and the link with it. */
@@ -134,7 +131,10 @@ export function UpdatePrompt({
   const ownApplyOwed = useRef(false);
   const gaveUp = useRef(false);
   const mounted = useRef(false);
-  /** The takeover has been answered; a second signal for it does nothing. */
+  /**
+   * This takeover has been answered; a second signal for it does nothing.
+   * One takeover only: a new build offered, or a new apply, is a new one.
+   */
   const answered = useRef(false);
   /** The worker this tab applied, and the listener waiting on its state. */
   const watched = useRef<{ worker: ServiceWorker; onState: () => void } | null>(null);
@@ -195,8 +195,13 @@ export function UpdatePrompt({
    * No waiting worker at all, while one was announced, means it is already
    * active — another tab applied it, and this page was told nothing. There is
    * nothing left to apply; the reload is all that is left of the update.
+   *
+   * A worker that fails to install turns `redundant` and will never take
+   * over: the apply is over, and a link waiting on it is told so now rather
+   * than at the limit.
    */
   const apply = () => {
+    answered.current = false;
     const r = registration.current;
     const waiting = r?.waiting;
     if (r && !waiting) {
@@ -208,6 +213,7 @@ export function UpdatePrompt({
       old?.worker.removeEventListener('statechange', old.onState);
       const onState = () => {
         if (waiting.state === 'activated') takeOver();
+        else if (waiting.state === 'redundant') applyFailed();
       };
       waiting.addEventListener('statechange', onState);
       watched.current = { worker: waiting, onState };
@@ -242,12 +248,26 @@ export function UpdatePrompt({
   };
 
   // Once the page is reloading the fragment must stay where it is, so the
-  // build that loads next can open it.
-  const giveUp = () => {
-    if (gaveUp.current || reloaded.current) return;
+  // build that loads next can open it. Only a waiting link is given up on:
+  // anywhere else there is nobody to tell, and the next link starts clean.
+  const giveUp = (why: NoUpdate) => {
+    if (gaveUp.current || reloaded.current || !latest.current.linkWaiting) return;
     gaveUp.current = true;
-    latest.current.onNoUpdate?.();
+    latest.current.onNoUpdate?.(why);
   };
+
+  /** The worker being waited for failed to install: nothing is coming from it. */
+  const applyFailed = () => {
+    started.current = false;
+    giveUp('failed');
+  };
+
+  // A new build offered is a new takeover to answer.
+  useEffect(() => {
+    if (!needRefresh) return;
+    answered.current = false;
+    putOff.current = false;
+  }, [needRefresh]);
 
   /**
    * Ask the browser whether there is a newer build — on a timer, and whenever
@@ -282,10 +302,16 @@ export function UpdatePrompt({
     };
   }, []);
 
+  /**
+   * A reload this page owes. Later dismisses the banner, not the debt: a link
+   * that cannot open without the reload is a new reason to take it, and a
+   * link waits only where nothing can be lost.
+   */
+  const owing = owed || (linkWaiting && reloadOwed());
   /** A waiting build this tab would apply without a tap, right now. */
-  const unasked = needRefresh && !owed && (idle || (linkWaiting && found));
+  const unasked = needRefresh && !owing && (idle || (linkWaiting && found));
   /** A reload this tab owes and would take right now. */
-  const reloadsNow = owed && (idle || linkWaiting);
+  const reloadsNow = owing && (idle || linkWaiting);
 
   /**
    * A reload this page owes, taken the moment it costs nothing. Declared
@@ -295,7 +321,7 @@ export function UpdatePrompt({
   useEffect(() => {
     if (!reloadsNow || started.current) return;
     if (ownApplyOwed.current || mayUpdateUnasked()) doReload();
-    else if (linkWaiting) giveUp();
+    else if (linkWaiting) giveUp('none');
     else setRefused(true);
   }, [reloadsNow, linkWaiting]);
 
@@ -308,7 +334,7 @@ export function UpdatePrompt({
   useEffect(() => {
     if (!unasked || started.current) return;
     if (!mayUpdateUnasked()) {
-      if (linkWaiting) giveUp();
+      if (linkWaiting) giveUp('none');
       else setRefused(true);
       return;
     }
@@ -323,20 +349,28 @@ export function UpdatePrompt({
    * workers, none if nothing newer has turned up by LINK_FIND, and no waiting
    * past LINK_WAIT whatever is happening. Each wait starts clean, so a second
    * unreadable link gets its own answer.
+   *
+   * Without service workers this page is the server's newest, so there is
+   * nothing newer to ask for. The two limits are a check that never answered
+   * and a build that never arrived: neither says anything about the link.
    */
   useEffect(() => {
     if (!linkWaiting) {
       gaveUp.current = false;
       return;
     }
-    if (navigator.onLine === false || !('serviceWorker' in navigator)) {
-      giveUp();
+    if (navigator.onLine === false) {
+      giveUp('failed');
+      return;
+    }
+    if (!('serviceWorker' in navigator)) {
+      giveUp('none');
       return;
     }
     const findBy = window.setTimeout(() => {
-      if (!latest.current.found && !latest.current.needRefresh) giveUp();
+      if (!latest.current.found && !latest.current.needRefresh) giveUp('failed');
     }, LINK_FIND);
-    const endBy = window.setTimeout(giveUp, LINK_WAIT);
+    const endBy = window.setTimeout(() => giveUp('failed'), LINK_WAIT);
     return () => {
       window.clearTimeout(findBy);
       window.clearTimeout(endBy);
@@ -348,21 +382,42 @@ export function UpdatePrompt({
    * here, in whichever order they arrive. A worker installing or already
    * waiting means one is coming, and the apply above takes it from there;
    * nothing means the link will not open on this phone today. A failed check
-   * is read the same way: it says nothing about a build that already arrived.
+   * still finds a build that already arrived, but finding nothing after one
+   * means only that nobody knows.
+   *
+   * A build waiting with no banner up is one the user put off with Later.
+   * That was about the banner; this link cannot open without the build, so it
+   * is offered again, and the apply above takes it. A build still installing
+   * is watched, so one that fails to install ends the wait at once.
    */
   useEffect(() => {
     if (!linkWaiting || !known || navigator.onLine === false) return;
     let current = true;
-    const settled = () => {
-      if (!current) return;
-      if (latest.current.needRefresh || known.waiting || known.installing) setFound(true);
-      else giveUp();
+    let installing: ServiceWorker | null = null;
+    const onInstalling = () => {
+      if (installing?.state === 'redundant') applyFailed();
     };
-    known.update().then(settled, settled);
+    const settled = (checked: boolean) => () => {
+      if (!current) return;
+      if (!(latest.current.needRefresh || known.waiting || known.installing)) {
+        giveUp(checked ? 'none' : 'failed');
+        return;
+      }
+      if (putOff.current && known.waiting && !latest.current.needRefresh) setNeedRefresh(true);
+      if (!known.waiting && known.installing) {
+        installing = known.installing;
+        installing.addEventListener('statechange', onInstalling);
+      }
+      setFound(true);
+    };
+    known.update().then(settled(true), settled(false));
     return () => {
       current = false;
+      installing?.removeEventListener('statechange', onInstalling);
       setFound(false);
     };
+    // applyFailed and setNeedRefresh read only refs and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkWaiting, known]);
 
   // Hidden while the app is about to update by itself, so it does not flash up
@@ -399,6 +454,7 @@ export function UpdatePrompt({
             // Dismisses this prompt only. The worker stays waiting, so the next
             // load offers it again — declining can't strand anyone on an old build.
             onClick={() => {
+              putOff.current = true;
               setNeedRefresh(false);
               setOwed(false);
             }}

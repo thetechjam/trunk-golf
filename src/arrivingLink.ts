@@ -25,3 +25,24 @@ export function unreadableLink(hash: string): boolean {
   if (!LINK_SHAPE.test(hash)) return false;
   return !sharedFromHash(hash) && !liveFromHash(hash) && !eventFromHash(hash);
 }
+
+/**
+ * Each kind of Trunk link, as the keys its fragment may carry; the first is
+ * the one it starts with.
+ */
+const OUR_KINDS: readonly (readonly string[])[] = [['r'], ['c'], ['l'], ['live', 'edit'], ['event']];
+
+/**
+ * True for a fragment that is wholly one of Trunk's own kinds of link — only
+ * that kind's keys, in any case — so that when neither this copy nor a newer
+ * build reads it, what is wrong is its contents: the link is damaged.
+ *
+ * Anything else that `unreadableLink` waits on may be a fragment another site
+ * put there (`#ref=…`, or one of ours with `&utm=…` added), which before links
+ * waited on a newer build was ignored, and still is once there is none.
+ */
+export function ourLinkKind(hash: string): boolean {
+  const keys = [...new URLSearchParams(hash.replace(/^#/, '')).keys()].map((k) => k.toLowerCase());
+  if (keys.length === 0) return false;
+  return OUR_KINDS.some((kind) => kind[0] === keys[0] && keys.every((k) => kind.includes(k)));
+}
