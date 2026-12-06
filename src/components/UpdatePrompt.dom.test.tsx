@@ -1681,4 +1681,35 @@ describe('round 9', () => {
     await answerR2(true);
     expect(onNoUpdate).toHaveBeenCalledWith('failed');
   });
+
+  /** A reload owed; a link applied w3, which is taking over; Home with the guard open again. */
+  const owedAndActivatingOnHome = async () => {
+    oweReload();
+    const w3 = fakeWorker();
+    const r: Reg = { update, waiting: w3 };
+    const { rerender } = mount({ linkWaiting: true, onNoUpdate: vi.fn() }, asReg(r));
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    act(() => {
+      r.waiting = undefined;
+      w3.state = 'activating';
+      w3.dispatchEvent(new Event('statechange'));
+    });
+    sessionStorage.removeItem('trunk.autoUpdateAt');
+    rerender(<UpdatePrompt reload={reload} idle view="home" />);
+    expect(reload).not.toHaveBeenCalled();
+    return w3;
+  };
+
+  it('2: idle Home waits for the newer build taking over rather than reloading into the older, then reloads once', async () => {
+    const w3 = await owedAndActivatingOnHome();
+    activate(w3);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('2: idle Home takes the reload owed once the newer build fails', async () => {
+    const w3 = await owedAndActivatingOnHome();
+    failInstall(w3);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });

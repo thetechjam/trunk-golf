@@ -535,7 +535,10 @@ export function UpdatePrompt({
    * left to apply, and doing so would spend the loop guard first.
    */
   useEffect(() => {
-    if (!reloadsNow || started.current) return;
+    // Not while a newer build this tab applied is taking over: reloading now
+    // would land on the older one. Its activation reloads Home; its failure
+    // comes back here (retry).
+    if (!reloadsNow || started.current || activating()) return;
     if (ownApplyOwed.current || mayUpdateUnasked()) doReload();
     else setRefused(true);
     // retry: a failed install changes nothing the flags see, yet may leave
