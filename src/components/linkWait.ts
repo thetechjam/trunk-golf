@@ -6,28 +6,33 @@
  * The rules:
  *
  * 1. A newer build that is live (waiting, or installing and not failed) is
- *    always preferred: wait for it, and apply it once it is waiting and the
- *    check has answered. One reload, into the newest. With no signal only a
- *    build already waiting counts: one still installing needs the network.
- * 2. A reload owed is taken only when no newer build can still come for this
- *    wait: the check has answered (found nothing, or failed) or cannot run
- *    (offline, registration failed, no service workers), and nothing live is
- *    waiting or installing — or the wait has timed out. Never before the
- *    check has answered.
- * 3. Give up only when neither is to be had. The reason is `failed` ("could
- *    not check") whenever anything failed or timed out during this wait, or
- *    the phone is offline; `none` ("damaged") only when the check answered
- *    cleanly with nothing newer — no reload owed, or one the loop guard alone
- *    kept this tab from taking. Without service workers the page came from
- *    the server itself, which is that clean answer.
- * 4. A timeout never gives up while a reload is owed: it ends the hold, and
- *    rule 2 takes the reload.
- * 5. When the loop guard refuses what rules 1 and 2 chose, the answer is a
- *    give-up with the reason from rule 3, never a silent wait.
- *
- * Time limits: `find` (LINK_FIND) counts only while nothing has been found —
- * the check has not answered and nothing is waiting or installing. `wait`
- * (LINK_WAIT) ends the wait whatever is happening.
+ *    always preferred: wait for it, and apply it once it is waiting, the
+ *    registration and the check have answered, and nothing newer is still
+ *    installing. One reload, into the newest. With no signal only a build
+ *    already waiting counts: one still installing needs the network.
+ * 2. A reload owed is taken only when no newer build can be had for this
+ *    wait: the registration and the check have answered (found nothing, or
+ *    failed) or cannot run (offline, registration failed, no service
+ *    workers), and nothing is waiting or installing — or what is waiting may
+ *    not be applied — or the last time limit has passed. Never before the
+ *    registration and the check have answered.
+ * 3. Give up only when neither is to be had. The reason is `none` ("damaged")
+ *    only when there is truly no newer build on the phone and the server said
+ *    so: online, the check answered cleanly with nothing (or there are no
+ *    service workers, so the page came from the server itself), nothing
+ *    failed, no time limit passed, no reload owed, nothing waiting or
+ *    installing. Every other give-up is `failed` ("could not check").
+ * 4. The time limits. `find` (LINK_FIND) ends the wait for the registration
+ *    and the check: a build waiting is applied, one installing is still
+ *    waited for, and with neither rule 2 or 3 ends it. `wait` (LINK_WAIT)
+ *    ends everything: the reload owed if it may be taken, else a give-up.
+ *    A time limit never gives up while a reload owed may be taken.
+ * 5. When the loop guard refuses what rules 1 and 2 chose, the reload owed
+ *    is taken if it may be, else the answer is a give-up with the reason from
+ *    rule 3 — never a silent wait.
+ * 6. Offline, a registration not yet known is waited for (until `find`): it
+ *    normally answers at once from the one saved on the phone, and may have
+ *    a build waiting that needs no network.
  */
 
 export type LinkStep = 'wait' | 'applyNewer' | 'reloadOwed' | { giveUp: 'none' | 'failed' };
@@ -64,22 +69,28 @@ export interface LinkInput {
 
 export function linkStep(i: LinkInput): LinkStep {
   const installing = i.installing && i.online;
-  const timedOut =
-    i.timeout === 'wait' || (i.timeout === 'find' && i.check === 'pending' && !i.waiting && !installing);
-  // The check can still bring something newer: it can run, and has not answered.
-  const checking = i.online && i.serviceWorkers && i.registration !== 'failed' && i.check === 'pending';
-  const answeredNone = i.serviceWorkers ? i.check === 'none' : true;
+  const last = i.timeout === 'wait';
+  // The registration or the check may still answer, until the find limit.
+  const answerPending =
+    i.timeout === null &&
+    i.serviceWorkers &&
+    (i.registration === 'pending' || (i.registration === 'known' && i.online && i.check === 'pending'));
+  const cleanNone = i.serviceWorkers ? i.registration === 'known' && i.check === 'none' : true;
   const why =
-    !i.failed && !timedOut && i.online && i.registration !== 'failed' && answeredNone ? 'none' : 'failed';
+    i.online && cleanNone && !i.failed && i.timeout === null && !i.owed && !i.waiting && !i.installing
+      ? 'none'
+      : 'failed';
+  const owedReload = i.owed && i.mayReload;
 
-  if (!timedOut) {
-    // Rule 1. A build waiting before the check has answered waits for it:
-    // the check may find a newer one still.
-    if (i.waiting && !checking) return i.mayApply ? 'applyNewer' : { giveUp: why };
-    if (i.waiting || installing || checking) return 'wait';
+  if (!last) {
+    // Rule 1.
+    if (i.waiting && !installing && !answerPending) {
+      if (i.mayApply) return 'applyNewer';
+      // Rule 5.
+      return owedReload ? 'reloadOwed' : { giveUp: why };
+    }
+    if (i.waiting || installing || answerPending) return 'wait';
   }
-  // Rules 2 and 4.
-  if (i.owed) return i.mayReload ? 'reloadOwed' : { giveUp: why };
-  // Rule 3.
-  return { giveUp: why };
+  // Rules 2, 3 and 4.
+  return owedReload ? 'reloadOwed' : { giveUp: why };
 }

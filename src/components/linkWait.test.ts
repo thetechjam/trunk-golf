@@ -47,7 +47,9 @@ const rows: [string, Partial<LinkInput>, LinkStep][] = [
   ['3: offline without service workers: could not check', { serviceWorkers: false, online: false }, failed],
   ['3: the worker cannot register: could not check', { registration: 'failed' }, failed],
   ['3: the build found failed to install: could not check', { check: 'found', failed: true }, failed],
-  ['3: an owed reload the guard alone refused, after a clean check: damaged', { owed: true, check: 'none', mayReload: false }, none],
+  ['3: an owed reload the guard refused: could not check, a newer build is on the phone', { owed: true, check: 'none', mayReload: false }, failed],
+  ['3: a build waiting the guard refused: could not check', { waiting: true, check: 'none', mayApply: false }, failed],
+  ['3: without service workers, a reload owed refused: could not check', { serviceWorkers: false, registration: 'pending', owed: true, mayReload: false }, failed],
 
   // Rule 4: a timeout ends the hold on a reload owed.
   ['4: the find limit with nothing found takes the reload owed', { owed: true, timeout: 'find' }, 'reloadOwed'],
@@ -62,6 +64,12 @@ const rows: [string, Partial<LinkInput>, LinkStep][] = [
   ['5: the guard refuses the apply: could not check', { check: 'found', waiting: true, mayApply: false }, failed],
   ['5: the guard refuses the reload after a failure: could not check', { owed: true, check: 'found', failed: true, mayReload: false }, failed],
   ['5: the guard refuses the reload after a timeout: could not check', { owed: true, timeout: 'wait', mayReload: false }, failed],
+
+  // Rule 6: a registration not known yet, offline.
+  ['6: offline, waits for the registration', { online: false, registration: 'pending' }, 'wait'],
+  ['6: offline, the registration known with a build waiting: applied', { online: false, waiting: true }, 'applyNewer'],
+  ['6: offline, the registration never answers by the find limit: could not check', { online: false, registration: 'pending', timeout: 'find' }, failed],
+  ['6: offline, the registration known and nothing waiting: could not check', { online: false, check: 'pending' }, failed],
 
   // Sequences A–E (the last round).
   ['A: the newer build fails to install after the check: reload owed', { owed: true, check: 'found', failed: true }, 'reloadOwed'],
@@ -84,6 +92,19 @@ const rows: [string, Partial<LinkInput>, LinkStep][] = [
   ['review 3: refused after the worker could not register: could not check', { owed: true, registration: 'failed', mayReload: false }, failed],
   ['review 4: an install stalled past the limit, reload owed: take it', { owed: true, check: 'found', installing: true, timeout: 'wait' }, 'reloadOwed'],
   ['review 4: the check hung past the find limit, reload owed: take it', { owed: true, timeout: 'find' }, 'reloadOwed'],
+
+  // Round 7 review.
+  ['2.1: a build waiting is not applied while a newer one installs', { check: 'found', waiting: true, installing: true }, 'wait'],
+  ['2.1: nor with a reload owed', { check: 'found', waiting: true, installing: true, owed: true }, 'wait'],
+  ['2.1: nor past the find limit', { check: 'found', waiting: true, installing: true, timeout: 'find' }, 'wait'],
+  ['2.1: the install ends: the newest, waiting now, is applied', { check: 'found', waiting: true }, 'applyNewer'],
+  ['2.1: the install fails: the one waiting is applied', { check: 'found', waiting: true, failed: true }, 'applyNewer'],
+  ['2.2: a check hung past the find limit no longer holds up a build waiting', { waiting: true, timeout: 'find' }, 'applyNewer'],
+  ['2.2: a build installing is still waited for past the find limit', { installing: true, timeout: 'find' }, 'wait'],
+  ['2.2: until the last limit', { installing: true, timeout: 'wait' }, failed],
+  ['2.3: a build waiting the guard refuses: the reload owed instead', { check: 'found', waiting: true, owed: true, mayApply: false }, 'reloadOwed'],
+  ['2.3: offline too', { online: false, waiting: true, owed: true, mayApply: false }, 'reloadOwed'],
+  ['2.5: cold launch offline: waits for the registration', { online: false, registration: 'pending', owed: true }, 'wait'],
 ];
 
 describe('linkStep', () => {

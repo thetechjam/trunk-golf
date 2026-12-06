@@ -307,12 +307,35 @@ describe('when the new build takes over', () => {
 describe('a link waiting on a newer build', () => {
   const settle = () => act(async () => {});
 
-  it('gives up at once with no signal', () => {
+  it('gives up at once with no signal, once the saved worker shows nothing waiting', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, bare);
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).toHaveBeenCalledWith('failed');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('applies a build already waiting on the phone with no signal', () => {
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
     const onNoUpdate = vi.fn();
     mount({ linkWaiting: true, onNoUpdate });
-    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('gives up with no signal at the find limit when the worker never registers', () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const onNoUpdate = vi.fn();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    act(() => vi.advanceTimersByTime(9_999));
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onNoUpdate).toHaveBeenCalledWith('failed');
   });
 
   it('gives up at once where there are no service workers', () => {
@@ -1295,7 +1318,31 @@ describe('a link wait, wired', () => {
     expect(onNoUpdate).not.toHaveBeenCalled();
   });
 
-  it('2a: hears a build installing behind a waiting one fail, and takes the reload owed', async () => {
+  it('2a: does not apply a build waiting while a newer one installs; applies the newest once it is ready', async () => {
+    const w2 = fakeWorker();
+    const w3 = installingWorker();
+    const r: Reg = { update, waiting: w2, installing: w3 };
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+    await act(async () => {});
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    // w3 installs and takes the waiting slot; w2 goes.
+    act(() => {
+      r.installing = undefined;
+      r.waiting = w3;
+      w3.state = 'installed';
+      w3.dispatchEvent(new Event('statechange'));
+      w2.state = 'redundant';
+      w2.dispatchEvent(new Event('statechange'));
+    });
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    activate(w3);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('2a: applies the build waiting when the newer one fails, and takes the reload owed when that fails too', async () => {
     oweReload();
     const w2 = fakeWorker();
     const w3 = installingWorker();
@@ -1303,11 +1350,12 @@ describe('a link wait, wired', () => {
     const onNoUpdate = vi.fn();
     mount({ linkWaiting: true, onNoUpdate }, asReg(r));
     await act(async () => {});
-    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
-    fails(r, w2);
-    await act(async () => {});
-    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
     fails(r, w3);
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    fails(r, w2);
     await act(async () => {});
     expect(reload).toHaveBeenCalledTimes(1);
     expect(onNoUpdate).not.toHaveBeenCalled();

@@ -147,6 +147,8 @@ describe('a kind of link this copy has never heard of', () => {
   it('asks for a connection when there is none', () => {
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
     launchWith('#zzz=ABC');
+    // The saved worker answers from the phone, with nothing waiting in it.
+    act(() => registered?.('/sw.js', registration));
     expect(screen.getByRole('heading', { name: 'Can’t open that link' })).toBeTruthy();
     expect(
       screen.getByText(
