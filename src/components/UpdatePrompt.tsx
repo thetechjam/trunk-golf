@@ -37,6 +37,9 @@ const LINK_WAIT = 30 * 1000;
  */
 const TAP_STANDS = 10 * 1000;
 
+/** True while a tap on Update made at `at` still counts as asking. */
+const tapStands = (at: number | null) => at !== null && Date.now() - at <= TAP_STANDS;
+
 /**
  * At most one update applied without a tap per minute, remembered across the
  * reload it causes (sessionStorage is per tab and survives a reload). This is
@@ -186,8 +189,7 @@ export function UpdatePrompt({
     if (answered.current) return;
     answered.current = true;
     const now = latest.current;
-    const asked = tapped.current !== null && Date.now() - tapped.current <= TAP_STANDS;
-    if (mounted.current && (asked || now.idle || now.linkWaiting)) {
+    if (mounted.current && (tapStands(tapped.current) || now.idle || now.linkWaiting)) {
       doReload();
       return;
     }
