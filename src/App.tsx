@@ -1396,6 +1396,7 @@ export default function App() {
         <UpdatePrompt
           suppressed={view === 'play' || incoming !== null}
           idle={idle && incoming === null}
+          view={view}
           linkWaiting={waitingLink !== null}
           onNoUpdate={(why) => {
             if (!waitingLink) return;

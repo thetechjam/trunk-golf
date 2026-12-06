@@ -80,20 +80,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A check for a newer build that fails or times out, or a build that fails
   to install, now says Trunk could not check rather than that the link is
   damaged, and after ten seconds "Updating Trunk…" offers Go to Trunk. A
-  fragment that is not one of Trunk's own links (`#ref=…`) lands on Home as
-  before when nothing newer reads it. A round, course or league link with
-  something added after an `&` (`&utm_source=…`) opens, and `#EVENT=`,
-  `#Live=` and `&Edit=` read like their lower-case forms
+  fragment that is not one of Trunk's own links (`#ref=…`, `#r=1&tab=2`)
+  lands on Home as before when nothing newer reads it. A round, course or
+  league link with something added after an `&` (`&utm_source=…`) opens,
+  and `#EVENT=`, `#Live=` and `&Edit=` read like their lower-case forms
   (`src/shareLink.ts`, `src/liveSync.ts`, `src/eventSync.ts`). Later on the
   banner no longer stops the next update or a link that needs the build put
   off, and it withdraws an earlier tap on Update: a build that takes over
   afterwards only owes the reload on a busy screen. A tap on Update stands
-  for ten seconds: a build that takes over later reloads an idle Home or a
-  waiting link, and elsewhere waits for another tap. A link applies a newer
-  waiting build rather than reloading into an older one, a failed install
-  does not use up the once-a-minute limit, and leaving "Updating Trunk…"
-  while a build is still on its way no longer hides the banner on Home or
-  holds up the next link. A link from a newer Trunk followed again after
+  for ten seconds and for the screen it was made on — the button reads
+  "Updating…" meanwhile — so a build that takes over later, or after the
+  user moved on or started scoring, reloads only an idle Home or a waiting
+  link, and elsewhere waits for another tap; opening a sheet over Home after
+  the tap also ends it, and the tap is judged against the screen at the
+  moment the build takes over. A link applies a newer waiting or installing
+  build rather than reloading into an older one, and waits to hear which
+  before it does — but takes the reload it is owed when that build fails,
+  is gone, cannot be fetched with no signal, or the worker cannot be
+  registered, and gives up only when it can have neither; a failed install
+  does not use up the once-a-minute limit, is not offered again, and lets
+  the next build through; and leaving "Updating Trunk…" while a build is
+  still on its way no longer hides the banner on Home or holds up the next
+  link. A link from a newer Trunk followed again after
   another link, or after it left the address bar, is no longer passed over;
   and nothing reloads by itself while a course or round that arrived by link
   awaits a choice, a course save failed, or a round is being put on an
