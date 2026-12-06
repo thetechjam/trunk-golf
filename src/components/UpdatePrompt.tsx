@@ -101,14 +101,25 @@ function mayUpdateUnasked(): boolean {
 
 /** What a link has learned while it waits; see linkWait.ts. */
 interface Wait {
+  /** This wait, and no other: an answer is taken only into the wait it was asked for. */
+  id: object;
   /** The value of `linkWaiting` this belongs to: a new wait starts clean. */
   on: boolean;
   check: LinkInput['check'];
+  /** The registration `check` is the answer of: another one has not answered yet. */
+  checkOf: ServiceWorkerRegistration | null;
   timeout: LinkInput['timeout'];
   /** An install went redundant during this wait. */
   failed: boolean;
 }
-const freshWait = (on: boolean): Wait => ({ on, check: 'pending', timeout: null, failed: false });
+const freshWait = (on: boolean): Wait => ({
+  id: {},
+  on,
+  check: 'pending',
+  checkOf: null,
+  timeout: null,
+  failed: false,
+});
 
 /**
  * Why a waiting link gets no newer build. `none`: the server was asked and
@@ -225,8 +236,11 @@ export function UpdatePrompt({
   const [tap, setTap] = useState<Tap | null>(null);
   /** The screen as last drawn, to see it change while the screen is drawn. */
   const [drawn, setDrawn] = useState({ view, suppressed, idle, needRefresh: false });
-  /** The registration the check was asked of in this wait, if it was. */
-  const checked = useRef<ServiceWorkerRegistration | null>(null);
+  /**
+   * The one check out now: the wait and the registration it was asked for.
+   * Its answer is taken only while it is still this one, for the wait on now.
+   */
+  const checking = useRef<{ wait: object; of: ServiceWorkerRegistration } | null>(null);
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
   /** `reload` has been called: the page is going, and the link with it. */
@@ -362,9 +376,9 @@ export function UpdatePrompt({
     void updateServiceWorker(true);
   };
 
-  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap });
+  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap, wait: wait.id });
   useLayoutEffect(() => {
-    latest.current = { idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap };
+    latest.current = { idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap, wait: wait.id };
   });
 
   // The listener from apply() goes with the prompt, and comes back if the
@@ -557,7 +571,6 @@ export function UpdatePrompt({
   useEffect(() => {
     if (!linkWaiting) {
       gaveUp.current = false;
-      checked.current = null;
       return;
     }
     const passed = (timeout: 'find' | 'wait') => () =>
@@ -588,20 +601,25 @@ export function UpdatePrompt({
    * and stays offered if the user leaves the link for Home.
    */
   useEffect(() => {
-    if (!linkWaiting || !known || navigator.onLine === false || checked.current === known) return;
-    checked.current = known;
+    if (!linkWaiting || !known || navigator.onLine === false) return;
+    const out = checking.current;
+    if (out && out.wait === wait.id && out.of === known) return;
+    const call = { wait: wait.id, of: known };
+    checking.current = call;
     const settled = (answered: boolean) => () => {
-      // An answer for a wait that has ended, or for another registration.
-      if (checked.current !== known) return;
+      // Only the latest call, for the wait on now, while a link still waits
+      // here (read from `latest`, current from the commit that ended it).
+      const now = latest.current;
+      if (checking.current !== call || !mounted.current || !now.linkWaiting || now.wait !== call.wait) return;
       const check = !answered ? 'failed' : live(known.waiting) || live(known.installing) ? 'found' : 'none';
       if (live(known.waiting)) setNeedRefresh(true);
-      setWait((w) => (w.on ? { ...w, check } : w));
+      setWait((w) => (w.id === call.wait ? { ...w, check, checkOf: known } : w));
     };
     known.update().then(settled(true), settled(false));
     // setNeedRefresh is the plugin's stable setter. retry: the signal coming
     // back (see the time limits above) is a moment to ask.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkWaiting, known, retry]);
+  }, [linkWaiting, known, wait.id, retry]);
 
   /**
    * Watch every newer build a link could still get — the one waiting and the
@@ -655,7 +673,8 @@ export function UpdatePrompt({
       online: navigator.onLine !== false,
       serviceWorkers: 'serviceWorker' in navigator,
       registration: regFailed ? 'failed' : known ? 'known' : 'pending',
-      check: wait.check,
+      // An answer from a registration since replaced does not count.
+      check: wait.checkOf === known ? wait.check : 'pending',
       waiting: applying || !!live(known?.waiting),
       installing: !!live(known?.installing),
       owed: reloadOwed(),

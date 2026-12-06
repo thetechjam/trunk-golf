@@ -1615,3 +1615,70 @@ describe('round 8', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('round 9', () => {
+  type Reg = { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker };
+  const asReg = (r: Reg) => r as unknown as ServiceWorkerRegistration;
+  /** update() answers only when the test says. */
+  const held = () => {
+    let answer: (ok: boolean) => void = () => {};
+    update.mockImplementationOnce(
+      () => new Promise<void>((done, fail) => (answer = (ok) => (ok ? done() : fail(new Error('no route')))))
+    );
+    return (ok: boolean) => act(async () => answer(ok));
+  };
+
+  it.each([
+    ['fails', false],
+    ['finds nothing', true],
+  ])('1a: the check of a link given up on that %s later is not the next link’s answer', async (_name, ok) => {
+    const r: Reg = { update };
+    const answerFirst = held();
+    const { rerender } = mount({ linkWaiting: true, onNoUpdate: vi.fn() }, asReg(r));
+    await act(async () => {});
+    // Go to Trunk, then another link: it asks for itself.
+    rerender(<UpdatePrompt reload={reload} />);
+    const answerSecond = held();
+    const second = vi.fn();
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={second} />);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(2);
+    await answerFirst(ok);
+    expect(second).not.toHaveBeenCalled();
+    await answerSecond(true);
+    expect(second).toHaveBeenCalledWith('none');
+  });
+
+  it('1b: a registration replaced mid-wait is asked again, and its answer awaited', async () => {
+    const w2 = fakeWorker();
+    const r1: Reg = { update, waiting: w2 };
+    const onNoUpdate = vi.fn();
+    const { rerender } = mount({ view: 'results' }, asReg(r1));
+    newBuildWaits();
+    // A tap applies w2, which leaves the waiting slot to take over.
+    act(() => screen.getByRole('button', { name: 'Update' }).click());
+    act(() => {
+      r1.waiting = undefined;
+      w2.state = 'activating';
+      w2.dispatchEvent(new Event('statechange'));
+    });
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    // r1's check answers: nothing newer. The link waits on w2.
+    await act(async () => {});
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    const answerR2 = held();
+    const r2: Reg = { update };
+    act(() => captured?.('/sw.js', asReg(r2)));
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(2);
+    // w2 fails: with r2's check still out, the link still waits.
+    act(() => {
+      w2.state = 'redundant';
+      w2.dispatchEvent(new Event('statechange'));
+    });
+    await act(async () => {});
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    await answerR2(true);
+    expect(onNoUpdate).toHaveBeenCalledWith('failed');
+  });
+});
