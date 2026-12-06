@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, Suspense, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense, type ReactNode } from 'react';
 import type { GameType, Round, RoundEvent, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
 import { eventFromHash, eventShareUrl, eventTemplate, linkRoundToEvent } from './eventSync';
@@ -291,6 +291,7 @@ export default function App() {
   useLayoutEffect(() => {
     viewRef.current = view;
   }, [view]);
+  const currentView = useCallback(() => viewRef.current, []);
   useLayoutEffect(() => setCovered(covered), [covered]);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
@@ -1474,7 +1475,7 @@ export default function App() {
         {screensShown ? screens : arrivingScreen()}
       </div>
       {incoming && screensShown && (
-        <ArrivalLayer step={incoming.state} viewRef={viewRef}>
+        <ArrivalLayer step={incoming.state} currentView={currentView}>
           <div className="app">{arrivingScreen()}</div>
         </ArrivalLayer>
       )}
@@ -1499,12 +1500,12 @@ export default function App() {
  */
 function ArrivalLayer({
   step,
-  viewRef,
+  currentView,
   children,
 }: {
   step: string;
-  /** The screen under the layer, as App has it after each commit. */
-  viewRef: { readonly current: string };
+  /** The screen under the layer, as App has it after the latest commit. */
+  currentView: () => string;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -1523,7 +1524,7 @@ function ArrivalLayer({
     if (!returnTo.current && active instanceof HTMLElement && active !== document.body && !d.contains(active)) {
       returnTo.current = active;
     }
-    const openedOn = viewRef.current;
+    const openedOn = currentView();
     up.current = true;
     if (!d.open) d.showModal();
     document.documentElement.classList.add('arrival-open');
@@ -1536,7 +1537,7 @@ function ArrivalLayer({
       // focus to App, which puts it on that screen's heading and so scrolls
       // the screen to its top.
       queueMicrotask(() => {
-        if (up.current || viewRef.current !== openedOn) return;
+        if (up.current || currentView() !== openedOn) return;
         const now = document.activeElement;
         if (now && now !== document.body && now.isConnected) return;
         const back = returnTo.current;
@@ -1548,7 +1549,7 @@ function ArrivalLayer({
         }
       });
     };
-  }, []);
+  }, [currentView]);
 
   useLayoutEffect(() => {
     const d = dialog.current;
