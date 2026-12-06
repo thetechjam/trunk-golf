@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
+import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import type { Round, SavedCourse, SavedLeaguePreset } from './types';
@@ -579,5 +580,81 @@ describe('a round this phone has, arriving over New Round', () => {
     // Its history entry went with it: Back leaves New Round.
     back();
     expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+});
+
+describe('focus around a link laid over New Round', () => {
+  it('goes back to the field it was in, under StrictMode too', async () => {
+    // A browser takes focus out of a dialog it closes (here StrictMode's
+    // trial unmount closes the layer once); happy-dom leaves it inside.
+    const realClose = HTMLDialogElement.prototype.close;
+    vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(function (this: HTMLDialogElement, v?: string) {
+      realClose.call(this, v);
+      if (this.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    });
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+    await act(async () => registered?.('/sw.js', registration));
+    await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+    await user.type(await screen.findByPlaceholderText('Player 1'), 'Al');
+    const field = playerField(1);
+    expect(document.activeElement).toBe(field);
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'No thanks' }));
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
+
+  it('goes to the heading when the control it was on cannot take it back', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test-photo');
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const user = await inNewRound();
+    await user.click(screen.getByRole('button', { name: /^Course/ }));
+    const scan = screen.getByRole('button', { name: /Scan the card/ });
+    scan.focus();
+    const input = document.querySelector<HTMLInputElement>('.scan-card input[type="file"]')!;
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'card.jpg', { type: 'image/jpeg' });
+    await act(async () => {
+      Object.defineProperty(input, 'files', { value: [photo], configurable: true });
+      fireEvent.change(input);
+    });
+    // Reading the card: the button is disabled for as long as that takes.
+    await waitFor(() => expect((scan as HTMLButtonElement).disabled).toBe(true));
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'No thanks' }));
+    await waitFor(() => expect(document.activeElement).toBe(newRoundHeading()));
+  });
+
+  it('is on the heading again after the browser closes the layer itself', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    const save = await screen.findByRole('button', { name: 'Save this course' });
+    save.focus();
+    const layer = document.querySelector<HTMLDialogElement>('dialog.arrival-layer')!;
+    // A second Escape, or Android's Back, closes a modal without asking.
+    act(() => layer.close());
+    expect(layer.open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'A course was sent to you' }));
+  });
+
+  it('is left to the new screen when the link opens one, which then scrolls to its top', async () => {
+    const calls: { el: Element; preventScroll: boolean }[] = [];
+    const real = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, o?: FocusOptions) {
+      calls.push({ el: this, preventScroll: !!o?.preventScroll });
+      real.call(this, o);
+    });
+    const user = await inNewRound();
+    follow(`#l=${await encodeLeaguePreset(league)}`);
+    await user.click(await screen.findByRole('button', { name: /Save & open Golf League/ }));
+    const h1 = await screen.findByRole('heading', { name: 'Golf League' });
+    await waitFor(() => expect(document.activeElement).toBe(h1));
+    await act(async () => {});
+    const onH1 = calls.filter((c) => c.el === h1);
+    expect(onH1.length).toBeGreaterThan(0);
+    expect(onH1.every((c) => !c.preventScroll)).toBe(true);
   });
 });

@@ -286,6 +286,11 @@ export default function App() {
   const [screensShown, setScreensShown] = useState(incoming === null);
   if (incoming === null && !screensShown) setScreensShown(true);
   const covered = incoming !== null && screensShown;
+  /** `view` after each commit, for ArrivalLayer's focus on close. */
+  const viewRef = useRef<string>(view);
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   useLayoutEffect(() => setCovered(covered), [covered]);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
@@ -1469,7 +1474,7 @@ export default function App() {
         {screensShown ? screens : arrivingScreen()}
       </div>
       {incoming && screensShown && (
-        <ArrivalLayer step={incoming.state}>
+        <ArrivalLayer step={incoming.state} viewRef={viewRef}>
           <div className="app">{arrivingScreen()}</div>
         </ArrivalLayer>
       )}
@@ -1492,7 +1497,16 @@ export default function App() {
  * to where it was on the screen underneath — or that screen's heading, if that
  * is gone — without scrolling: the page under the layer was never moved.
  */
-function ArrivalLayer({ step, children }: { step: string; children: ReactNode }) {
+function ArrivalLayer({
+  step,
+  viewRef,
+  children,
+}: {
+  step: string;
+  /** The screen under the layer, as App has it after each commit. */
+  viewRef: { readonly current: string };
+  children: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   /** On screen: a close nobody asked for (Escape, Android's Back) is undone. */
   const up = useRef(false);
@@ -1502,10 +1516,14 @@ function ArrivalLayer({ step, children }: { step: string; children: ReactNode })
   useLayoutEffect(() => {
     const d = dialog.current;
     if (!d) return;
-    // Not focus already inside: StrictMode runs this twice, the second time
-    // after the heading below has taken it.
+    // Taken once. StrictMode runs this twice, and by the second time focus is
+    // in the heading below, or (the trial close having taken it out of the
+    // dialog) on <body>, which is nowhere to go back to.
     const active = document.activeElement;
-    if (active instanceof HTMLElement && !d.contains(active)) returnTo.current = active;
+    if (!returnTo.current && active instanceof HTMLElement && active !== document.body && !d.contains(active)) {
+      returnTo.current = active;
+    }
+    const openedOn = viewRef.current;
     up.current = true;
     if (!d.open) d.showModal();
     document.documentElement.classList.add('arrival-open');
@@ -1514,18 +1532,20 @@ function ArrivalLayer({ step, children }: { step: string; children: ReactNode })
       document.documentElement.classList.remove('arrival-open');
       if (d.open) d.close();
       // After the commit, once the screens underneath are no longer inert.
-      // Focus put on another screen by a choice that changed it (Open it,
-      // Save & open) is left where it is.
+      // A choice that went to another screen (Open it, Save & open) leaves
+      // focus to App, which puts it on that screen's heading and so scrolls
+      // the screen to its top.
       queueMicrotask(() => {
-        if (up.current) return;
+        if (up.current || viewRef.current !== openedOn) return;
         const now = document.activeElement;
         if (now && now !== document.body && now.isConnected) return;
         const back = returnTo.current;
-        const to =
-          back?.isConnected && back !== document.body
-            ? back
-            : document.querySelector<HTMLElement>('.app .screen h1');
-        to?.focus({ preventScroll: true });
+        if (back?.isConnected) back.focus({ preventScroll: true });
+        // A control that cannot take focus now (disabled while a scan runs,
+        // say) leaves it on <body>: the screen's heading instead.
+        if (!back || document.activeElement !== back) {
+          document.querySelector<HTMLElement>('.app .screen h1')?.focus({ preventScroll: true });
+        }
       });
     };
   }, []);
@@ -1559,7 +1579,12 @@ function ArrivalLayer({ step, children }: { step: string; children: ReactNode })
       // screens under it inert, with nothing to tap: put it straight back.
       onClose={(e) => {
         const d = e.currentTarget;
-        if (up.current && d.isConnected && !d.open) d.showModal();
+        if (up.current && d.isConnected && !d.open) {
+          d.showModal();
+          // showModal() puts focus on the first button, where Enter would
+          // answer the link unread: on the heading, as when it first opened.
+          d.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+        }
       }}
     >
       {children}
