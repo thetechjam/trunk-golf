@@ -14,6 +14,7 @@ function* every(): Generator<LinkInput> {
         for (const check of ['pending', 'found', 'none', 'failed'] as const)
           for (const waiting of bools)
             for (const installing of bools)
+              for (const activating of bools)
               for (const owed of bools)
                 for (const timeout of [null, 'find', 'wait'] as const)
                   for (const failed of bools)
@@ -26,6 +27,7 @@ function* every(): Generator<LinkInput> {
                           check,
                           waiting,
                           installing,
+                          activating,
                           owed,
                           timeout,
                           failed,
@@ -36,8 +38,11 @@ function* every(): Generator<LinkInput> {
 const all = [...every()];
 
 const isGiveUp = (s: LinkStep): s is { giveUp: 'none' | 'failed' } => typeof s === 'object';
-/** A newer build still installing, which needs the network. */
-const installingOnline = (i: LinkInput) => i.installing && i.online;
+/**
+ * A newer build still on its way: installing, which needs the network, or
+ * (rule 7) activating by itself, which does not.
+ */
+const coming = (i: LinkInput) => (i.installing && i.online) || i.activating;
 /**
  * Rule 4: until the `find` limit the registration and the check may still
  * answer. Rule 6: a registration not known yet may answer, with or without a
@@ -61,6 +66,7 @@ const clean = (i: LinkInput) =>
   !i.owed &&
   !i.waiting &&
   !i.installing &&
+  !i.activating &&
   (!i.serviceWorkers || (i.registration === 'known' && i.check === 'none'));
 
 type Property = (i: LinkInput, s: LinkStep) => boolean;
@@ -68,8 +74,8 @@ type Property = (i: LinkInput, s: LinkStep) => boolean;
 const properties: Record<string, Property> = {
   "'applyNewer' only for a build waiting that may be applied": (i, s) =>
     s !== 'applyNewer' || (i.waiting && i.mayApply),
-  "'applyNewer' never while a newer build installs online, before the last limit": (i, s) =>
-    s !== 'applyNewer' || !installingOnline(i) || i.timeout === 'wait',
+  "'applyNewer' never while a newer build is still coming, before the last limit": (i, s) =>
+    s !== 'applyNewer' || !coming(i) || i.timeout === 'wait',
   "'applyNewer' never while the registration or the check may still answer": (i, s) =>
     s !== 'applyNewer' || !mayStillAnswer(i),
   "'applyNewer' never once the last limit has passed": (i, s) => s !== 'applyNewer' || i.timeout !== 'wait',
@@ -79,14 +85,14 @@ const properties: Record<string, Property> = {
   // practice the one this tab applied) is not waited for any longer.
   'never a give-up while a build waiting may be applied, unless the last limit passed': (i, s) =>
     !isGiveUp(s) || !(i.waiting && i.mayApply) || i.timeout === 'wait',
-  'never a give-up before the last limit while the registration or the check may still answer, or a build installs online':
-    (i, s) => !isGiveUp(s) || i.timeout === 'wait' || !(mayStillAnswer(i) || installingOnline(i)),
+  'never a give-up before the last limit while the registration or the check may still answer, or a newer build is still coming':
+    (i, s) => !isGiveUp(s) || i.timeout === 'wait' || !(mayStillAnswer(i) || coming(i)),
   "'none' only when everything is clean": (i, s) => !isGiveUp(s) || s.giveUp !== 'none' || clean(i),
   "a give-up when everything is clean says 'none'": (i, s) => !isGiveUp(s) || !clean(i) || s.giveUp === 'none',
   "'wait' only while something can still change it, never once the last limit has passed": (i, s) =>
-    s !== 'wait' || (i.timeout !== 'wait' && (mayStillAnswer(i) || installingOnline(i))),
+    s !== 'wait' || (i.timeout !== 'wait' && (mayStillAnswer(i) || coming(i))),
   "never 'reloadOwed' while a newer build could still come, before the last limit": (i, s) =>
-    s !== 'reloadOwed' || i.timeout === 'wait' || !((i.waiting && i.mayApply) || installingOnline(i) || mayStillAnswer(i)),
+    s !== 'reloadOwed' || i.timeout === 'wait' || !((i.waiting && i.mayApply) || coming(i) || mayStillAnswer(i)),
 };
 
 /** Rows where, other inputs the same, a later time limit goes back to 'wait'. */
@@ -108,7 +114,7 @@ const mutants: [string, (i: LinkInput) => LinkStep][] = [
   [
     "'applyNewer' never while the registration or the check may still answer",
     // Applies a build waiting without waiting for the check.
-    (i) => (i.waiting && i.mayApply && !installingOnline(i) && i.timeout !== 'wait' ? 'applyNewer' : linkStep(i)),
+    (i) => (i.waiting && i.mayApply && !coming(i) && i.timeout !== 'wait' ? 'applyNewer' : linkStep(i)),
   ],
   [
     "'applyNewer' never once the last limit has passed",
@@ -116,7 +122,7 @@ const mutants: [string, (i: LinkInput) => LinkStep][] = [
     (i) => (i.timeout === 'wait' && i.waiting && i.mayApply ? 'applyNewer' : linkStep(i)),
   ],
   [
-    'never a give-up before the last limit while the registration or the check may still answer, or a build installs online',
+    'never a give-up before the last limit while the registration or the check may still answer, or a newer build is still coming',
     // Gives up instead of waiting — but not where a reload owed or a build
     // waiting could be had, which other properties already forbid.
     (i) => {
@@ -136,7 +142,7 @@ const mutants: [string, (i: LinkInput) => LinkStep][] = [
 
 describe('linkStep, for every input', () => {
   it('covers every combination', () => {
-    expect(all).toHaveLength(2 * 2 * 3 * 4 * 2 * 2 * 2 * 3 * 2 * 2 * 2);
+    expect(all).toHaveLength(2 * 2 * 3 * 4 * 2 * 2 * 2 * 2 * 3 * 2 * 2 * 2);
   });
 
   it.each(Object.entries(properties))('%s', (_name, holds) => {

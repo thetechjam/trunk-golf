@@ -202,6 +202,12 @@ export function UpdatePrompt({
   reload = () => window.location.reload(),
 }: Props) {
   const registration = useRef<ServiceWorkerRegistration | null>(null);
+  /**
+   * The worker of the build this page came with: its controller, or the one
+   * active when it registered. Null when there was neither (see
+   * `takingOverAlone`).
+   */
+  const pageWorker = useRef<ServiceWorker | null>(null);
   // The same registration again, as state, for the one effect that has to
   // wait for it: a link can be on screen before the worker has registered.
   const [known, setKnown] = useState<ServiceWorkerRegistration | null>(null);
@@ -277,6 +283,7 @@ export function UpdatePrompt({
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW: (_swUrl, r) => {
+      pageWorker.current = navigator.serviceWorker?.controller ?? r?.active ?? null;
       registration.current = r ?? null;
       setKnown(r ?? null);
     },
@@ -352,6 +359,34 @@ export function UpdatePrompt({
    * decides instead (see `apply`).
    */
   const activating = () => !!watched.current && !live(registration.current?.waiting);
+
+  /**
+   * A worker newer than this page, in the active slot, that this tab did not
+   * apply: it is taking over, or has taken over, by itself (linkWait.ts rule
+   * 7). In Safari a tab opened on the very first visit is held by no worker,
+   * so a newer one has nobody to wait for: it never waits, and no
+   * controllerchange tells this page when it has taken over.
+   *
+   * Newer than the page means another worker than `pageWorker`. When the
+   * page had neither a controller nor an active worker when it registered
+   * (its own build was still installing), the first worker seen active is
+   * taken for the page's own: a reload into it would be no newer.
+   */
+  const takingOverAlone = (r: ServiceWorkerRegistration | null) => {
+    const w = r?.active;
+    if (!w || w.state === 'redundant' || w === watched.current?.worker) return null;
+    if (!pageWorker.current) {
+      pageWorker.current = w;
+      return null;
+    }
+    return w === pageWorker.current ? null : w;
+  };
+  /** A newer worker took over by itself: the reload into it is owed. */
+  const tookOverAlone = (r: ServiceWorkerRegistration) => {
+    if (takingOverAlone(r)?.state !== 'activated') return false;
+    oweReload();
+    return true;
+  };
 
   const apply = (unasked: boolean) => {
     answered.current = false;
@@ -614,8 +649,10 @@ export function UpdatePrompt({
       // here (read from `latest`, current from the commit that ended it).
       const now = latest.current;
       if (checking.current !== call || !mounted.current || !now.linkWaiting || now.wait !== call.wait) return;
-      const check = !answered ? 'failed' : live(known.waiting) || live(known.installing) ? 'found' : 'none';
+      const newer = live(known.waiting) || live(known.installing) || takingOverAlone(known);
+      const check = !answered ? 'failed' : newer ? 'found' : 'none';
       if (live(known.waiting)) setNeedRefresh(true);
+      if (tookOverAlone(known)) setOwed(true);
       setWait((w) => (w.id === call.wait ? { ...w, check, checkOf: known } : w));
     };
     known.update().then(settled(true), settled(false));
@@ -625,8 +662,9 @@ export function UpdatePrompt({
   }, [linkWaiting, known, wait.id, retry]);
 
   /**
-   * Watch every newer build a link could still get — the one waiting and the
-   * one installing, whichever is there now — for the whole wait, and ask
+   * Watch every newer build a link could still get — the one waiting, the
+   * one installing, and one taking over by itself (`takingOverAlone`),
+   * whichever is there now — for the whole wait, and ask
    * `linkStep` again whenever one changes: it installs, fails, or another
    * takes its place (the effect then runs again and watches that one). A
    * worker `apply` is watching is its to answer; after the reload, nothing
@@ -634,7 +672,9 @@ export function UpdatePrompt({
    */
   useEffect(() => {
     if (!linkWaiting || !known) return;
-    const workers = [live(known.waiting), live(known.installing)].filter((w) => w !== null);
+    const workers = [live(known.waiting), live(known.installing), takingOverAlone(known)].filter(
+      (w) => w !== null
+    );
     const onState = (e: Event) => {
       if (reloaded.current) return;
       const w = e.target as ServiceWorker;
@@ -642,6 +682,7 @@ export function UpdatePrompt({
         if (!live(known.waiting)) setNeedRefresh(false);
         setWait((s) => (s.on ? { ...s, failed: true } : s));
       }
+      if (tookOverAlone(known)) setOwed(true);
       setRetry((n) => n + 1);
     };
     const onFound = () => setRetry((n) => n + 1);
@@ -672,6 +713,7 @@ export function UpdatePrompt({
     // An unasked apply under way spent the guard for its reload; the reload
     // owed, taken instead when it stalls, is the same one.
     const paid = ownApplyOwed.current || !!watched.current?.unasked;
+    const alone = takingOverAlone(known);
     const input: LinkInput = {
       online: navigator.onLine !== false,
       serviceWorkers: 'serviceWorker' in navigator,
@@ -680,7 +722,8 @@ export function UpdatePrompt({
       check: wait.checkOf === known ? wait.check : 'pending',
       waiting: applying || !!live(known?.waiting),
       installing: !!live(known?.installing),
-      owed: reloadOwed(),
+      activating: !!alone && alone.state !== 'activated',
+      owed: reloadOwed() || (!!known && tookOverAlone(known)),
       timeout: wait.timeout,
       failed: wait.failed,
       mayApply: applying || guardOpen(),

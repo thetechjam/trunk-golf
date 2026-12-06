@@ -569,15 +569,113 @@ describe('a page no worker controls', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('reloads into the new build for a waiting link', async () => {
-    const onNoUpdate = vi.fn();
-    mount({ linkWaiting: true, onNoUpdate });
-    await act(async () => {});
-    newBuildWaits();
-    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
-    activate(waitingWorker);
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(onNoUpdate).not.toHaveBeenCalled();
+  /**
+   * Safari, a tab opened on the very first visit: the page is not held by
+   * the saved copy (no controller), so a newer worker has nobody to wait for.
+   * It installs, then takes over by itself within a few dozen milliseconds:
+   * never in the waiting slot, no controllerchange. This test used to give
+   * the new build a waiting slot and have the link apply it, which is not
+   * what happens on such a page.
+   */
+  describe('a link, and a newer build that takes over by itself (Safari, first visit)', () => {
+    type Reg = { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker; active?: ServiceWorker };
+    const asReg = (r: Reg) => r as unknown as ServiceWorkerRegistration;
+    const step = (w: FakeWorker, state: ServiceWorkerState) =>
+      act(() => {
+        w.state = state;
+        w.dispatchEvent(new Event('statechange'));
+      });
+    let v1: FakeWorker;
+    let v2: FakeWorker;
+    let r: Reg;
+    beforeEach(() => {
+      Object.defineProperty(navigator, 'serviceWorker', { value: { controller: null }, configurable: true });
+      v1 = fakeWorker();
+      v1.state = 'activated';
+      v2 = fakeWorker();
+      v2.state = 'installing';
+      r = { update, active: v1 };
+    });
+    /** update() finds v2, which is installing when it resolves. */
+    const findsV2Installing = () =>
+      update.mockImplementation(() => {
+        r.installing = v2;
+        return Promise.resolve();
+      });
+    /** v2 installs and goes straight on to activating: never waiting. */
+    const installsAndActivates = () => {
+      act(() => {
+        r.installing = undefined;
+        r.active = v2;
+        v2.state = 'installed';
+        v2.dispatchEvent(new Event('statechange'));
+        v1.state = 'redundant';
+        v1.dispatchEvent(new Event('statechange'));
+      });
+      step(v2, 'activating');
+    };
+
+    it('reloads once into it when it has taken over', async () => {
+      findsV2Installing();
+      const onNoUpdate = vi.fn();
+      mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+      await act(async () => {});
+      installsAndActivates();
+      expect(onNoUpdate).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+      step(v2, 'activated');
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(onNoUpdate).not.toHaveBeenCalled();
+      expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    });
+
+    it('gives up "could not check" when it fails instead', async () => {
+      findsV2Installing();
+      const onNoUpdate = vi.fn();
+      mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+      await act(async () => {});
+      installsAndActivates();
+      step(v2, 'redundant');
+      expect(onNoUpdate).toHaveBeenCalledTimes(1);
+      expect(onNoUpdate).toHaveBeenCalledWith('failed');
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('takes a reload owed when it fails instead', async () => {
+      oweReload();
+      findsV2Installing();
+      const onNoUpdate = vi.fn();
+      mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+      await act(async () => {});
+      installsAndActivates();
+      expect(reload).not.toHaveBeenCalled();
+      step(v2, 'redundant');
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(onNoUpdate).not.toHaveBeenCalled();
+    });
+
+    it('reloads into it when it has already taken over by the time the check answers', async () => {
+      update.mockImplementation(() => {
+        r.active = v2;
+        v2.state = 'activated';
+        v1.state = 'redundant';
+        return Promise.resolve();
+      });
+      const onNoUpdate = vi.fn();
+      mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+      await act(async () => {});
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(onNoUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does not take the build the page itself came with for a newer one', async () => {
+      // No newer build: v1, active when the worker registered, is this page's.
+      const onNoUpdate = vi.fn();
+      mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+      await act(async () => {});
+      expect(reload).not.toHaveBeenCalled();
+      expect(onNoUpdate).toHaveBeenCalledWith('none');
+    });
   });
 
   it('owes the reload when the user has left Home, and takes it back there', () => {
