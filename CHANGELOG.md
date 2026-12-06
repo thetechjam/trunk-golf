@@ -140,7 +140,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under the link, and Back from it, or from a round started from it, goes
   back there. No jump through history is waited on for good: one that never
   lands (past the first entry, or lost to the back/forward cache) is given up
-  after a second, and the next tap is taken. A sheet that
+  after a second, and the next tap is taken. A link opens in an open tab
+  whichever order the browser fires popstate and hashchange in. A link this
+  copy cannot read, arriving while another link is up over New Round, leaves
+  that one up and puts its notice on New Round. A sheet that
   opens under a link waits for it, voice setup stops listening, the live
   and event boards stop polling, and a course or league setup the link
   saved is in the screen's lists when it goes (`src/cover.ts`). Opening
