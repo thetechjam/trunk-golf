@@ -233,6 +233,11 @@ export function createNavigator<V extends string>({
 
   const handlePop = (state: unknown) => {
     const here = read(state);
+    // A popstate onto the entry the navigator is on, as it wrote it: no move
+    // at all (a browser firing a link's popstate after its hashchange,
+    // which marked the entry already).
+    // A jump on its way is aimed lower, so this is not its landing either.
+    if (here.view === view && here.depth === depth && here.links === links && state !== null) return false;
     let user = true;
     // The links followed while an unsure jump was on its way, to be put back
     // above where it lands.
@@ -246,6 +251,9 @@ export function createNavigator<V extends string>({
       // the jump when the page navigated.
       endJump();
     }
+    // Steps asked for before the user went Back or Forward were for the
+    // screen they have just left.
+    if (user) held = [];
     view = here.view;
     depth = here.depth;
     links = 0;
@@ -366,4 +374,72 @@ export function createNavigator<V extends string>({
   const peek = () => ({ view, depth, links, jump: jump !== null, held: held.length });
 
   return { start, goTo, replace, handlePop, stay, dropLinks, jumping, resync, peek };
+}
+
+/**
+ * Tells a link followed in this tab from a fragment a traversal brings back.
+ *
+ * A link followed with Trunk open is a fragment navigation: the browser
+ * pushes an entry with no state, fires popstate for it, and then hashchange
+ * — in that order where it has been seen, but nothing here depends on it.
+ * The entry is marked as the link's (`stay`) by whichever of the two comes
+ * first, and only once: an entry the navigator has not marked has no state.
+ * A Back or Forward onto an entry that still carries a fragment (a link put
+ * back to wait on a newer build, one this copy could not read) fires
+ * hashchange too, onto an entry that has a state; that one is not a link
+ * arriving.
+ */
+export interface FragmentWatch {
+  /**
+   * A popstate with no state while the address bar has a fragment. `entry`:
+   * `history.state` now, which is no longer null if hashchange came first.
+   */
+  pop(hash: string, entry: unknown): void;
+  /**
+   * A hashchange to `hash` (from the event, not the address bar, which a
+   * jump may have moved on since). True: a link arrived, open it.
+   */
+  change(hash: string, now: { hash: string; entry: unknown }): boolean;
+}
+
+export function createFragmentWatch(
+  nav: Pick<Navigator<string>, 'stay' | 'jumping'>,
+  isLink: (hash: string) => boolean
+): FragmentWatch {
+  // Fragments whose entry the popstate marked, waiting on their hashchange.
+  let marked: string[] = [];
+  return {
+    pop(hash, entry) {
+      if (entry !== null) return;
+      nav.stay(isLink(hash));
+      marked = [...marked.slice(-15), hash];
+    },
+    change(hash, now) {
+      if (!hash) return false;
+      if (now.entry === null && now.hash === hash) {
+        // Before its popstate, or with none: marked here.
+        nav.stay(isLink(hash));
+        return true;
+      }
+      const at = marked.indexOf(hash);
+      if (at < 0) return false;
+      marked.splice(at, 1);
+      return !nav.jumping();
+    },
+  };
+}
+
+const watches = new WeakMap<object, FragmentWatch>();
+
+/** The one fragment watch for `nav`, so the popstate and hashchange listeners share it. */
+export function fragmentWatch(
+  nav: Pick<Navigator<string>, 'stay' | 'jumping'>,
+  isLink: (hash: string) => boolean
+): FragmentWatch {
+  let watch = watches.get(nav);
+  if (!watch) {
+    watch = createFragmentWatch(nav, isLink);
+    watches.set(nav, watch);
+  }
+  return watch;
 }

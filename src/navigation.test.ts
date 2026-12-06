@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createNavigator, type HistoryLike, type NavEntry } from './navigation';
+import { createFragmentWatch, createNavigator, type HistoryLike, type NavEntry } from './navigation';
 
 type View = 'home' | 'setup' | 'play' | 'results' | 'stats';
 const VIEWS: readonly string[] = ['home', 'setup', 'play', 'results', 'stats'];
@@ -24,82 +24,148 @@ const isView = (v: unknown): v is View => typeof v === 'string' && VIEWS.include
  */
 type Model = 'cancel' | 'chromium';
 type Fragment = 'link' | 'anchor' | null;
+/**
+ * The order of the two events a link followed in the tab fires: popstate
+ * (no state) and then hashchange, as seen in Chromium, with the hashchange a
+ * task of its own that a queued traversal can run before; hashchange then
+ * popstate; or hashchange alone. Only the first has been seen; the others
+ * are what nothing may depend on not happening.
+ */
+type Order = 'pop-first' | 'hash-first' | 'hash-only';
+type Task =
+  | { kind: 'go'; target: number; mine: boolean; crowded: boolean }
+  | { kind: 'hash'; hash: string };
+
+/** Who a pop was, as the history double knows it. */
+interface PopInfo {
+  fragment: Fragment;
+  /** A go() of the navigator's (true) or the user's Back or Forward (false). */
+  mine: boolean;
+  /** No other traversal was queued while this one was. */
+  alone: boolean;
+  /** The popstate of a fragment navigation, no traversal at all. */
+  navigation?: true;
+}
 
 class FakeHistory implements HistoryLike {
   entries: unknown[] = [null];
   /** What fragment navigation pushed each entry, if one did. */
   fragments: Fragment[] = [null];
+  /** The fragment in each entry's URL. */
+  hashes: string[] = [''];
   index = 0;
   /** Every go() delta, in order — the record the guards are really about. */
   goCalls: number[] = [];
   /** True if a go() the navigator made aimed below the bottom of the stack. */
   overshot = false;
-  private pending: { target: number; mine: boolean }[] = [];
-  private onPop: (state: unknown, fragment: Fragment) => void = () => {};
+  private pending: Task[] = [];
+  private onPop: (state: unknown, info: PopInfo) => void = () => {};
+  private onHash: (hash: string) => void = () => {};
+  private links = 0;
 
-  constructor(readonly model: Model = 'cancel') {}
+  constructor(
+    readonly model: Model = 'cancel',
+    readonly order: Order = 'pop-first'
+  ) {}
 
-  listen(fn: (state: unknown, fragment: Fragment) => void) {
+  listen(fn: (state: unknown, info: PopInfo) => void, hash: (hash: string) => void = () => {}) {
     this.onPop = fn;
+    this.onHash = hash;
   }
 
   get state() {
     return this.entries[this.index];
   }
 
+  get hash() {
+    return this.hashes[this.index];
+  }
+
   get queued() {
     return this.pending.length;
   }
 
-  private push(state: unknown, fragment: Fragment) {
+  private push(state: unknown, fragment: Fragment, hash: string) {
     // A push truncates anything ahead of the pointer, as a browser does.
     this.entries = [...this.entries.slice(0, this.index + 1), state];
     this.fragments = [...this.fragments.slice(0, this.index + 1), fragment];
+    this.hashes = [...this.hashes.slice(0, this.index + 1), hash];
     this.index = this.entries.length - 1;
-    if (this.model === 'cancel') this.pending = [];
+    if (this.model === 'cancel') this.pending = this.pending.filter((t) => t.kind !== 'go');
   }
 
+  /** Keeps the URL, fragment included, as pushState with no URL does. */
   pushState(state: unknown) {
-    this.push(state, null);
+    this.push(state, null, this.hash);
   }
 
   replaceState(state: unknown) {
     this.entries[this.index] = state;
   }
 
+  /** What App does to a link it has read: takes the fragment out of the address bar. */
+  stripHash() {
+    this.hashes[this.index] = '';
+  }
+
+  private queueGo(target: number, mine: boolean) {
+    const crowded = this.pending.some((t) => t.kind === 'go');
+    for (const t of this.pending) if (t.kind === 'go') t.crowded = true;
+    this.pending.push({ kind: 'go', target, mine, crowded });
+  }
+
   go(delta: number) {
     this.goCalls.push(delta);
-    this.pending.push({ target: this.index + delta, mine: true });
+    this.queueGo(this.index + delta, true);
   }
 
   /** The user's Back (-1) or Forward (1). */
   traverse(delta: number) {
-    this.pending.push({ target: this.index + delta, mine: false });
+    this.queueGo(this.index + delta, false);
   }
 
   /**
-   * A fragment navigation: the browser pushes an entry with no state and
-   * fires popstate for it at once, as it does for a link followed in the tab.
+   * A fragment navigation: the browser pushes an entry with no state, with
+   * the link's fragment, and fires popstate and hashchange for it in the
+   * history's `order`. Returns the fragment.
    */
   fragment(kind: 'link' | 'anchor' = 'link') {
-    this.push(null, kind);
-    this.onPop(null, kind);
+    const hash = `#${kind}-${++this.links}`;
+    this.push(null, kind, hash);
+    const info = { fragment: kind, mine: false, alone: true, navigation: true } as const;
+    if (this.order === 'pop-first') {
+      this.onPop(null, info);
+      this.pending.push({ kind: 'hash', hash });
+    } else {
+      this.onHash(hash);
+      // With the entry's state as it is by now: the hashchange marked it.
+      if (this.order === 'hash-first') this.onPop(this.state, info);
+    }
+    return hash;
   }
 
-  /** Applies the traversals queued so far, firing one popstate per move. */
+  /** Runs the tasks queued so far: traversals, with their popstate and then a hashchange of their own. */
   settle() {
-    const queued = this.pending;
-    this.pending = [];
-    for (const { target, mine } of queued) {
-      if (target < 0 || target >= this.entries.length) {
-        // Nothing happens, and no popstate says so. Past the bottom is what
-        // would leave an installed PWA.
-        if (mine && target < 0) this.overshot = true;
+    // One at a time, so a traversal queued meanwhile sees the rest still
+    // waiting, and a navigation meanwhile can drop them (model `cancel`).
+    let count = this.pending.length;
+    while (count-- > 0 && this.pending.length > 0) {
+      const t = this.pending.shift()!;
+      if (t.kind === 'hash') {
+        this.onHash(t.hash);
         continue;
       }
-      if (target === this.index) continue;
-      this.index = target;
-      this.onPop(this.state, this.fragments[this.index]);
+      if (t.target < 0 || t.target >= this.entries.length) {
+        // Nothing happens, and no popstate says so. Past the bottom is what
+        // would leave an installed PWA.
+        if (t.mine && t.target < 0) this.overshot = true;
+        continue;
+      }
+      if (t.target === this.index) continue;
+      const before = this.hash;
+      this.index = t.target;
+      this.onPop(this.state, { fragment: this.fragments[this.index], mine: t.mine, alone: !t.crowded });
+      if (this.hashes[t.target] !== before) this.pending.push({ kind: 'hash', hash: this.hashes[t.target] });
     }
   }
 
@@ -107,7 +173,6 @@ class FakeHistory implements HistoryLike {
   settleAll() {
     for (let i = 0; i < 100 && this.pending.length > 0; i++) this.settle();
   }
-
 }
 
 /** A clock for the navigator's wait on a jump: runs only when told to. */
@@ -137,17 +202,51 @@ function fakeClock() {
   };
 }
 
-/** What App's popstate listener does: a fragment with no state stays, anything else is a pop. */
-function listen(history: FakeHistory, nav: ReturnType<typeof createNavigator<View>>) {
-  history.listen((state, fragment) => {
-    if (state === null && fragment) nav.stay(fragment === 'link');
-    else nav.handlePop(state);
-  });
+/**
+ * What App's listeners do with the navigator: a stateless popstate for a
+ * fragment goes to the fragment watch, any other is a pop; a hashchange goes
+ * to the watch, which says whether a link arrived. App then reads the link
+ * and takes its fragment out of the address bar — unless it is one put back
+ * to wait on a newer build, or one this copy cannot read (`keepsHash`).
+ */
+function listen(
+  history: FakeHistory,
+  nav: ReturnType<typeof createNavigator<View>>,
+  seen: {
+    opened: string[];
+    pops: { user: boolean; info: PopInfo; jumpBefore: boolean }[];
+    keepsHash: (hash: string) => boolean;
+    /** Links whose hashchange came while a jump was on its way: the line drawn under those. */
+    excused: Set<string>;
+  }
+) {
+  const watch = createFragmentWatch(nav, (hash) => hash.startsWith('#link'));
+  history.listen(
+    (state, info) => {
+      if (state === null && info.fragment) {
+        watch.pop(history.hash, history.state);
+        return;
+      }
+      if (info.navigation) {
+        // Its hashchange came first: a pop onto the entry as marked, no move.
+        if (nav.handlePop(state)) throw new Error('a link’s own popstate read as Back');
+        return;
+      }
+      const jumpBefore = nav.peek().jump;
+      seen.pops.push({ user: nav.handlePop(state), info, jumpBefore });
+    },
+    (hash) => {
+      if (nav.jumping()) seen.excused.add(hash);
+      if (!watch.change(hash, { hash: history.hash, entry: history.state })) return;
+      seen.opened.push(hash);
+      if (history.hash === hash && !seen.keepsHash(hash)) history.stripHash();
+    }
+  );
 }
 
 /** A navigator wired to a fresh fake history, with the view it last painted. */
-function setup(model: Model = 'cancel') {
-  const history = new FakeHistory(model);
+function setup(model: Model = 'cancel', order: Order = 'pop-first', keepsHash = (_hash: string) => false) {
+  const history = new FakeHistory(model, order);
   const clock = fakeClock();
   const painted: View[] = [];
   const nav = createNavigator<View>({
@@ -157,9 +256,15 @@ function setup(model: Model = 'cancel') {
     onView: (v) => painted.push(v),
     after: clock.after,
   });
-  listen(history, nav);
+  const seen = {
+    opened: [] as string[],
+    pops: [] as { user: boolean; info: PopInfo; jumpBefore: boolean }[],
+    keepsHash,
+    excused: new Set<string>(),
+  };
+  listen(history, nav, seen);
   nav.start();
-  return { history, clock, nav, painted, view: () => painted[painted.length - 1] ?? 'home' };
+  return { history, clock, nav, painted, seen, view: () => painted[painted.length - 1] ?? 'home' };
 }
 
 describe('start', () => {
@@ -597,6 +702,7 @@ describe('a jump that does not land', () => {
     const s = setup();
     s.history.entries = [null, { view: 'home', depth: 0 }];
     s.history.fragments = ['link', null];
+    s.history.hashes = ['#link-0', ''];
     s.history.index = 1;
     s.history.traverse(-1);
     s.history.settleAll();
@@ -646,6 +752,55 @@ describe('a jump that does not land', () => {
   });
 });
 
+describe('steps held behind a jump', () => {
+  it('are dropped when the pop that comes is the user’s own Back', () => {
+    const { history, nav, view } = setup('cancel');
+    nav.goTo('setup');
+    history.fragment('link');
+    nav.dropLinks();
+    nav.replace('play'); // held behind the drop
+    history.fragment('link'); // the browser drops the drop
+    history.traverse(-1);
+    history.settleAll();
+    expect(view()).toBe('setup');
+    expect(nav.peek().held).toBe(0);
+  });
+});
+
+describe('a link followed in the tab, whatever order its events come in', () => {
+  for (const order of ['pop-first', 'hash-first', 'hash-only'] as const) {
+    it(`${order}: opened once, its entry marked once, Back over it later opens nothing`, () => {
+      const { history, nav, seen, view } = setup('cancel', order, () => true);
+      nav.goTo('setup');
+      const hash = history.fragment('link');
+      history.settleAll();
+      expect(seen.opened).toEqual([hash]);
+      expect(history.state).toEqual({ view: 'setup', depth: 2, links: 1 });
+      // Back closes it, Forward onto its entry (fragment still there) opens nothing.
+      history.traverse(-1);
+      history.settleAll();
+      history.traverse(1);
+      history.settleAll();
+      expect(seen.opened).toEqual([hash]);
+      expect(view()).toBe('setup');
+      expect(history.state).toEqual({ view: 'setup', depth: 1 });
+    });
+  }
+
+  it('the fragment is opened as its hashchange carried it, though a jump landed first', () => {
+    const { history, nav, seen } = setup('chromium', 'pop-first');
+    nav.goTo('setup');
+    history.fragment('link');
+    history.settleAll();
+    nav.dropLinks();
+    const second = history.fragment('link'); // its hashchange queued behind the drop
+    history.settleAll();
+    expect(seen.opened.at(-1)).toBe(second);
+    expect(history.hash).toBe('');
+    expect(history.state).toEqual({ view: 'setup', depth: 2, links: 1 });
+  });
+});
+
 /** Mulberry32: a small seeded generator, so a failing sequence can be run again. */
 function seeded(seed: number) {
   let a = seed >>> 0;
@@ -680,14 +835,21 @@ describe('random sequences', () => {
     // navigator then has to guess, and may guess its depth wrong, so only
     // the checks that do not count entries apply.
     const harsh = rnd() < 0.25;
-    const { history, clock, nav, painted } = setup(model);
+    const order = pick(['pop-first', 'pop-first', 'hash-first', 'hash-only'] as const);
+    // Some links keep their fragment in the address bar after they are read
+    // (waiting on a newer build, or unreadable here): Back and Forward over
+    // their entries bring it back into view.
+    const keepEvery = 1 + Math.floor(rnd() * 3);
+    const { history, clock, nav, painted, seen } = setup(model, order, (h) => Number(h.split('-')[1]) % keepEvery === 0);
     if (firstIsLink) {
       history.entries = [null, { view: 'home', depth: 0 }];
       history.fragments = ['link', null];
+      history.hashes = ['#link-0', ''];
       history.index = 1;
     }
+    const followed: string[] = [];
     const steps: string[] = [
-      `model ${model}${firstIsLink ? ', first entry a link' : ''}${harsh ? ', harsh' : ''}`,
+      `model ${model}, ${order}, every ${keepEvery} keeps its fragment${firstIsLink ? ', first entry a link' : ''}${harsh ? ', harsh' : ''}`,
     ];
     const fail = (why: string) => {
       throw new Error(`seed ${seed}: ${why}\n  ${steps.join('\n  ')}`);
@@ -711,7 +873,7 @@ describe('random sequences', () => {
         nav.replace(v);
       } else if (r < 0.36) {
         step = 'link followed';
-        history.fragment('link');
+        followed.push(history.fragment('link'));
       } else if (r < 0.4) {
         step = 'anchor followed';
         history.fragment('anchor');
@@ -767,6 +929,20 @@ describe('random sequences', () => {
     if (!firstIsLink && !harsh) {
       if (here.depth !== history.index) fail(`depth ${here.depth} on entry ${history.index}`);
       if (history.overshot) fail('a jump went past the first entry');
+      // Whose pop it was, where nothing else was on its way at the same time.
+      seen.pops.forEach(({ user, info, jumpBefore }, n) => {
+        if (!info.alone) return;
+        if (info.mine && user) fail(`pop ${n}, the navigator’s own jump, read as the user’s`);
+        if (!info.mine && !jumpBefore && !user) fail(`pop ${n}, the user's, read as the navigator's`);
+      });
+    }
+    // Every link followed is opened once, in whatever order its events came;
+    // none is opened again by Back or Forward over its entry. One whose
+    // hashchange came while a jump was on its way may not open.
+    for (const hash of followed) {
+      const times = seen.opened.filter((h) => h === hash).length;
+      if (times > 1) fail(`${hash} opened ${times} times`);
+      if (times === 0 && !seen.excused.has(hash)) fail(`${hash} never opened`);
     }
 
     // A link turned down, and a second one arriving before the first's entry
