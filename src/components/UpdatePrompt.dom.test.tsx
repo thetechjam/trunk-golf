@@ -1347,4 +1347,34 @@ describe('a link wait, wired', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     expect(onNoUpdate).not.toHaveBeenCalled();
   });
+
+  it('does not reload an arrival screen for a takeover in the commit that replaces the prompt', () => {
+    function TakeOverNow() {
+      useLayoutEffect(() => {
+        sw.onNeedReload?.();
+      }, []);
+      return null;
+    }
+    const tree = (prompt: boolean) =>
+      prompt ? <UpdatePrompt reload={reload} idle view="home" /> : <TakeOverNow />;
+    const { rerender } = render(tree(true));
+    act(() => captured?.('/sw.js', bare));
+    rerender(tree(false));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('keeps a tap on Update when the build it applied is announced just after', async () => {
+    const r: Reg = { update };
+    mount({ view: 'results' }, asReg(r));
+    newWorkerTakesOver();
+    expect(banner()).not.toBeNull();
+    // A newer build is waiting, not yet announced, when the user taps.
+    const w3 = fakeWorker();
+    r.waiting = w3;
+    act(() => screen.getByRole('button', { name: 'Update' }).click());
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    newBuildWaits();
+    activate(w3);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });

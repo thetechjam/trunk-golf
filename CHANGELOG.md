@@ -93,11 +93,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   user moved on or started scoring, reloads only an idle Home or a waiting
   link, and elsewhere waits for another tap; opening a sheet over Home after
   the tap also ends it, and the tap is judged against the screen at the
-  moment the build takes over. A link applies a newer waiting or installing
-  build rather than reloading into an older one, and waits to hear which
-  before it does — but takes the reload it is owed when that build fails,
-  is gone, cannot be fetched with no signal, or the worker cannot be
-  registered, and gives up only when it can have neither; a failed install
+  moment the build takes over; a build announced just after the tap that
+  applied it no longer cancels the tap, and a build taking over as a link's
+  round, course or league screen replaces Home no longer reloads that
+  screen. What a link does while it waits is decided in one place
+  (`src/components/linkWait.ts`): it applies a newer waiting or installing
+  build rather than reloading into an older one, and holds the reload it is
+  owed until the check for a newer build has answered — then takes it when
+  that build fails, is replaced and fails, is gone, cannot be fetched with
+  no signal, when the worker cannot be registered, or when the time limit
+  passes, and gives up only when it can have neither, saying Trunk could
+  not check whenever anything failed or timed out; a failed install
   does not use up the once-a-minute limit, is not offered again, and lets
   the next build through; and leaving "Updating Trunk…" while a build is
   still on its way no longer hides the banner on Home or holds up the next

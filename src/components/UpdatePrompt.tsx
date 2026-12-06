@@ -38,12 +38,13 @@ const LINK_WAIT = 30 * 1000;
  */
 const TAP_STANDS = 10 * 1000;
 
-/** A tap on Update: when, and on which screen. */
+/** A tap on Update: when, on which screen, and whether it applied a build. */
 interface Tap {
   at: number;
   view: string;
   suppressed: boolean;
   idle: boolean;
+  applying: boolean;
 }
 
 /**
@@ -354,8 +355,10 @@ export function UpdatePrompt({
 
   // The listener from apply() goes with the prompt, and comes back if the
   // prompt does: StrictMode unmounts and remounts once, after the apply has
-  // already run and will not run again.
-  useEffect(() => {
+  // already run and will not run again. A layout effect, so a takeover in
+  // the commit that replaces the prompt (App swaps it for an arrival screen)
+  // already finds it gone, and does not reload that screen.
+  useLayoutEffect(() => {
     mounted.current = true;
     const w = watched.current;
     w?.worker.addEventListener('statechange', w.onState);
@@ -418,7 +421,9 @@ export function UpdatePrompt({
   // The user moved on from the screen the tap was made on, started scoring,
   // opened a sheet over an idle Home, or another build is on offer: the tap
   // is gone, decided here while the screen is drawn (React's pattern for
-  // state that follows a prop), so no effect has to run first.
+  // state that follows a prop), so no effect has to run first. A build
+  // offered while the tap's own apply is under way is most likely that very
+  // build, announced late: the tap stands.
   if (
     drawn.view !== view ||
     drawn.suppressed !== suppressed ||
@@ -429,7 +434,7 @@ export function UpdatePrompt({
       drawn.view !== view ||
       drawn.suppressed !== suppressed ||
       (drawn.idle && !idle) ||
-      (!drawn.needRefresh && needRefresh);
+      (!drawn.needRefresh && needRefresh && !tap?.applying);
     setDrawn({ view, suppressed, idle, needRefresh });
     if (movedOn && tap) setTap(null);
   }
@@ -683,8 +688,9 @@ export function UpdatePrompt({
             onClick={() => {
               // A click's update is drawn before the event ends, so the tap
               // reaches `latest` before any takeover can come.
-              setTap({ at: Date.now(), view, suppressed, idle });
-              if (owed && !registration.current?.waiting) doReload();
+              const reloads = owed && !registration.current?.waiting;
+              setTap({ at: Date.now(), view, suppressed, idle, applying: !reloads });
+              if (reloads) doReload();
               else apply(false);
             }}
             disabled={!!tap}
