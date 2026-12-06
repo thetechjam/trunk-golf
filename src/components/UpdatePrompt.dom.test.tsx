@@ -1503,3 +1503,115 @@ describe('a link wait, wired (round 7)', () => {
     expect(onNoUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe('round 8', () => {
+  type Reg = { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker };
+  const asReg = (r: Reg) => r as unknown as ServiceWorkerRegistration;
+  const goOnline = (on: boolean) =>
+    act(() => {
+      Object.defineProperty(navigator, 'onLine', { value: on, configurable: true });
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    });
+  /** A link applied w2, which has left the waiting slot to activate. */
+  const linkAppliedAndActivating = async () => {
+    const w2 = fakeWorker();
+    const r: Reg = { update, waiting: w2 };
+    const out = mount({ linkWaiting: true, onNoUpdate: vi.fn() }, asReg(r));
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    act(() => {
+      r.waiting = undefined;
+      w2.state = 'activating';
+      w2.dispatchEvent(new Event('statechange'));
+    });
+    return { ...out, w2 };
+  };
+
+  it('1: storage that will not keep the guard refuses both the apply and the reload owed', async () => {
+    // Reads work; writes throw, as with storage full.
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    const full = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('full');
+      },
+      removeItem: () => {},
+      clear: () => {},
+    };
+    Object.defineProperty(globalThis, 'sessionStorage', { value: full, configurable: true });
+    try {
+      oweReload();
+      const onNoUpdate = vi.fn();
+      mount({ linkWaiting: true, onNoUpdate }, asReg({ update, waiting: fakeWorker() }));
+      await act(async () => {});
+      expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+      expect(onNoUpdate).toHaveBeenCalledTimes(1);
+      expect(onNoUpdate).toHaveBeenCalledWith('failed');
+    } finally {
+      if (real) Object.defineProperty(globalThis, 'sessionStorage', real);
+    }
+  });
+
+  it('2: asks the server once the signal comes back mid-wait, and only once', async () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const w2 = fakeWorker();
+    const r: Reg = { update, waiting: w2 };
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    goOnline(true);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    goOnline(false);
+    goOnline(true);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    // The applied build fails: the check has answered, so the link ends now.
+    act(() => {
+      r.waiting = undefined;
+      w2.state = 'redundant';
+      w2.dispatchEvent(new Event('statechange'));
+    });
+    expect(onNoUpdate).toHaveBeenCalledWith('failed');
+  });
+
+  it('3: idle Home does not reload into the old build while the apply a link made activates', async () => {
+    const { rerender, w2 } = await linkAppliedAndActivating();
+    // A minute on: the guard would allow another apply.
+    sessionStorage.removeItem('trunk.autoUpdateAt');
+    rerender(<UpdatePrompt reload={reload} idle view="home" />);
+    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    activate(w2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('3: a tap on Update does not reload into the old build while the apply a link made activates', async () => {
+    const { rerender, w2 } = await linkAppliedAndActivating();
+    rerender(<UpdatePrompt reload={reload} view="results" />);
+    act(() => screen.getByRole('button', { name: 'Update' }).click());
+    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    activate(w2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('4: a second takeover while busy keeps the credit of the apply this tab made', () => {
+    const { rerender } = mount({ idle: true });
+    newBuildWaits();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    activate(waitingWorker);
+    expect(reload).not.toHaveBeenCalled();
+    // Another tab brings in a further build while the user is still busy.
+    act(() => sw.setNeedRefresh?.(false));
+    newBuildWaits();
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    // Back on Home within the minute: the guard spent on the apply covers it.
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});

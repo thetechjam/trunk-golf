@@ -225,6 +225,8 @@ export function UpdatePrompt({
   const [tap, setTap] = useState<Tap | null>(null);
   /** The screen as last drawn, to see it change while the screen is drawn. */
   const [drawn, setDrawn] = useState({ view, suppressed, idle, needRefresh: false });
+  /** The registration the check was asked of in this wait, if it was. */
+  const checked = useRef<ServiceWorkerRegistration | null>(null);
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
   /** `reload` has been called: the page is going, and the link with it. */
@@ -302,7 +304,9 @@ export function UpdatePrompt({
     }
     // Whatever this tab applied is finished now: what is left is the reload.
     if (mounted.current) setTap(null);
-    ownApplyOwed.current = own;
+    // Once earned, the credit stays until the reload: a further takeover
+    // while busy does not take it back.
+    ownApplyOwed.current = ownApplyOwed.current || own;
     started.current = false;
     oweReload();
     if (mounted.current) setOwed(true);
@@ -327,6 +331,14 @@ export function UpdatePrompt({
    * than at the limit. Either way the worker is watched no longer, so a later
    * build replacing it is not read as this apply failing.
    */
+  /**
+   * An apply this tab made is under way and its worker has left the waiting
+   * slot to take over. Nothing is waiting, so applying again would reload at
+   * once, into the old build: that worker's activation, or its failure,
+   * decides instead (see `apply`).
+   */
+  const activating = () => !!watched.current && !live(registration.current?.waiting);
+
   const apply = (unasked: boolean) => {
     answered.current = false;
     const r = registration.current;
@@ -523,7 +535,7 @@ export function UpdatePrompt({
    * a new one, and spends nothing.
    */
   useEffect(() => {
-    if (!unasked || started.current) return;
+    if (!unasked || started.current || activating()) return;
     const waiting = registration.current?.waiting;
     const again = !!waiting && watched.current?.worker === waiting && watched.current.unasked;
     if (!again && !mayUpdateUnasked()) {
@@ -545,6 +557,7 @@ export function UpdatePrompt({
   useEffect(() => {
     if (!linkWaiting) {
       gaveUp.current = false;
+      checked.current = null;
       return;
     }
     const passed = (timeout: 'find' | 'wait') => () =>
@@ -563,9 +576,11 @@ export function UpdatePrompt({
   }, [linkWaiting]);
 
   /**
-   * Ask for the newer build as soon as both the link and the registration are
-   * here, in whichever order they arrive, and remember the answer for this
-   * wait: a newer build on its way, nothing, or no answer at all.
+   * Ask for the newer build as soon as the link, the registration and a
+   * signal are all here, in whichever order they arrive — once per wait, so
+   * losing and finding the signal again does not ask twice or forget an
+   * answer — and remember the answer: a newer build on its way, nothing, or
+   * no answer at all.
    *
    * A build waiting with no banner up is one the user put off with Later, or
    * one the plugin has not announced to this mount. Later was about the
@@ -573,22 +588,20 @@ export function UpdatePrompt({
    * and stays offered if the user leaves the link for Home.
    */
   useEffect(() => {
-    if (!linkWaiting || !known || navigator.onLine === false) return;
-    let current = true;
+    if (!linkWaiting || !known || navigator.onLine === false || checked.current === known) return;
+    checked.current = known;
     const settled = (answered: boolean) => () => {
-      if (!current) return;
+      // An answer for a wait that has ended, or for another registration.
+      if (checked.current !== known) return;
       const check = !answered ? 'failed' : live(known.waiting) || live(known.installing) ? 'found' : 'none';
       if (live(known.waiting)) setNeedRefresh(true);
       setWait((w) => (w.on ? { ...w, check } : w));
     };
     known.update().then(settled(true), settled(false));
-    return () => {
-      current = false;
-      setWait((w) => ({ ...w, check: 'pending' }));
-    };
-    // setNeedRefresh is the plugin's stable setter.
+    // setNeedRefresh is the plugin's stable setter. retry: the signal coming
+    // back (see the time limits above) is a moment to ask.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkWaiting, known]);
+  }, [linkWaiting, known, retry]);
 
   /**
    * Watch every newer build a link could still get — the one waiting and the
@@ -651,14 +664,17 @@ export function UpdatePrompt({
       mayApply: applying || guardOpen(),
       mayReload: paid || guardOpen(),
     };
-    let step = linkStep(input);
     // Spend the guard the step was allowed; storage that will not keep it
-    // is a refusal after all.
+    // is a refusal after all, and stays one when linkStep is asked again.
+    let asked = input;
+    let step = linkStep(asked);
     if (step === 'applyNewer' && !applying && !mayUpdateUnasked()) {
-      step = linkStep({ ...input, mayApply: false });
+      asked = { ...asked, mayApply: false };
+      step = linkStep(asked);
     }
     if (step === 'reloadOwed' && !paid && !mayUpdateUnasked()) {
-      step = linkStep({ ...input, mayReload: false });
+      asked = { ...asked, mayReload: false };
+      step = linkStep(asked);
     }
     if (step === 'wait') return;
     if (step === 'applyNewer') {
@@ -699,8 +715,11 @@ export function UpdatePrompt({
             onClick={() => {
               // A click's update is drawn before the event ends, so the tap
               // reaches `latest` before any takeover can come.
-              const reloads = owed && !registration.current?.waiting;
+              // An apply already taking over: the tap waits for it.
+              const under = activating();
+              const reloads = owed && !registration.current?.waiting && !under;
               setTap({ at: Date.now(), view, suppressed, idle, applying: !reloads });
+              if (under) return;
               if (reloads) doReload();
               else apply(false);
             }}
