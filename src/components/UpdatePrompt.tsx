@@ -27,6 +27,17 @@ const LINK_FIND = 10 * 1000;
 const LINK_WAIT = 30 * 1000;
 
 /**
+ * How long a tap on Update stands as the user asking for a reload. A build
+ * normally takes over within a second or two of the tap, while the user is
+ * still looking at the banner. One that stalls past this may take over once
+ * they have gone on to New Round or a round and are typing, and a reload
+ * then would lose what they typed: after the limit the takeover is treated
+ * like any unasked one, and a further tap on Update reloads at once. The
+ * same order as the ten seconds a link waits before it offers a way out.
+ */
+const TAP_STANDS = 10 * 1000;
+
+/**
  * At most one update applied without a tap per minute, remembered across the
  * reload it causes (sessionStorage is per tab and survives a reload). This is
  * the loop guard: a build that comes back up and finds a worker still waiting
@@ -119,9 +130,10 @@ export function UpdatePrompt({
    * The user tapped Update in this tab, for the build on offer. Let go of
    * when that build fails, when the user taps Later, and when another build
    * is offered: a takeover after any of those was not asked for, and must not
-   * reload a screen the user has since started typing on.
+   * reload a screen the user has since started typing on. Held as the time
+   * of the tap, which stands for TAP_STANDS only.
    */
-  const tapped = useRef(false);
+  const tapped = useRef<number | null>(null);
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
   /** `reload` has been called: the page is going, and the link with it. */
@@ -174,7 +186,8 @@ export function UpdatePrompt({
     if (answered.current) return;
     answered.current = true;
     const now = latest.current;
-    if (mounted.current && (tapped.current || now.idle || now.linkWaiting)) {
+    const asked = tapped.current !== null && Date.now() - tapped.current <= TAP_STANDS;
+    if (mounted.current && (asked || now.idle || now.linkWaiting)) {
       doReload();
       return;
     }
@@ -271,7 +284,7 @@ export function UpdatePrompt({
    */
   const applyFailed = () => {
     started.current = false;
-    tapped.current = false;
+    tapped.current = null;
     try {
       sessionStorage.removeItem(AUTO_KEY);
     } catch {
@@ -284,7 +297,7 @@ export function UpdatePrompt({
   useEffect(() => {
     if (!needRefresh) return;
     answered.current = false;
-    tapped.current = false;
+    tapped.current = null;
   }, [needRefresh]);
 
   /**
@@ -481,7 +494,7 @@ export function UpdatePrompt({
             // unless a newer build is waiting behind the reload owed: that
             // one is applied, so the reload lands on the newest.
             onClick={() => {
-              tapped.current = true;
+              tapped.current = Date.now();
               if (owed && !registration.current?.waiting) doReload();
               else apply();
             }}
@@ -496,7 +509,7 @@ export function UpdatePrompt({
             // A tap on Update before this is withdrawn, and the next takeover
             // is a new one to answer.
             onClick={() => {
-              tapped.current = false;
+              tapped.current = null;
               answered.current = false;
               setNeedRefresh(false);
               setOwed(false);

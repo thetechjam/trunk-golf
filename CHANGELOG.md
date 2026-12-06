@@ -87,7 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/shareLink.ts`, `src/liveSync.ts`, `src/eventSync.ts`). Later on the
   banner no longer stops the next update or a link that needs the build put
   off, and it withdraws an earlier tap on Update: a build that takes over
-  afterwards only owes the reload on a busy screen. A link applies a newer
+  afterwards only owes the reload on a busy screen. A tap on Update stands
+  for ten seconds: a build that takes over later reloads an idle Home or a
+  waiting link, and elsewhere waits for another tap. A link applies a newer
   waiting build rather than reloading into an older one, a failed install
   does not use up the once-a-minute limit, and leaving "Updating Trunk…"
   while a build is still on its way no longer hides the banner on Home or

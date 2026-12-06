@@ -819,3 +819,45 @@ describe('a build that took over and is later replaced', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * A tap on Update stands for a few seconds only. A build that stalls and
+ * takes over later may find the user on New Round or a round, typing.
+ */
+describe('a tap on Update that has gone stale', () => {
+  // userEvent waits on real timers; a plain click does not.
+  const tapUpdate = () => act(() => screen.getByRole('button', { name: 'Update' }).click());
+  /** Update tapped on a busy screen, then the build takes `ms` to take over. */
+  const tappedThenTakesOver = (ms: number, idle = false) => {
+    vi.useFakeTimers();
+    const r = { update, waiting: waitingWorker } as { update: typeof update; waiting?: ServiceWorker };
+    const out = mount({ idle: false }, r as unknown as ServiceWorkerRegistration);
+    newBuildWaits();
+    tapUpdate();
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    act(() => vi.advanceTimersByTime(ms));
+    if (idle) out.rerender(<UpdatePrompt reload={reload} idle />);
+    // The build is active now, no longer waiting.
+    r.waiting = undefined;
+    newWorkerTakesOver();
+    return out;
+  };
+
+  it('reloads for a takeover a moment after the tap', () => {
+    tappedThenTakesOver(2_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('only owes the reload on a busy screen long after the tap, and the next tap takes it', () => {
+    tappedThenTakesOver(30_000);
+    expect(reload).not.toHaveBeenCalled();
+    expect(banner()).not.toBeNull();
+    tapUpdate();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reloads an idle Home long after the tap', () => {
+    tappedThenTakesOver(30_000, true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
