@@ -120,9 +120,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns to the screen as it was, with focus where it was and at the same
   scroll position. The same holds for a sheet open at the time, a scramble,
   league or event form, and Results or the card. The question about a round
-  this phone already has gains Not now. A link's history entry goes with the
-  link (`src/navigation.ts`), so Back after one, and Back from a round
-  started after one, go where they would have without it. A sheet that
+  this phone already has gains Not now. Back closes the link, and so do
+  Escape and Android's Back gesture, which go to the link's screen first.
+  A link's history entry goes with the link (`src/navigation.ts`), so Back
+  after one turned down, and Back from a round started after that, go where
+  they would have without it; a screen the link opened stands on the screen
+  under the link, and Back from it, or from a round started from it, goes
+  back there. No jump through history is waited on for good: one that never
+  lands (past the first entry, or lost to the back/forward cache) is given up
+  after a second, and the next tap is taken. A sheet that
   opens under a link waits for it, voice setup stops listening, the live
   and event boards stop polling, and a course or league setup the link
   saved is in the screen's lists when it goes (`src/cover.ts`). Opening
