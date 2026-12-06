@@ -97,13 +97,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applied it no longer cancels the tap, and a build taking over as a link's
   round, course or league screen replaces Home no longer reloads that
   screen. What a link does while it waits is decided in one place
-  (`src/components/linkWait.ts`): it applies a newer waiting or installing
-  build rather than reloading into an older one, and holds the reload it is
-  owed until the check for a newer build has answered — then takes it when
-  that build fails, is replaced and fails, is gone, cannot be fetched with
-  no signal, when the worker cannot be registered, or when the time limit
-  passes, and gives up only when it can have neither, saying Trunk could
-  not check whenever anything failed or timed out; a failed install
+  (`src/components/linkWait.ts`, checked against every input it can be
+  given): it applies the newest build — waiting for one still installing
+  rather than reloading into an older one waiting, and no longer letting a
+  check that hangs past ten seconds hold up a build already on the phone,
+  which it applies with no signal too — and holds the reload it is owed
+  until the check for a newer build has answered, then takes it when that
+  build fails, is replaced and fails, is gone, may not be applied, cannot be
+  fetched with no signal, when the worker cannot be registered, or when the
+  time limit passes (also after its own apply stalled). Losing the signal
+  while it waits is heard at once, and a build another tab brings in
+  reloads it. It gives up only when it can have neither, and says the link
+  is damaged only when there is truly nothing newer on the phone and the
+  server said so; otherwise that Trunk could not check. A failed install
   does not use up the once-a-minute limit, is not offered again, and lets
   the next build through; and leaving "Updating Trunk…" while a build is
   still on its way no longer hides the banner on Home or holds up the next
