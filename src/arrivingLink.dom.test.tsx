@@ -172,10 +172,7 @@ describe('a kind of link this copy has never heard of', () => {
     launchWith('');
     await noNewerBuild();
     expect(home()).not.toBeNull();
-    act(() => {
-      window.history.replaceState(null, '', '/#zzz=ABC');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
+    follow('#zzz=ABC');
     expect(updating()).not.toBeNull();
   });
 

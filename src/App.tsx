@@ -77,6 +77,11 @@ const VIEWS = [
   'event',
 ] as const;
 type View = (typeof VIEWS)[number];
+/** A screen as ArrivalLayer tells them apart: its view, and what it shows. */
+interface ScreenShown {
+  view: string;
+  key: string;
+}
 
 const isView = (v: unknown): v is View =>
   typeof v === 'string' && (VIEWS as readonly string[]).includes(v);
@@ -286,13 +291,31 @@ export default function App() {
   const [screensShown, setScreensShown] = useState(incoming === null);
   if (incoming === null && !screensShown) setScreensShown(true);
   const covered = incoming !== null && screensShown;
-  /** `view` after each commit, for ArrivalLayer's focus on close. */
-  const viewRef = useRef<string>(view);
+  /**
+   * The screen after each commit, for ArrivalLayer's focus on close: its view,
+   * and which round, trip, room, event or league setup it shows, so another
+   * of the same view (Results for the round a link opened) is a new screen.
+   */
+  const screenKey =
+    view === 'play' || view === 'results'
+      ? (round?.id ?? '')
+      : view === 'trip'
+        ? (tripId ?? '')
+        : view === 'live'
+          ? (liveCode ?? '')
+          : view === 'event'
+            ? (eventCode ?? '')
+            : view === 'leagueSetup'
+              ? String(leagueOpens)
+              : '';
+  const screenRef = useRef<ScreenShown>({ view, key: screenKey });
   useLayoutEffect(() => {
-    viewRef.current = view;
-  }, [view]);
-  const currentView = useCallback(() => viewRef.current, []);
+    screenRef.current = { view, key: screenKey };
+  }, [view, screenKey]);
+  const currentScreen = useCallback(() => screenRef.current, []);
   useLayoutEffect(() => setCovered(covered), [covered]);
+  // Not left covered for whatever mounts next (a test, a remount after an error).
+  useLayoutEffect(() => () => setCovered(false), []);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM
@@ -351,6 +374,27 @@ export default function App() {
   useLayoutEffect(() => {
     incomingRef.current = incoming;
   }, [incoming]);
+  /**
+   * The link on screen is closed as Back closes it: a decode still under way
+   * is let go of, a link waiting on a newer build no longer waits, and a
+   * course that could not be saved is no longer this screen's to warn about.
+   */
+  const letLinkGo = useCallback(() => {
+    arrivals.current += 1;
+    pendingShare.current = null;
+    pendingLive.current = null;
+    heldLink.current = null;
+    setCourseUnsaved(false);
+    setIncoming(null);
+  }, []);
+  /**
+   * Fragments a fragment navigation has just brought, waiting on their
+   * hashchange. Only those are links arriving. A traversal (Back, Forward,
+   * or a jump of the navigator's) onto an entry that still carries one — a
+   * link put back to wait on a newer build, one this copy could not read —
+   * brings it into view with a hashchange too, and that is no link arriving.
+   */
+  const arrived = useRef<string[]>([]);
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -398,26 +442,29 @@ export default function App() {
     // navigation too, and keeps the screen just the same.
     const onPop = (e: PopStateEvent) => {
       if (e.state === null && window.location.hash) {
+        arrived.current = [...arrived.current.slice(-3), window.location.hash];
         nav.stay(isLinkFragment(window.location.hash));
         return;
       }
       // Back with a link on screen closes the link and nothing else (a jump
       // the navigator made itself, dropping a link's entry, is no Back): the pop
       // lands on the entry of the screen under it, or on a link's, which
-      // goes on down to it. A decode still under way is let go of, and a link
-      // waiting on a newer build is out of the address bar with its entry.
-      if (incomingRef.current && !nav.jumping()) {
-        arrivals.current += 1;
-        pendingShare.current = null;
-        pendingLive.current = null;
-        heldLink.current = null;
-        setIncoming(null);
-      }
-      nav.handlePop(e.state);
+      // goes on down to it. A link waiting on a newer build is out of the
+      // address bar with its entry.
+      if (nav.handlePop(e.state) && incomingRef.current) letLinkGo();
+    };
+    // Back from the back/forward cache: a jump on its way when the page was
+    // put away may never land.
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) nav.resync();
     };
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [nav]);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('pageshow', onShow);
+    };
+  }, [nav, letLinkGo]);
 
   /**
    * A screen whose round or trip is not in memory goes Home.
@@ -506,15 +553,26 @@ export default function App() {
     let launch = true;
 
     const open = () => {
+      const hash = window.location.hash;
       // The link this page has already decoded and put back for the reload.
       // Nothing here should arrive twice for it, but opening it again would
-      // put it back again: a loop, if anything ever did. Any other link, or
-      // the fragment going (Back to an entry without one), lets the held one
-      // go: arriving again later, it is a new arrival.
-      if (window.location.hash && window.location.hash === heldLink.current) return;
+      // put it back again: a loop, if anything ever did. Any other link lets
+      // the held one go: arriving again later, it is a new arrival.
+      if (hash && hash === heldLink.current) return;
+      // An anchor that is no link (`#top`) leaves everything as it is,
+      // a link still opening included.
+      if (hash && !isLinkFragment(hash)) return;
       heldLink.current = null;
-      // Any link arriving replaces the notice about the last one.
-      if (window.location.hash) setLinkNotice(null);
+      if (hash) {
+        // A new link: whatever the last one left is let go of. The payloads
+        // held for a remount are the last link's, and only read with the
+        // address bar empty (see below); its notice and its failed save are
+        // its own.
+        pendingShare.current = null;
+        pendingLive.current = null;
+        setLinkNotice(null);
+        setCourseUnsaved(false);
+      }
       const seq = ++arrivals.current;
 
       // An event's board (`#event=CODE`). Nothing to fetch here: the board
@@ -676,12 +734,24 @@ export default function App() {
       });
     };
 
+    // Only a fragment a fragment navigation brought (see `arrived`). The
+    // fragment going lets a link held for a newer build go: arriving again
+    // later, it is a new arrival.
+    const onHash = (e: HashChangeEvent) => {
+      const hash = e.newURL ? new URL(e.newURL).hash : window.location.hash;
+      if (!hash) heldLink.current = null;
+      const at = arrived.current.indexOf(hash);
+      if (at < 0 || nav.jumping()) return;
+      arrived.current.splice(at, 1);
+      open();
+    };
+
     open();
     launch = false;
-    window.addEventListener('hashchange', open);
+    window.addEventListener('hashchange', onHash);
     return () => {
       live = false;
-      window.removeEventListener('hashchange', open);
+      window.removeEventListener('hashchange', onHash);
     };
   }, [nav]);
 
@@ -865,6 +935,20 @@ export default function App() {
    */
   const dismiss = () => {
     setIncoming(null);
+    nav.dropLinks();
+  };
+
+  /**
+   * A close asked of the layer by the system rather than by an answer:
+   * Escape, or Android's Back gesture, which goes to an open dialog before
+   * history. It is Back, and does what Back does with a link on screen —
+   * except that history has not moved, so the link's entry is dropped here,
+   * and a fragment waiting on a newer build comes out of the address bar.
+   */
+  const backOut = () => {
+    if (!incomingRef.current) return;
+    letLinkGo();
+    dropLink();
     nav.dropLinks();
   };
 
@@ -1475,7 +1559,7 @@ export default function App() {
         {screensShown ? screens : arrivingScreen()}
       </div>
       {incoming && screensShown && (
-        <ArrivalLayer step={incoming.state} currentView={currentView}>
+        <ArrivalLayer step={incoming.state} currentScreen={currentScreen} onBack={backOut}>
           <div className="app">{arrivingScreen()}</div>
         </ArrivalLayer>
       )}
@@ -1500,16 +1584,19 @@ export default function App() {
  */
 function ArrivalLayer({
   step,
-  currentView,
+  currentScreen,
+  onBack,
   children,
 }: {
   step: string;
   /** The screen under the layer, as App has it after the latest commit. */
-  currentView: () => string;
+  currentScreen: () => ScreenShown;
+  /** Escape, or Android's Back gesture: the layer is closed as Back closes it. */
+  onBack: () => void;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  /** On screen: a close nobody asked for (Escape, Android's Back) is undone. */
+  /** On screen, and not on its way out. */
   const up = useRef(false);
   /** Where focus was on the screen underneath when the link arrived. */
   const returnTo = useRef<HTMLElement | null>(null);
@@ -1524,7 +1611,7 @@ function ArrivalLayer({
     if (!returnTo.current && active instanceof HTMLElement && active !== document.body && !d.contains(active)) {
       returnTo.current = active;
     }
-    const openedOn = currentView();
+    const openedOn = currentScreen();
     up.current = true;
     if (!d.open) d.showModal();
     document.documentElement.classList.add('arrival-open');
@@ -1537,19 +1624,30 @@ function ArrivalLayer({
       // focus to App, which puts it on that screen's heading and so scrolls
       // the screen to its top.
       queueMicrotask(() => {
-        if (up.current || currentView() !== openedOn) return;
+        if (up.current) return;
+        const shown = currentScreen();
+        if (shown.view !== openedOn.view) return;
+        // The same view, showing something else (Results for the round the
+        // link opened, Golf League set up again from one): a new screen all
+        // the same, which App's focus on a view change does not see.
+        if (shown.key !== openedOn.key) {
+          document.querySelector<HTMLElement>('.app .screen h1')?.focus();
+          return;
+        }
         const now = document.activeElement;
         if (now && now !== document.body && now.isConnected) return;
         const back = returnTo.current;
         if (back?.isConnected) back.focus({ preventScroll: true });
         // A control that cannot take focus now (disabled while a scan runs,
-        // say) leaves it on <body>: the screen's heading instead.
+        // say) leaves it on <body>: the screen's heading instead — or the
+        // sheet open over it, which leaves the heading out of reach.
         if (!back || document.activeElement !== back) {
-          document.querySelector<HTMLElement>('.app .screen h1')?.focus({ preventScroll: true });
+          const sheet = document.querySelector<HTMLElement>('.app dialog.sheet-backdrop[open] .sheet');
+          (sheet ?? document.querySelector<HTMLElement>('.app .screen h1'))?.focus({ preventScroll: true });
         }
       });
     };
-  }, [currentView]);
+  }, [currentScreen]);
 
   useLayoutEffect(() => {
     const d = dialog.current;
@@ -1573,19 +1671,19 @@ function ArrivalLayer({
     <dialog
       ref={dialog}
       className="arrival-layer"
-      // Escape is no answer to the link: each screen has its own way out.
-      onCancel={(e) => e.preventDefault()}
+      // Escape, and on Android the Back gesture, which goes to an open
+      // dialog before history: Back, closing the link. Not left to the dialog,
+      // which would close itself and leave App none the wiser.
+      onCancel={(e) => {
+        e.preventDefault();
+        if (up.current) onBack();
+      }}
       // A browser may close a modal without a cancellable `cancel` (a second
-      // Escape, Android's Back). Closed, the layer is display: none and the
-      // screens under it inert, with nothing to tap: put it straight back.
+      // Escape, Android's Back). Back all the same. `up` is down once App
+      // has closed the layer itself, so a popstate and this cannot both act.
       onClose={(e) => {
         const d = e.currentTarget;
-        if (up.current && d.isConnected && !d.open) {
-          d.showModal();
-          // showModal() puts focus on the first button, where Enter would
-          // answer the link unread: on the heading, as when it first opened.
-          d.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
-        }
+        if (up.current && d.isConnected && !d.open) onBack();
       }}
     >
       {children}

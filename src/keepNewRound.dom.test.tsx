@@ -10,6 +10,8 @@ import { encodeCourse } from './shareCourse';
 import { encodeLeaguePreset } from './shareLeague';
 import { reloading } from './components/reloadOwed';
 import { checkScan } from './courses/scanGate';
+import { setCovered, useCovered } from './cover';
+import { Sheet } from './components/Sheet';
 import { rawRowSet, rawScan } from './courses/scanFixtures';
 
 // No canvas in happy-dom: the photo is "prepared" as the bytes it came in as.
@@ -628,16 +630,31 @@ describe('focus around a link laid over New Round', () => {
     await waitFor(() => expect(document.activeElement).toBe(newRoundHeading()));
   });
 
-  it('is on the heading again after the browser closes the layer itself', async () => {
-    await inNewRound();
+  it('goes to the sheet open on New Round when the control it was on is gone', async () => {
+    const user = await inNewRound();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const sheet = document.querySelector<HTMLElement>('dialog.sheet-backdrop .sheet')!;
+    (document.activeElement as HTMLElement).blur();
     follow(`#c=${await encodeCourse(course)}`);
-    const save = await screen.findByRole('button', { name: 'Save this course' });
-    save.focus();
-    const layer = document.querySelector<HTMLDialogElement>('dialog.arrival-layer')!;
-    // A second Escape, or Android's Back, closes a modal without asking.
-    act(() => layer.close());
-    expect(layer.open).toBe(true);
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'A course was sent to you' }));
+    await user.click(await screen.findByRole('button', { name: 'No thanks' }));
+    await waitFor(() => expect(document.activeElement).toBe(sheet));
+  });
+
+  it('goes to the heading of the round a link opened over Results for another', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/#r=${await encodeRound(sent)}`);
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeTruthy();
+    const control = screen.getAllByRole('button').at(-1)!;
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    follow(`#r=${await encodeRound({ ...sent, id: 'other999', course: 'Another Club' })}`);
+    expect(await screen.findByText('Another Club')).toBeTruthy();
+    await act(async () => {});
+    expect(layerUp()).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Results' })));
+    void user;
   });
 
   it('is left to the new screen when the link opens one, which then scrolls to its top', async () => {
@@ -755,5 +772,159 @@ describe('screens under a link hold still', () => {
     fireEvent.keyDown(document.querySelector('dialog.arrival-layer')!, { key: 'Escape' });
     await user.click(screen.getByRole('button', { name: 'No thanks' }));
     expect(screen.getByRole('group', { name: 'Par for hole 1' })).toBeTruthy();
+  });
+});
+
+/**
+ * Escape, and on Android the Back gesture, go to an open dialog before
+ * history. With a link laid over the screen they are Back: the link closes,
+ * as Back closes it, and the screen under it is as it was.
+ */
+describe('Escape or Android Back with a link laid over New Round', () => {
+  const layer = () => document.querySelector<HTMLDialogElement>('dialog.arrival-layer')!;
+  /** What a browser sends the dialog first: a cancel it may refuse. */
+  const cancel = () => act(() => layer().dispatchEvent(new Event('cancel', { cancelable: true })));
+
+  it('closes the link, and the next Back leaves New Round', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    cancel();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    // The link's entry went with it, and only once.
+    expect(window.history.state).toEqual({ view: 'setup', depth: 1 });
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+
+  it('a close without a cancel (a second Escape) closes it too', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    act(() => layer().close());
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    expect(window.history.state).toEqual({ view: 'setup', depth: 1 });
+  });
+
+  it('closes "Updating Trunk…" and takes the link out of the address bar', async () => {
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    follow('#zzz=ABC');
+    expect(screen.getByRole('heading', { name: 'Updating Trunk…' })).toBeTruthy();
+    cancel();
+    expect(screen.queryByRole('heading', { name: 'Updating Trunk…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    expect(window.history.state).toEqual({ view: 'home', depth: 0 });
+  });
+});
+
+/** Traversals as a browser makes them: the navigator's own go() lands later. */
+function holdJumps() {
+  const real = window.history.go.bind(window.history);
+  const held: number[] = [];
+  const spy = vi.spyOn(window.history, 'go').mockImplementation((d?: number) => {
+    held.push(d ?? 0);
+  });
+  return () => {
+    spy.mockRestore();
+    act(() => {
+      for (const d of held.splice(0)) real(d);
+    });
+  };
+}
+
+describe('a link’s fragment left on its history entry', () => {
+  it('does not open "Updating Trunk…" again on Forward after Back closed it', async () => {
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    follow('#zzz=ABC');
+    expect(screen.getByRole('heading', { name: 'Updating Trunk…' })).toBeTruthy();
+    back();
+    expect(screen.queryByRole('heading', { name: 'Updating Trunk…' })).toBeNull();
+    const land = holdJumps();
+    // Forward onto the link's entry, which still has its fragment: the
+    // navigator jumps back off it, and the browser says the hash changed.
+    act(() => window.history.forward());
+    expect(window.location.hash).toBe('#zzz=ABC');
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: window.location.href }));
+    });
+    land();
+    // Before the check for a newer build answers, which would close it anyway.
+    expect(screen.queryByRole('heading', { name: 'Updating Trunk…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+});
+
+describe('a second link arriving while the first is still opening', () => {
+  it('is the one opened', async () => {
+    // The live room never answers: the first link is still opening.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    await inNewRound();
+    follow('#live=ROOMAAAA&edit=TOKEN123');
+    expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+  });
+});
+
+describe('a course that could not be saved from a link', () => {
+  it('is not still "not saved" when the next link comes, after Back closed the first', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'Save this course' }));
+    expect(screen.getByText(/could not be kept/)).toBeTruthy();
+    full.mockRestore();
+    back();
+    expect(layerUp()).toBe(false);
+    follow(`#c=${await encodeCourse({ ...course, id: 'local002', name: 'Pebble Beach' })}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    expect(screen.queryByText(/could not be kept/)).toBeNull();
+  });
+});
+
+describe('the cover', () => {
+  it('is lifted when the app goes with a link on screen', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    cleanup();
+    let seen: boolean | undefined;
+    function Probe() {
+      seen = useCovered();
+      return null;
+    }
+    render(<Probe />);
+    expect(seen).toBe(false);
+  });
+});
+
+describe('a sheet held open while a link is laid over its screen', () => {
+  it('is not put back above the link when the browser closes it, but once the link goes', () => {
+    const shown = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+    render(
+      <Sheet title="Erasing" locked onClose={() => {}}>
+        <p>Erasing…</p>
+      </Sheet>
+    );
+    const d = document.querySelector<HTMLDialogElement>('dialog.sheet-backdrop')!;
+    expect(d.open).toBe(true);
+    act(() => setCovered(true));
+    shown.mockClear();
+    // A browser closing every modal on a repeated Escape.
+    act(() => d.close());
+    expect(shown).not.toHaveBeenCalled();
+    expect(d.open).toBe(false);
+    act(() => setCovered(false));
+    expect(d.open).toBe(true);
   });
 });

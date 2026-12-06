@@ -129,6 +129,10 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
    * opens once the link is gone. One already open stays as it is, under it.
    */
   const covered = useCovered();
+  const coveredRef = useRef(covered);
+  useLayoutEffect(() => {
+    coveredRef.current = covered;
+  }, [covered]);
   const lockedRef = useRef(locked);
   useLayoutEffect(() => {
     lockedRef.current = locked;
@@ -306,10 +310,13 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
       // A browser may close a modal on a repeated Escape without asking via
       // `cancel` first. While locked, put it straight back: a closed dialog
       // is display: none, and the sheet would be hiding what it is held open
-      // to show.
+      // to show. Not with a link laid over the screen, where it would go
+      // above the link; the effect above opens it again when the link goes.
       onClose={(e) => {
         const d = e.currentTarget;
-        if (lockedRef.current && !closingRef.current && d.isConnected && !d.open) d.showModal();
+        if (lockedRef.current && !closingRef.current && !coveredRef.current && d.isConnected && !d.open) {
+          d.showModal();
+        }
       }}
       // A click on the scrim lands on the dialog itself; one inside the sheet
       // lands on a descendant. Comparing target to currentTarget is what
