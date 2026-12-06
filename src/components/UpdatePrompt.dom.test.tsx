@@ -823,8 +823,9 @@ describe('an apply a link stopped waiting for', () => {
     const second = vi.fn();
     rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={second} />);
     await act(async () => {});
-    // Told again for this link, without spending the guard a second time.
-    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
+    // Waited for, not made again: the apply under way is the same one, and
+    // spends no guard a second time.
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
     activate(waitingWorker);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(second).not.toHaveBeenCalled();
@@ -1424,5 +1425,81 @@ describe('a link wait, wired', () => {
     newBuildWaits();
     activate(w3);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a link wait, wired (round 7)', () => {
+  type Reg = { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker };
+  const asReg = (r: Reg) => r as unknown as ServiceWorkerRegistration;
+
+  it('C1: takes the reload owed at the last limit after its own apply stalled, without the guard', async () => {
+    vi.useFakeTimers();
+    oweReload();
+    const w3 = fakeWorker();
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, asReg({ update, waiting: w3 }));
+    await act(async () => {});
+    // The link applied w3, spending the guard; w3 never takes over.
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    const spent = sessionStorage.getItem('trunk.autoUpdateAt');
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    // Not spent a second time.
+    expect(sessionStorage.getItem('trunk.autoUpdateAt')).toBe(spent);
+  });
+
+  it('C2: a second link waits for the build the first applied while it activates', async () => {
+    const w2 = fakeWorker();
+    const r: Reg = { update, waiting: w2 };
+    const { rerender } = mount({ linkWaiting: true, onNoUpdate: vi.fn() }, asReg(r));
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    // w2 leaves the waiting slot to activate; the user goes to Trunk.
+    act(() => {
+      r.waiting = undefined;
+      w2.state = 'activating';
+      w2.dispatchEvent(new Event('statechange'));
+    });
+    rerender(<UpdatePrompt reload={reload} />);
+    const second = vi.fn();
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={second} />);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    activate(w2);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('C3: losing the signal mid-wait is heard at once', async () => {
+    oweReload();
+    update.mockImplementation(() => new Promise<void>(() => {}));
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, asReg({ update }));
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    act(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('C5: a takeover from another tab during a link is heard, though an earlier one was answered', async () => {
+    // The guard was spent a moment ago, so the reload owed may not be taken.
+    sessionStorage.setItem('trunk.autoUpdateAt', String(Date.now() - 5_000));
+    const r: Reg = { update, installing: fakeWorker() };
+    const onNoUpdate = vi.fn();
+    const { rerender } = mount({ view: 'results' }, asReg(r));
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    await act(async () => {});
+    // Another tab applies the build installing here, and it takes over.
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
   });
 });

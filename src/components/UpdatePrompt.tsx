@@ -284,10 +284,12 @@ export function UpdatePrompt({
    * Two signals can lead here for one takeover — the plugin's, and the
    * applied worker reaching `activated` (see `apply`) — so only the first is
    * answered, and the worker is watched no longer: Later between the two
-   * must not bring the banner back for the same takeover.
+   * must not bring the banner back for the same takeover. A link waiting is
+   * the exception: any takeover reloads it (once — see `doReload`), so one
+   * answered before the link came cannot hide one from another tab now.
    */
   const takeOver = () => {
-    if (answered.current) return;
+    if (answered.current && !(mounted.current && latest.current.linkWaiting)) return;
     answered.current = true;
     // An unasked apply still watched counts as this tab's own, even one a
     // link stopped waiting for. A tap's never does: it spent no guard.
@@ -369,18 +371,20 @@ export function UpdatePrompt({
     };
   }, []);
 
+  // Once only: the page is going, and whatever was watched with it.
   const doReload = () => {
+    if (reloaded.current) return;
+    unwatch();
     started.current = true;
     reloaded.current = true;
     reloading();
     latest.current.reload();
   };
 
-  // Once the page is reloading the fragment must stay where it is, so the
-  // build that loads next can open it. Only a waiting link is given up on:
-  // anywhere else there is nobody to tell, and the next link starts clean.
+  // Once per wait. Its one caller, the link effect, runs only for a waiting
+  // link and never after a reload, which needs the fragment left in place.
   const giveUp = (why: NoUpdate) => {
-    if (gaveUp.current || reloaded.current || !latest.current.linkWaiting) return;
+    if (gaveUp.current) return;
     gaveUp.current = true;
     latest.current.onNoUpdate?.(why);
   };
@@ -535,7 +539,8 @@ export function UpdatePrompt({
   /**
    * The two time limits of a link's wait (see LINK_FIND and LINK_WAIT). They
    * only say that time is up: `linkStep` decides what that means, so a
-   * reload owed is still taken.
+   * reload owed is still taken. Losing or finding the signal is asked about
+   * at once too, as `navigator.onLine` changes without a render.
    */
   useEffect(() => {
     if (!linkWaiting) {
@@ -546,9 +551,14 @@ export function UpdatePrompt({
       setWait((w) => (w.on ? { ...w, timeout: w.timeout === 'wait' ? 'wait' : timeout } : w));
     const findBy = window.setTimeout(passed('find'), LINK_FIND);
     const endBy = window.setTimeout(passed('wait'), LINK_WAIT);
+    const signal = () => setRetry((n) => n + 1);
+    window.addEventListener('online', signal);
+    window.addEventListener('offline', signal);
     return () => {
       window.clearTimeout(findBy);
       window.clearTimeout(endBy);
+      window.removeEventListener('online', signal);
+      window.removeEventListener('offline', signal);
     };
   }, [linkWaiting]);
 
@@ -619,39 +629,40 @@ export function UpdatePrompt({
    */
   useEffect(() => {
     if (!linkWaiting || reloaded.current) return;
-    // This tab's own apply under way counts as a build waiting, though its
-    // worker may have left the waiting slot to activate. Telling that worker
-    // to go ahead again (the link was let go of mid-apply, and this is the
-    // next one) is the same apply, and spends no guard.
-    const applying = watched.current;
-    const waiting = live(known?.waiting);
-    const again = !!applying && (!waiting || applying.worker === waiting);
+    // An apply this tab has under way — this link's, or one an earlier link
+    // or Home started — counts as a build waiting, though its worker may have
+    // left the waiting slot to activate. It is waited for, not made again:
+    // `apply` would find nothing waiting and reload at once, and would make
+    // a tap's apply an unasked one.
+    const applying = !!watched.current;
+    // An unasked apply under way spent the guard for its reload; the reload
+    // owed, taken instead when it stalls, is the same one.
+    const paid = ownApplyOwed.current || !!watched.current?.unasked;
     const input: LinkInput = {
       online: navigator.onLine !== false,
       serviceWorkers: 'serviceWorker' in navigator,
       registration: regFailed ? 'failed' : known ? 'known' : 'pending',
       check: wait.check,
-      waiting: !!applying || !!waiting,
+      waiting: applying || !!live(known?.waiting),
       installing: !!live(known?.installing),
       owed: reloadOwed(),
       timeout: wait.timeout,
       failed: wait.failed,
-      mayApply: again || guardOpen(),
-      mayReload: ownApplyOwed.current || guardOpen(),
+      mayApply: applying || guardOpen(),
+      mayReload: paid || guardOpen(),
     };
     let step = linkStep(input);
     // Spend the guard the step was allowed; storage that will not keep it
     // is a refusal after all.
-    if (step === 'applyNewer' && !started.current && !again && !mayUpdateUnasked()) {
+    if (step === 'applyNewer' && !applying && !mayUpdateUnasked()) {
       step = linkStep({ ...input, mayApply: false });
     }
-    if (step === 'reloadOwed' && !ownApplyOwed.current && !mayUpdateUnasked()) {
+    if (step === 'reloadOwed' && !paid && !mayUpdateUnasked()) {
       step = linkStep({ ...input, mayReload: false });
     }
     if (step === 'wait') return;
     if (step === 'applyNewer') {
-      // Already applying it for this link.
-      if (started.current) return;
+      if (applying) return;
       started.current = true;
       apply(true);
     } else if (step === 'reloadOwed') {
@@ -661,7 +672,7 @@ export function UpdatePrompt({
     }
     // apply, doReload and giveUp read only refs and stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkWaiting, known, regFailed, wait, needRefresh, retry]);
+  }, [linkWaiting, known, regFailed, wait, needRefresh, owed, retry]);
 
   // Hidden while the app is about to update by itself, so it does not flash up
   // on Home for the moment that takes; back if the loop guard stops it.
