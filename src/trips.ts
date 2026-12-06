@@ -295,6 +295,7 @@ export function tripSettleText(trip: Trip, ledger: TripLedger): string {
   if (ledger.drinks.players.length) {
     lines.push('', 'Drinks');
     block(ledger.drinks, 'drinks');
+    if (!ledger.drinks.transactions.length) lines.push('', 'Drinks all square');
   }
   lines.push('', 'Scored with Trunk · trunk.golf');
   return lines.join('\n');

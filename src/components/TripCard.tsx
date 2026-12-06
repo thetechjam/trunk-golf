@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Trip } from '../trips';
 import { tripLedger } from '../trips';
-import { formatMoney, isPaid, settlesUp } from '../games/settlement';
+import { formatMoney, isCashRound, isPaid, settlesUp } from '../games/settlement';
 import { CoinIcon } from '../icons';
 import { seatColor } from '../player';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -29,15 +29,22 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
   // Nothing on the trip is owed: points are a tally. No settle-up to offer,
   // and no "No money on it yet", which promised some was coming.
   const pointsOnly = trip.rounds.every((r) => !settlesUp(r));
+  // Played for drinks with no stake set yet: still nothing to say about money.
+  const drinksOnly =
+    trip.rounds.every((r) => !isCashRound(r)) &&
+    trip.rounds.some((r) => r.options.stakeMode === 'drinks');
+  // Whose avatar leads the card: the money's leader, or on a trip with no
+  // money, the drinks'.
+  const leader = top && top.total > 0 ? top : drinksTop && drinksTop.total > 0 ? drinksTop : null;
 
   return (
     <button className="trip-card" onClick={onOpen}>
       {/* The trip's leader, ringed in gold like the winner on Results, so the
           card says who is on top before it is read. Decorative: the line
           below names them. */}
-      {top && top.total > 0 && (
+      {leader && (
         <span className="trip-card-leader" aria-hidden="true">
-          <PlayerAvatar name={top.name} color={seatColor(trip.rounds, top.name, 0)} size={40} />
+          <PlayerAvatar name={leader.name} color={seatColor(trip.rounds, leader.name, 0)} size={40} />
         </span>
       )}
       <span className="trip-card-eyebrow">
@@ -64,9 +71,11 @@ export function TripCard({ trip, onOpen }: { trip: Trip; onOpen: () => void }) {
               </span>
             </>
           ) : ledger.moneyRounds > 0 ? (
-            'All square across the trip'
+            drinks.rounds > 0 ? 'Money all square' : 'All square across the trip'
           ) : pointsOnly ? (
             'Played for points'
+          ) : drinksOnly ? (
+            'No drinks on it yet'
           ) : (
             'No money on it yet'
           )}

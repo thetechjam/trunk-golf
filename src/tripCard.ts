@@ -102,9 +102,9 @@ export async function renderTripCard(
   }
 
   // Settlement transfers right near the top for chat-preview legibility.
-  // Only when cash rounds put money on the trip: a drinks-only trip is not
-  // "all square" in dollars, it has no dollars.
-  const hasMoney = ledger.players.length > 0 || ledger.drinks.players.length === 0;
+  // Only when cash rounds put money on the trip: a drinks-only, points-only
+  // or unstaked trip is not "all square" in dollars, it has no dollars.
+  const hasMoney = ledger.players.length > 0;
   if (hasMoney) {
     ctx.font = disp(500, 32);
     ctx.fillStyle = GOLD;

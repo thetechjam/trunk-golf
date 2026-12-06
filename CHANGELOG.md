@@ -88,7 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screen in a "Drinks owed" block ("Bo owes Al 2 drinks", marked settled like
   a drinks round's, no payment apps or bar tab), on Home's trip card on a line
   of their own, and under their own heading in the shared text and picture. A
-  trip played only for drinks shows no dollars at all. "This season" on Stats
+  trip played only for drinks shows no dollars at all: its card leads with the
+  drinks leader, says "Drinks all square" when they are, and "No drinks on it
+  yet" before a stake is set; with drinks on the trip, even money reads "Money
+  all square". The shared picture draws a money settlement only when cash
+  rounds put money on the trip, where it used to say "All square — everyone's
+  even" on a trip played for points or with no stakes. "This season" on Stats
   and Wrapped took the same sum, so The Bank and ATM of the Year could be
   drinks counted as dollars while "Moved" was cash only; every dollar figure
   there is now cash only. Nothing stored changes. A trip payment marked paid
@@ -110,7 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   points rounds says "Played for points" on Home with "See the trip ›", not
   "No money on it yet · Trip settle-up ›". The trip screen's "1 of 2 had
   stakes", said of a cash round beside a staked points round, now reads "1 of
-  2 for money". A points or drinks round still being played no longer hides
+  2 for money", and This season on Stats says "played for money" where it
+  said "with stakes". A points or drinks round still being played no longer hides
   the "2 unpaid" tag of the trip's finished cash rounds, on Home or in
   History. On the Board tab, the jump chip for the money card says "Points"
   or "Drinks" as the card does, not "Money".

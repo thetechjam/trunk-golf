@@ -332,6 +332,42 @@ describe('drinks rounds on a trip', () => {
     });
   });
 
+  it('says "Everyone\'s even" in the drinks block of a drinks-only trip that came out even', () => {
+    store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 5, Bo: 3 })]);
+    show();
+    expect(document.querySelector('.trip-drinks .all-even')?.textContent).toBe('Everyone\'s even');
+    expect(document.querySelector('.trip-settle')).toBeNull();
+  });
+
+  it('talks about drinks, not money, on a drinks trip with no stake set yet', () => {
+    const r = drinks('a', { Al: 3, Bo: 5 });
+    store([{ ...r, options: { ...r.options, stakes: {} } }]);
+    show();
+    expect(document.querySelector('.trip-settle .board-note')?.textContent).toBe(
+      'No drinks on these rounds yet. Set a stake on a round and it counts here.'
+    );
+    expect(document.body.textContent).not.toContain('No money');
+  });
+
+  it('puts a round on and takes one off without losing either kind of mark', async () => {
+    const marks = ['bo>al:4500', 'drinks|bo>al:900'];
+    const loose = round('c', { Al: 3, Bo: 5 }, { trip: undefined });
+    store([
+      round('a', { Al: 3, Bo: 5 }, { trip: { ...TRIP, paid: marks } }),
+      drinks('b', { Al: 3, Bo: 5 }, { trip: { ...TRIP, paid: marks } }),
+      loose,
+    ]);
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Add or remove' }));
+    await userEvent.click(screen.getByRole('button', { name: /Course c/ }));
+    const byId = () => Object.fromEntries(listRounds().map((r) => [r.id, r.trip]));
+    expect(byId().c).toEqual({ ...TRIP, paid: marks });
+    await userEvent.click(screen.getByRole('button', { name: /Course a/ }));
+    expect(byId().a).toBeUndefined();
+    expect(byId().b).toEqual({ ...TRIP, paid: marks });
+    expect(byId().c).toEqual({ ...TRIP, paid: marks });
+  });
+
   it('has no money section on a trip played only for drinks', () => {
     store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
     show();
@@ -357,7 +393,7 @@ describe('drinks rounds on a trip', () => {
     show();
     expect(document.querySelector('.trip-drinks')).toBeNull();
     expect(document.querySelector('.payment')).toBeNull();
-    expect(document.body.textContent).not.toContain('drinks owed');
+    expect(document.body.textContent).not.toContain('Drinks owed');
   });
 });
 

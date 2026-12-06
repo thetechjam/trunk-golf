@@ -29,6 +29,7 @@ import {
 } from '../trips';
 import {
   formatMoney,
+  isCashRound,
   settlesUp,
   togglePaid,
   type PaidLedger,
@@ -335,7 +336,10 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
             <div className="board-note">
               {/* "Set stakes" would send someone who set point values off to
                   set them again; points are not added up here at all. */}
-              {trip.rounds.some((r) => !settlesUp(r))
+              {trip.rounds.every((r) => !isCashRound(r)) &&
+              trip.rounds.some((r) => r.options.stakeMode === 'drinks')
+                ? 'No drinks on these rounds yet. Set a stake on a round and it counts here.'
+                : trip.rounds.some((r) => !settlesUp(r))
                 ? 'Nothing to settle: rounds played for points are a tally, not money. A round played for cash or drinks counts here.'
                 : 'No money on these rounds yet. Set stakes on a round and it counts here.'}
             </div>

@@ -12,7 +12,7 @@ import {
   withTrip,
   ACTIVE_TRIP_DAYS,
 } from './trips';
-import { computeSettlement, paymentKey } from './games/settlement';
+import { computeSettlement } from './games/settlement';
 import { makeRound, player, holes, scoresFrom, scrambleRound } from './games/testFixtures';
 import { packRound, unpackRound } from './shareLink';
 
@@ -340,19 +340,54 @@ describe('drinks on a trip', () => {
   });
 
   it('adds drinks in whole hundredths, with nothing left over', () => {
-    // Three ways, a drink a skin: splits in thirds would drift in floating point.
-    const hs = holes(3);
-    const three = makeRound({
-      players: [player('d-1', 'Al'), player('d-2', 'Bo'), player('d-3', 'Cy')],
-      holes: hs,
-      games: ['skins'],
-      options: { stakes: { skins: 1 }, stakeMode: 'drinks' },
-      scores: scoresFrom(hs, { 'd-1': [3, 5, 5], 'd-2': [5, 3, 5], 'd-3': [5, 5, 3] }),
-      status: 'finished',
-    });
-    const ledger = tripLedger([{ ...three, id: 'd', trip: MYRTLE }, drinks]);
-    const sum = ledger.drinks.players.reduce((n, p) => n + Math.round(p.total * 100), 0);
-    expect(sum).toBe(0);
+    // Four players, a drink of stroke play, three tied for low: Di's drink is
+    // split three ways, 0.34 / 0.33 / 0.33, in each of two rounds. Thirds
+    // added up in floating point would leave the totals off zero.
+    const tie = (id: string, date: string): Round => {
+      const hs = holes(9);
+      const ps = ['Al', 'Bo', 'Cy', 'Di'].map((n, i) => player(`${id}-${i}`, n));
+      const r = makeRound({
+        players: ps,
+        holes: hs,
+        games: ['strokePlay'],
+        options: { stakes: { strokePlay: 1 }, stakeMode: 'drinks' },
+        scores: scoresFrom(hs, {
+          [`${id}-0`]: Array(9).fill(4),
+          [`${id}-1`]: Array(9).fill(4),
+          [`${id}-2`]: Array(9).fill(4),
+          [`${id}-3`]: Array(9).fill(5),
+        }),
+        status: 'finished',
+      });
+      return { ...r, id, date, trip: MYRTLE };
+    };
+    const first = tie('d', '2027-04-01');
+    expect(computeSettlement(first).totals).toEqual({ 'd-0': 0.34, 'd-1': 0.33, 'd-2': 0.33, 'd-3': -1 });
+    const ledger = tripLedger([first, tie('e', '2027-04-02')]);
+    expect(ledger.drinks.players.map((p) => [p.name, p.total])).toEqual([
+      ['Al', 0.68],
+      ['Bo', 0.66],
+      ['Cy', 0.66],
+      ['Di', -2],
+    ]);
+    expect(ledger.drinks.players.reduce((n, p) => n + Math.round(p.total * 100), 0)).toBe(0);
+    expect(ledger.drinks.transactions).toEqual([
+      { from: 'Di', to: 'Al', amount: 0.68 },
+      { from: 'Di', to: 'Bo', amount: 0.66 },
+      { from: 'Di', to: 'Cy', amount: 0.66 },
+    ]);
+    expect(ledger.players).toEqual([]);
+  });
+
+  it('says a drinks-only trip that came out even is all square', () => {
+    const back = { ...skins('c', '2027-04-03', 2, 1, 'drinks'), players: [player('c-1', 'Bo'), player('c-2', 'Al')] };
+    const trip = findTrip([drinks, back], MYRTLE.id)!;
+    const ledger = tripLedger(trip.rounds);
+    expect(ledger.drinks.transactions).toEqual([]);
+    const text = tripSettleText(trip, ledger);
+    expect(text).toContain('Drinks all square');
+    expect(text).toContain('Al: even');
+    expect(text).not.toContain('$');
   });
 
   it('writes the settle-up text with dollars, then drinks under their own heading', () => {
@@ -375,7 +410,7 @@ describe('drinks on a trip', () => {
   });
 
   it('marks a drinks debt settled from the trip’s paid list', () => {
-    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 2 }, 'drinks')];
+    const paid = ['drinks|bo>al:200'];
     const rounds = [{ ...drinks, trip: { ...MYRTLE, paid } }];
     const trip = findTrip(rounds, MYRTLE.id)!;
     expect(tripSettleText(trip, tripLedger(trip.rounds))).toContain('Bo owes Al 2 drinks ✓ settled');
@@ -391,10 +426,9 @@ describe('drinks on a trip', () => {
       const trip = findTrip([on(two), on(twoDrinks)], MYRTLE.id)!;
       return tripSettleText(trip, tripLedger(trip.rounds));
     };
-    const tx = { from: 'Bo', to: 'Al', amount: 2 };
-
     it('ticks the drinks without ticking the cash', () => {
-      const t = text([paymentKey(tx, 'drinks')]);
+      // The stored form of a trip's drinks mark.
+      const t = text(['drinks|bo>al:200']);
       expect(t).toContain('Bo owes Al 2 drinks ✓ settled');
       expect(t).toMatch(/Bo pays Al \$2$/m);
     });

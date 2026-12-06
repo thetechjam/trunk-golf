@@ -105,4 +105,39 @@ describe('the trip card', () => {
     const c = card([tripRound('a', 'cash'), live]);
     expect(c.querySelector('.tag.unpaid')).toBeNull();
   });
+
+  it('says the drinks are all square on a drinks-only trip that came out even', () => {
+    const back = tripRound('b', 'drinks');
+    const evened = { ...back, players: [{ ...back.players[0], name: 'Bo' }, { ...back.players[1], name: 'Al' }] };
+    const c = card([tripRound('a', 'drinks'), evened]);
+    expect(c.querySelector('.trip-card-drinks')?.textContent).toBe('Drinks all square');
+    expect(c.textContent).not.toContain('$');
+    expect(c.querySelector('.trip-card-leader')).toBeNull();
+  });
+
+  it('says "No drinks on it yet" on a drinks trip with no stake set', () => {
+    const r = tripRound('a', 'drinks');
+    const c = card([{ ...r, options: { ...r.options, stakes: {} } }]);
+    expect(c.querySelector('.trip-card-standing')?.textContent).toBe('No drinks on it yet');
+    expect(c.textContent).not.toContain('money');
+  });
+
+  it('says "Money all square" when the cash is even and drinks are owed', () => {
+    const back = tripRound('b', 'cash');
+    const evened = { ...back, players: [{ ...back.players[0], name: 'Bo' }, { ...back.players[1], name: 'Al' }] };
+    const c = card([tripRound('a', 'cash'), evened, tripRound('d', 'drinks')]);
+    const lines = [...c.querySelectorAll('.trip-card-standing')].map((l) => l.textContent);
+    expect(lines).toEqual(['Money all square', 'Al up 45 drinks · Bo down 45 drinks']);
+    // Without drinks on it, the cash-only wording is as it was.
+    cleanup();
+    const plain = card([tripRound('a', 'cash'), evened]);
+    expect(plain.querySelector('.trip-card-standing')?.textContent).toBe('All square across the trip');
+  });
+
+  it('leads with the drinks leader’s avatar on a drinks-only trip', () => {
+    // Bo wins this one, so the avatar is his: not whoever is listed first.
+    const r = tripRound('a', 'drinks');
+    const c = card([{ ...r, players: [{ ...r.players[0], name: 'Bo' }, { ...r.players[1], name: 'Al' }] }]);
+    expect(c.querySelector('.trip-card-leader .avatar')?.textContent).toBe('BO');
+  });
 });

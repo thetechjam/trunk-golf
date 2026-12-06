@@ -68,7 +68,7 @@ describe('Stats: this season', () => {
     // The player cards below count the league night; the season does not.
     expect(within(season).getByText(`${THIS_YEAR} · 1 round`)).toBeTruthy();
     expect(season.querySelector('.season-note')?.textContent).toBe(
-      'Net money over 1 round with stakes. League nights not counted.'
+      'Net money over 1 round played for money. League nights not counted.'
     );
   });
 
@@ -85,7 +85,7 @@ describe('Stats: this season', () => {
     expect(rows).toEqual(['TOTom3 rounds+$5', 'MIMike3 rounds−$5']);
     expect(season.querySelector('.season-net.up')?.textContent).toBe('+$5');
     expect(season.querySelector('.season-net.down')?.textContent).toBe('−$5');
-    expect(within(season).getByText('Net money over 3 rounds with stakes.')).toBeTruthy();
+    expect(within(season).getByText('Net money over 3 rounds played for money.')).toBeTruthy();
     expect(within(season).getByRole('heading', { name: 'Head to head' })).toBeTruthy();
     expect(season.querySelector('.season-h2h li')?.textContent).toBe(
       'Tom v Mike2–13 rounds together · Tom +$5, Mike −$5'
