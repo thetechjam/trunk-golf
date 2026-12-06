@@ -1036,9 +1036,13 @@ export interface SharedThing {
  * What a URL's fragment is carrying, or null when it is carrying nothing of
  * ours. An unknown key is not ours: the app has other uses for a fragment,
  * and guessing at one would open a stranger's link as a round.
+ *
+ * Anything after an `&` is not part of the payload, which never contains
+ * one: a messenger adding `&utm_source=…` to a round link must not stop it
+ * opening, as it never stopped a live or event link.
  */
 export function sharedFromHash(hash: string): SharedThing | null {
-  const match = /^#?([rcl])=([^&]+)$/i.exec(hash.trim());
+  const match = /^#?([rcl])=([^&]+)(?:&.*)?$/i.exec(hash.trim());
   if (!match) return null;
   const k = match[1].toLowerCase();
   const kind = k === 'c' ? 'course' : k === 'l' ? 'league' : 'round';

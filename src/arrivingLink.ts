@@ -28,7 +28,7 @@ export function unreadableLink(hash: string): boolean {
 
 /**
  * Each kind of Trunk link, as the keys its fragment may carry; the first is
- * the one it starts with.
+ * the one that makes it that kind, wherever it comes in the fragment.
  */
 const OUR_KINDS: readonly (readonly string[])[] = [['r'], ['c'], ['l'], ['live', 'edit'], ['event']];
 
@@ -42,7 +42,9 @@ const OUR_KINDS: readonly (readonly string[])[] = [['r'], ['c'], ['l'], ['live',
  * waited on a newer build was ignored, and still is once there is none.
  */
 export function ourLinkKind(hash: string): boolean {
+  // `#live` alone is an anchor, not a link with anything in it.
+  if (!hash.includes('=')) return false;
   const keys = [...new URLSearchParams(hash.replace(/^#/, '')).keys()].map((k) => k.toLowerCase());
   if (keys.length === 0) return false;
-  return OUR_KINDS.some((kind) => kind[0] === keys[0] && keys.every((k) => kind.includes(k)));
+  return OUR_KINDS.some((kind) => keys.includes(kind[0]) && keys.every((k) => kind.includes(k)));
 }

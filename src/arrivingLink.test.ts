@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ourLinkKind, unreadableLink } from './arrivingLink';
-import { encodeRound } from './shareLink';
+import { encodeRound, sharedFromHash } from './shareLink';
+import { liveFromHash } from './liveSync';
 import { makeRound } from './games/testFixtures';
 
 /**
@@ -23,6 +24,20 @@ describe('a link this copy cannot read', () => {
     // In capitals, as a QR reader or a retyped link can leave it.
     expect(unreadableLink('#EVENT=ABCD2345')).toBe(false);
     expect(unreadableLink('#Event=abcd2345')).toBe(false);
+    expect(unreadableLink('#Live=ABCDEF')).toBe(false);
+    expect(unreadableLink('#LIVE=ABCDEF&Edit=tok')).toBe(false);
+  });
+
+  it('is not one of ours with another site’s keys after it', async () => {
+    const payload = await encodeRound(makeRound());
+    expect(unreadableLink(`#r=${payload}&utm_source=chat`)).toBe(false);
+    expect(unreadableLink(`#r=${payload}&`)).toBe(false);
+    expect(sharedFromHash(`#c=${payload}&fbclid=x`)).toEqual({ kind: 'course', payload });
+  });
+
+  it('keeps a live link’s edit token whatever case its key is in', () => {
+    expect(liveFromHash('#live=ABCDEF&Edit=Tok9')).toEqual({ code: 'ABCDEF', token: 'Tok9' });
+    expect(liveFromHash('#Live=abcdef')).toEqual({ code: 'ABCDEF' });
   });
 
   it('is a kind of link this copy has never heard of', () => {
@@ -55,6 +70,14 @@ describe('one of Trunk’s own kinds of link', () => {
     expect(ourLinkKind('#live=AB&edit=tok')).toBe(true);
     expect(ourLinkKind('#LIVE=AB&EDIT=tok')).toBe(true);
     expect(ourLinkKind('#event=x')).toBe(true);
+    // Its own key need not come first.
+    expect(ourLinkKind('#edit=tok&live=AB')).toBe(true);
+  });
+
+  it('is not an anchor with no value', () => {
+    expect(ourLinkKind('#live')).toBe(false);
+    expect(ourLinkKind('#event')).toBe(false);
+    expect(ourLinkKind('#r')).toBe(false);
   });
 
   it('is not a key Trunk has never used', () => {

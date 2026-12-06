@@ -436,11 +436,11 @@ export default function App() {
     const open = () => {
       // The link this page has already decoded and put back for the reload.
       // Nothing here should arrive twice for it, but opening it again would
-      // put it back again: a loop, if anything ever did. Any other link is
-      // handled instead, so the held one is let go: arriving again later, it
-      // is a new arrival.
+      // put it back again: a loop, if anything ever did. Any other link, or
+      // the fragment going (Back to an entry without one), lets the held one
+      // go: arriving again later, it is a new arrival.
       if (window.location.hash && window.location.hash === heldLink.current) return;
-      if (window.location.hash) heldLink.current = null;
+      heldLink.current = null;
       // Any link arriving replaces the notice about the last one.
       if (window.location.hash) setLinkNotice(null);
 

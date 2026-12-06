@@ -7,6 +7,8 @@ import App from './App';
 import type { Round } from './types';
 import { SHARE_FORMAT, encodeRound, packRound, toPayload } from './shareLink';
 import { encodeCourse } from './shareCourse';
+import { encodeLeaguePreset } from './shareLeague';
+import { refuseStorageKey } from './testQuota';
 
 /**
  * A link that arrives on a copy of Trunk too old to read it.
@@ -216,13 +218,27 @@ describe('a round made by a newer Trunk', () => {
  * it is wholly one of Trunk's own kinds of link.
  */
 describe('a fragment no build reads', () => {
-  it('lands on Home for one of ours with something added by another site', async () => {
+  it('opens one of ours with something added by another site', async () => {
+    // The payload never holds an `&`: what follows one is not the round's.
     launchWith(`#r=${await encodeRound(sent)}&utm_source=chat`);
+    expect(updating()).toBeNull();
+    expect(await screen.findByText('Sent to you')).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('lands on Home for a key Trunk has never used, with nothing newer', async () => {
+    launchWith('#ref=x');
     expect(updating()).not.toBeNull();
     await noNewerBuild();
     await waitFor(() => expect(home()).not.toBeNull());
     expect(screen.queryByText(DAMAGED)).toBeNull();
     expect(window.location.hash).toBe('');
+  });
+
+  it('says one of ours with its keys the other way round is damaged', async () => {
+    launchWith('#edit=tok&live=AB');
+    await noNewerBuild();
+    expect(await screen.findByText(DAMAGED)).toBeTruthy();
   });
 
   it('says one of our own kinds of link is damaged', async () => {
@@ -291,6 +307,103 @@ describe('a link this copy cannot read, arriving over another', () => {
     expect(updating()).toBeNull();
     expect(screen.getByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
   });
+
+  /** The arrival screen's heading, before and after the second link. */
+  const staysPut = async () => {
+    const heading = () => document.querySelector('.screen h1')?.textContent;
+    const before = heading();
+    expect(before).toBeTruthy();
+    follow('#zzz=ABC');
+    expect(updating()).toBeNull();
+    expect(heading()).toBe(before);
+  };
+
+  it('leaves a round this phone already has, and the question about it, where they are', async () => {
+    localStorage.setItem('press.rounds.v1', JSON.stringify([{ ...sent, updatedAt: 1 }]));
+    launchWith(`#r=${await encodeRound({ ...sent, updatedAt: 5 })}`);
+    await noNewerBuild();
+    await waitFor(() => expect(document.querySelector('.screen h1')?.textContent).not.toBe('Opening round…'));
+    await waitFor(() => expect(document.querySelector('.screen h1')).not.toBeNull());
+    expect(home()).toBeNull();
+    await staysPut();
+  });
+
+  it('leaves a league being looked at where it is', async () => {
+    const holes = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
+    launchWith(
+      `#l=${await encodeLeaguePreset({
+        id: 'lp1',
+        name: 'Deerfield Thursday League',
+        course: { name: 'Deerfield Golf Club', holes },
+        rules: { strokeBaseline: 'foursome', teamFormat: 'bestBall', maxStrokes: 9, maxScore: 9, autoOrderAB: true },
+        updatedAt: 100,
+      })}`
+    );
+    await noNewerBuild();
+    await waitFor(() => expect(screen.getByText(/Deerfield Thursday League/)).toBeTruthy());
+    await staysPut();
+  });
+
+  it('leaves a course whose save failed where it is', async () => {
+    const restore = refuseStorageKey('press.courses.v1');
+    try {
+      const course = {
+        id: 'local001',
+        name: 'Torrey Pines South',
+        holes: Array.from({ length: 18 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 })),
+      };
+      launchWith(`#c=${await encodeCourse(course)}`);
+      await noNewerBuild();
+      await userEvent.click(await screen.findByRole('button', { name: 'Save this course' }));
+      expect(await screen.findByRole('alert')).toBeTruthy();
+      await staysPut();
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not reload over a round still being put on its event’s board', async () => {
+    // The event's rooms are being made and never answer: the round is on
+    // its way to the board when the user steps back to Home.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const user = userEvent.setup();
+    launchWith('');
+    await noNewerBuild();
+    await user.click(screen.getByRole('button', { name: 'Event' }));
+    await user.type(await screen.findByPlaceholderText('Saturday Game'), 'Saturday Game');
+    await user.click(screen.getByRole('button', { name: /Next: your group/ }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    const names = document.querySelectorAll<HTMLInputElement>('input[placeholder^="Player"]');
+    await user.type(names[0], 'Al');
+    await user.type(names[1], 'Bo');
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+    await user.click(await screen.findByRole('button', { name: 'Back to rounds' }));
+    expect(home()).not.toBeNull();
+    follow('#zzz=ABC');
+    expect(updating()).toBeNull();
+    expect(home()).not.toBeNull();
+  });
+});
+
+describe('a link from a newer Trunk, gone from the address bar and followed again', () => {
+  it('starts its wait over', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const newer = await fromNewerTrunk();
+    launchWith(newer);
+    for (let i = 0; i < 20 && !updating(); i++) await act(async () => {});
+    expect(updating()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(6_000));
+    // Back to an entry with no fragment, then the same link again.
+    follow('');
+    follow(newer);
+    for (let i = 0; i < 20; i++) await act(async () => {});
+    expect(updating()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(6_000));
+    // Twelve seconds since the first arrival, six since this one.
+    expect(screen.queryByRole('button', { name: 'Go to Trunk' })).toBeNull();
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(screen.getByRole('button', { name: 'Go to Trunk' })).toBeTruthy();
+  });
 });
 
 describe('a link from a newer Trunk followed again', () => {
@@ -343,6 +456,16 @@ describe('links this copy reads, as before', () => {
     expect(updating()).toBeNull();
     expect(await screen.findByRole('heading', { name: 'Someone Else’s Club' })).toBeTruthy();
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('a live link written another way', () => {
+  it('opens with its keys in capitals', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    launchWith('#Live=ROOMAAAA');
+    expect(updating()).toBeNull();
+    expect(window.location.hash).toBe('');
+    expect(await screen.findByRole('heading', { name: 'Live Round' })).toBeTruthy();
   });
 });
 

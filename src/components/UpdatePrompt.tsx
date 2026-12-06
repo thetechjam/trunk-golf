@@ -115,10 +115,13 @@ export function UpdatePrompt({
   const [refused, setRefused] = useState(false);
   /** `update()` settled with a newer worker on its way, for `linkWaiting`. */
   const [found, setFound] = useState(false);
-  /** The user tapped Update in this tab. */
+  /**
+   * The user tapped Update in this tab, for the build on offer. Let go of
+   * when that build fails, when the user taps Later, and when another build
+   * is offered: a takeover after any of those was not asked for, and must not
+   * reload a screen the user has since started typing on.
+   */
   const tapped = useRef(false);
-  /** The user tapped Later on the build still waiting. */
-  const putOff = useRef(false);
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
   /** `reload` has been called: the page is going, and the link with it. */
@@ -176,7 +179,8 @@ export function UpdatePrompt({
       return;
     }
     // Whatever this tab applied is finished now: what is left is the reload.
-    ownApplyOwed.current = started.current;
+    // An apply still watched counts, even one a link stopped waiting for.
+    ownApplyOwed.current = started.current || watched.current !== null;
     started.current = false;
     oweReload();
     if (mounted.current) setOwed(true);
@@ -198,7 +202,8 @@ export function UpdatePrompt({
    *
    * A worker that fails to install turns `redundant` and will never take
    * over: the apply is over, and a link waiting on it is told so now rather
-   * than at the limit.
+   * than at the limit. Either way the worker is watched no longer, so a later
+   * build replacing it is not read as this apply failing.
    */
   const apply = () => {
     answered.current = false;
@@ -214,6 +219,9 @@ export function UpdatePrompt({
       const onState = () => {
         if (waiting.state === 'activated') takeOver();
         else if (waiting.state === 'redundant') applyFailed();
+        else return;
+        waiting.removeEventListener('statechange', onState);
+        if (watched.current?.worker === waiting) watched.current = null;
       };
       waiting.addEventListener('statechange', onState);
       watched.current = { worker: waiting, onState };
@@ -256,17 +264,27 @@ export function UpdatePrompt({
     latest.current.onNoUpdate?.(why);
   };
 
-  /** The worker being waited for failed to install: nothing is coming from it. */
+  /**
+   * The worker being waited for failed to install: nothing is coming from it.
+   * Nothing reloaded either, so the loop guard was not used up: a retry a
+   * moment later, with a better signal, may apply the next build.
+   */
   const applyFailed = () => {
     started.current = false;
+    tapped.current = false;
+    try {
+      sessionStorage.removeItem(AUTO_KEY);
+    } catch {
+      // Storage that throws never held the guard.
+    }
     giveUp('failed');
   };
 
-  // A new build offered is a new takeover to answer.
+  // A new build offered is a new takeover to answer, and not yet asked for.
   useEffect(() => {
     if (!needRefresh) return;
     answered.current = false;
-    putOff.current = false;
+    tapped.current = false;
   }, [needRefresh]);
 
   /**
@@ -305,13 +323,29 @@ export function UpdatePrompt({
   /**
    * A reload this page owes. Later dismisses the banner, not the debt: a link
    * that cannot open without the reload is a new reason to take it, and a
-   * link waits only where nothing can be lost.
+   * link waits only where nothing can be lost. But not while a newer build is
+   * waiting: that reload would bring up the build the debt is for, which may
+   * not read the link either. The link applies the waiting build instead —
+   * one reload, into the newest.
    */
-  const owing = owed || (linkWaiting && reloadOwed());
+  const newerWaiting = linkWaiting && !!known?.waiting;
+  const owing = (owed || (linkWaiting && reloadOwed())) && !newerWaiting;
   /** A waiting build this tab would apply without a tap, right now. */
   const unasked = needRefresh && !owing && (idle || (linkWaiting && found));
   /** A reload this tab owes and would take right now. */
   const reloadsNow = owing && (idle || linkWaiting);
+
+  /**
+   * The link was let go of (Go to Trunk) while its apply was still under way.
+   * The apply is no longer that screen's to finish: let it go, so Home can
+   * offer the build or apply it, and the next link is not held up behind it.
+   * Its worker is still watched: if it takes over now, an idle Home reloads
+   * and any other screen owes the reload. Declared before the effects below,
+   * which read `started` on the same change.
+   */
+  useEffect(() => {
+    if (!linkWaiting && !reloaded.current) started.current = false;
+  }, [linkWaiting]);
 
   /**
    * A reload this page owes, taken the moment it costs nothing. Declared
@@ -329,11 +363,14 @@ export function UpdatePrompt({
    * Apply a waiting build without a tap, when nothing can be lost: on an idle
    * Home, or for a link that needs it once `update()` has found it. When the
    * guard says no, an idle Home shows the banner as before, and a waiting link
-   * is told there is nothing coming.
+   * is told there is nothing coming. Telling a worker this tab already applied
+   * to go ahead again is the same apply, not a new one, and spends nothing.
    */
   useEffect(() => {
     if (!unasked || started.current) return;
-    if (!mayUpdateUnasked()) {
+    const waiting = registration.current?.waiting;
+    const again = !!waiting && watched.current?.worker === waiting;
+    if (!again && !mayUpdateUnasked()) {
       if (linkWaiting) giveUp('none');
       else setRefused(true);
       return;
@@ -385,9 +422,10 @@ export function UpdatePrompt({
    * still finds a build that already arrived, but finding nothing after one
    * means only that nobody knows.
    *
-   * A build waiting with no banner up is one the user put off with Later.
-   * That was about the banner; this link cannot open without the build, so it
-   * is offered again, and the apply above takes it. A build still installing
+   * A build waiting with no banner up is one the user put off with Later, or
+   * one the plugin has not announced to this mount. Later was about the
+   * banner; this link cannot open without the build, so it is offered again,
+   * and the apply above takes it. A build still installing
    * is watched, so one that fails to install ends the wait at once.
    */
   useEffect(() => {
@@ -403,7 +441,7 @@ export function UpdatePrompt({
         giveUp(checked ? 'none' : 'failed');
         return;
       }
-      if (putOff.current && known.waiting && !latest.current.needRefresh) setNeedRefresh(true);
+      if (known.waiting && !latest.current.needRefresh) setNeedRefresh(true);
       if (!known.waiting && known.installing) {
         installing = known.installing;
         installing.addEventListener('statechange', onInstalling);
@@ -439,10 +477,12 @@ export function UpdatePrompt({
             className="update-btn"
             // Tells the waiting worker to take over; onNeedReload above then
             // reloads, because this tab asked. When the new worker is already
-            // in control there is no waiting worker left to tell, so reload.
+            // in control there is no waiting worker left to tell, so reload —
+            // unless a newer build is waiting behind the reload owed: that
+            // one is applied, so the reload lands on the newest.
             onClick={() => {
               tapped.current = true;
-              if (owed) doReload();
+              if (owed && !registration.current?.waiting) doReload();
               else apply();
             }}
           >
@@ -453,8 +493,11 @@ export function UpdatePrompt({
             className="update-later"
             // Dismisses this prompt only. The worker stays waiting, so the next
             // load offers it again — declining can't strand anyone on an old build.
+            // A tap on Update before this is withdrawn, and the next takeover
+            // is a new one to answer.
             onClick={() => {
-              putOff.current = true;
+              tapped.current = false;
+              answered.current = false;
               setNeedRefresh(false);
               setOwed(false);
             }}

@@ -80,12 +80,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A check for a newer build that fails or times out, or a build that fails
   to install, now says Trunk could not check rather than that the link is
   damaged, and after ten seconds "Updating Trunk…" offers Go to Trunk. A
-  fragment that is not wholly one of Trunk's own links (`#ref=…`, or one of
-  ours with `&utm=…` added) lands on Home as before when nothing newer reads
-  it, and `#EVENT=` opens like `#event=`. Later on the banner no longer stops
-  the next update or a link that needs the build put off; a link from a newer
-  Trunk followed again after another link is no longer passed over; and
-  nothing reloads by itself while a course or round that arrived by link
+  fragment that is not one of Trunk's own links (`#ref=…`) lands on Home as
+  before when nothing newer reads it. A round, course or league link with
+  something added after an `&` (`&utm_source=…`) opens, and `#EVENT=`,
+  `#Live=` and `&Edit=` read like their lower-case forms
+  (`src/shareLink.ts`, `src/liveSync.ts`, `src/eventSync.ts`). Later on the
+  banner no longer stops the next update or a link that needs the build put
+  off, and it withdraws an earlier tap on Update: a build that takes over
+  afterwards only owes the reload on a busy screen. A link applies a newer
+  waiting build rather than reloading into an older one, a failed install
+  does not use up the once-a-minute limit, and leaving "Updating Trunk…"
+  while a build is still on its way no longer hides the banner on Home or
+  holds up the next link. A link from a newer Trunk followed again after
+  another link, or after it left the address bar, is no longer passed over;
+  and nothing reloads by itself while a course or round that arrived by link
   awaits a choice, a course save failed, or a round is being put on an
   event's board.
 - **A round played for points has no settle-up.** Its card on Home and in

@@ -252,7 +252,8 @@ describe('when the new build takes over', () => {
   });
 
   it('leaves a busy tab alone, and its Update button then reloads', async () => {
-    mount({ idle: false });
+    // The build that took over is no longer waiting.
+    mount({ idle: false }, bare);
     newWorkerTakesOver();
     expect(reload).not.toHaveBeenCalled();
     // No waiting worker is left to message: the button has to reload itself.
@@ -340,11 +341,14 @@ describe('a link waiting on a newer build', () => {
   });
 
   it('applies a newer build it finds, and reloads into it', async () => {
-    const waiting = withWaiting().r;
+    // Found still installing: nothing to apply until it is waiting.
+    const found = { update, installing: fakeWorker() } as { installing?: ServiceWorker; waiting?: ServiceWorker };
     const onNoUpdate = vi.fn();
-    mount({ linkWaiting: true, onNoUpdate }, waiting);
+    mount({ linkWaiting: true, onNoUpdate }, found as unknown as ServiceWorkerRegistration);
     await settle();
     expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    found.waiting = found.installing;
+    found.installing = undefined;
     newBuildWaits();
     expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
     newWorkerTakesOver();
@@ -475,7 +479,7 @@ describe('a link waiting on a newer build', () => {
     expect(onNoUpdate).toHaveBeenCalledWith('failed');
   });
 
-  it('applies the next build for the next link after one failed to install', async () => {
+  it('applies the next build for a link retried a moment after one failed to install', async () => {
     const first = vi.fn();
     const { rerender } = mount({ linkWaiting: true, onNoUpdate: first });
     await settle();
@@ -488,7 +492,8 @@ describe('a link waiting on a newer build', () => {
     rerender(<UpdatePrompt reload={reload} />);
     const next = fakeWorker();
     (registration as { waiting?: ServiceWorker }).waiting = next;
-    sessionStorage.clear();
+    // Seconds later, inside the loop guard's minute: nothing reloaded, so
+    // the failed install did not use it up.
     const second = vi.fn();
     rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={second} />);
     await settle();
@@ -648,5 +653,169 @@ describe('after Later', () => {
     await act(async () => {});
     expect(reload).toHaveBeenCalledTimes(1);
     expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A tap on Update is for one build, once. After that build fails, after
+ * Later, or once another build is offered, a takeover was not asked for, and
+ * a screen the user went on to type on must not reload under them.
+ */
+describe('a tap on Update that is over', () => {
+  const later = () => userEvent.click(screen.getByRole('button', { name: 'Later' }));
+  const update_ = () => userEvent.click(screen.getByRole('button', { name: 'Update' }));
+
+  it('does not reload a busy screen when a later build takes over after a failed install and Later', async () => {
+    mount({ idle: false });
+    newBuildWaits();
+    await update_();
+    failInstall(waitingWorker);
+    await later();
+    // New Round, typing. Another tab applies a further build.
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    // Owed: offered on the busy screen, taken back on Home.
+    expect(banner()).not.toBeNull();
+  });
+
+  it('does not reload a busy screen when the build tapped for activates after Later', async () => {
+    const { rerender } = mount({ idle: false });
+    newBuildWaits();
+    await update_();
+    await later();
+    activate(waitingWorker);
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('hears a further takeover after Later on a reload owed: banner on a busy screen', async () => {
+    mount({ idle: false }, bare);
+    newWorkerTakesOver();
+    await later();
+    expect(banner()).toBeNull();
+    // Another tab applies one more build; this tab hears only the takeover.
+    newWorkerTakesOver();
+    expect(banner()).not.toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('hears a further takeover after Later on a reload owed: reload on an idle Home', async () => {
+    const { rerender } = mount({ idle: false }, bare);
+    newWorkerTakesOver();
+    await later();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).not.toHaveBeenCalled();
+    newWorkerTakesOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A reload owed for one build, put off with Later, while a newer build has
+ * arrived and is waiting: that reload would bring up the older build, which
+ * may not read the link either. The newer one is applied instead.
+ */
+describe('a reload owed behind a newer build', () => {
+  const later = () => userEvent.click(screen.getByRole('button', { name: 'Later' }));
+  const owedThenNewer = async () => {
+    const r = { update } as { update: typeof update; waiting?: ServiceWorker };
+    const out = mount({ idle: false }, r as unknown as ServiceWorkerRegistration);
+    newWorkerTakesOver();
+    await later();
+    const newer = fakeWorker();
+    r.waiting = newer;
+    newBuildWaits();
+    return { ...out, newer };
+  };
+
+  it('a link applies the newer build, and reloads once', async () => {
+    const { rerender, newer } = await owedThenNewer();
+    await later();
+    const onNoUpdate = vi.fn();
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    activate(newer);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('Update applies the newer build rather than reloading into the older', async () => {
+    // Owed, and the banner still up for it, when the newer build arrives.
+    const r = { update } as { update: typeof update; waiting?: ServiceWorker };
+    mount({ idle: false }, r as unknown as ServiceWorkerRegistration);
+    newWorkerTakesOver();
+    const newer = fakeWorker();
+    r.waiting = newer;
+    newBuildWaits();
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
+    expect(reload).not.toHaveBeenCalled();
+    activate(newer);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The link stopped waiting ("Go to Trunk") while the build it applied was
+ * still on its way. That apply must not hold up Home or the next link, and
+ * must not reload a screen the user has since gone on to.
+ */
+describe('an apply a link stopped waiting for', () => {
+  const leftMidApply = async () => {
+    const out = mount({ linkWaiting: true, onNoUpdate: vi.fn() });
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    return out;
+  };
+
+  it('lets an idle Home go on with it', async () => {
+    const { rerender } = await leftMidApply();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    // Home tells the same worker again rather than sitting on nothing.
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers it on a busy screen, and only owes the reload when it takes over there', async () => {
+    const { rerender } = await leftMidApply();
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    expect(banner()).not.toBeNull();
+    activate(waitingWorker);
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not hold up the next link', async () => {
+    const { rerender } = await leftMidApply();
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    const second = vi.fn();
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={second} />);
+    await act(async () => {});
+    // Told again for this link, without spending the guard a second time.
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
+    activate(waitingWorker);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
+
+describe('a build that took over and is later replaced', () => {
+  it('is not taken for a failed install', async () => {
+    const { rerender } = mount({ idle: true });
+    newBuildWaits();
+    rerender(<UpdatePrompt reload={reload} idle={false} />);
+    activate(waitingWorker);
+    expect(reload).not.toHaveBeenCalled();
+    // A further build takes over from it: the one this tab applied goes.
+    failInstall(waitingWorker);
+    // The guard spent on the apply stands, and the reload owed is still taken.
+    expect(sessionStorage.getItem('trunk.autoUpdateAt')).not.toBeNull();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
