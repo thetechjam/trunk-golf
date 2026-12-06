@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 
 /**
  * Whether the app ever finds out there is a new build.
@@ -57,6 +57,7 @@ let captured: ((url: string, r?: ServiceWorkerRegistration) => void) | undefined
 const sw = {
   setNeedRefresh: undefined as ((v: boolean) => void) | undefined,
   onNeedReload: undefined as (() => void) | undefined,
+  onRegisterError: undefined as ((e: unknown) => void) | undefined,
   updateServiceWorker: vi.fn((_reload?: boolean) => Promise.resolve()),
 };
 
@@ -66,11 +67,13 @@ vi.mock('virtual:pwa-register/react', async () => {
     useRegisterSW: (opts?: {
       onRegisteredSW?: (url: string, r?: ServiceWorkerRegistration) => void;
       onNeedReload?: () => void;
+      onRegisterError?: (e: unknown) => void;
     }) => {
       const [first] = useState(() => opts);
       const [needRefresh, setNeedRefresh] = useState(false);
       captured = first?.onRegisteredSW;
       sw.onNeedReload = first?.onNeedReload;
+      sw.onRegisterError = first?.onRegisterError;
       sw.setNeedRefresh = setNeedRefresh;
       return {
         needRefresh: [needRefresh, setNeedRefresh],
@@ -1028,5 +1031,219 @@ describe('a failed install on an idle Home', () => {
     expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
     activate(next);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Round 5. A reload owed while a link waits is held back for a newer build;
+ * held, it must always have a way back. The link gets the newer build or the
+ * owed reload, and gives up only when it can have neither.
+ */
+describe('a reload owed and held for a link', () => {
+  type Reg = { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker };
+  const installingWorker = () => {
+    const w = fakeWorker();
+    w.state = 'installing';
+    return w;
+  };
+  /** The worker in the registration's slot fails, as the browser does it. */
+  const fails = (r: Reg, w: FakeWorker) =>
+    act(() => {
+      if (r.installing === w) r.installing = undefined;
+      if (r.waiting === w) r.waiting = undefined;
+      w.state = 'redundant';
+      w.dispatchEvent(new Event('statechange'));
+    });
+
+  it('A: takes the reload when the newer build fails to install after the check', async () => {
+    oweReload();
+    const w3 = installingWorker();
+    const r: Reg = { update, installing: w3 };
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, r as unknown as ServiceWorkerRegistration);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    fails(r, w3);
+    await act(async () => {});
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('B: takes the reload when the newer build fails before the check answers', async () => {
+    oweReload();
+    let answer: () => void = () => {};
+    update.mockImplementation(() => new Promise<void>((done) => (answer = done)));
+    const w3 = installingWorker();
+    const r: Reg = { update, installing: w3 };
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, r as unknown as ServiceWorkerRegistration);
+    await act(async () => {});
+    fails(r, w3);
+    expect(reload).not.toHaveBeenCalled();
+    await act(async () => answer());
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('C: applies a build waiting behind one that failed, without giving the link up', async () => {
+    const w2 = fakeWorker();
+    const r: Reg = { update, waiting: w2 };
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, r as unknown as ServiceWorkerRegistration);
+    await act(async () => {});
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    // A newer build takes the waiting slot, and the one applied goes.
+    const w3 = fakeWorker();
+    r.waiting = w3;
+    fails(r, w2);
+    await act(async () => {});
+    expect(onNoUpdate).not.toHaveBeenCalled();
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(2);
+    activate(w3);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('D: takes the reload with no signal, though a newer build is installing', async () => {
+    oweReload();
+    const r: Reg = { update, installing: installingWorker() };
+    const onNoUpdate = vi.fn();
+    const { rerender } = mount({ idle: false }, r as unknown as ServiceWorkerRegistration);
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    rerender(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    await act(async () => {});
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('E: takes the reload when the worker cannot be registered', async () => {
+    oweReload();
+    const onNoUpdate = vi.fn();
+    render(<UpdatePrompt reload={reload} linkWaiting onNoUpdate={onNoUpdate} />);
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
+    act(() => sw.onRegisterError?.(new Error('blocked')));
+    await act(async () => {});
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('still gives up when no reload is owed and the newer build fails', async () => {
+    const w3 = installingWorker();
+    const r: Reg = { update, installing: w3 };
+    const onNoUpdate = vi.fn();
+    mount({ linkWaiting: true, onNoUpdate }, r as unknown as ServiceWorkerRegistration);
+    await act(async () => {});
+    fails(r, w3);
+    await act(async () => {});
+    expect(onNoUpdate).toHaveBeenCalledTimes(1);
+    expect(onNoUpdate).toHaveBeenCalledWith('failed');
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The tap is judged when the takeover comes, against the screen as it is
+ * then — not by an effect that runs after the screen has been painted.
+ */
+describe('a tap on Update, judged at the takeover', () => {
+  /** Fires the takeover from a later sibling's layout effect: after this
+   *  render's layout effects, before its passive ones. */
+  function TakeOverNow({ when }: { when: boolean }) {
+    useLayoutEffect(() => {
+      if (when) sw.onNeedReload?.();
+    }, [when]);
+    return null;
+  }
+  const tree = (props: Props, fire: boolean) => (
+    <>
+      <UpdatePrompt reload={reload} {...props} />
+      <TakeOverNow when={fire} />
+    </>
+  );
+  const tapUpdate = () => act(() => screen.getByRole('button', { name: 'Update' }).click());
+
+  it('does not reload New Round when the takeover lands before the effects of moving there', () => {
+    const { rerender } = render(tree({ view: 'results' }, false));
+    act(() => captured?.('/sw.js', registration));
+    newBuildWaits();
+    tapUpdate();
+    rerender(tree({ view: 'setup' }, true));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload the scorecard when the takeover lands before the effects of going back to it', () => {
+    const { rerender } = render(tree({ view: 'results' }, false));
+    act(() => captured?.('/sw.js', registration));
+    newBuildWaits();
+    tapUpdate();
+    rerender(tree({ view: 'play', suppressed: true }, true));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload over a sheet opened on Home after the tap', () => {
+    // The once-a-minute limit was spent, so Home offers the build.
+    sessionStorage.setItem('trunk.autoUpdateAt', String(Date.now() - 5_000));
+    const { rerender } = render(tree({ view: 'home', idle: true }, false));
+    act(() => captured?.('/sw.js', registration));
+    newBuildWaits();
+    tapUpdate();
+    rerender(tree({ view: 'home', idle: false }, true));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('still reloads the screen the tap was made on', () => {
+    const { rerender } = render(tree({ view: 'results' }, false));
+    act(() => captured?.('/sw.js', registration));
+    newBuildWaits();
+    tapUpdate();
+    rerender(tree({ view: 'results' }, true));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the "Updating…" button', () => {
+  it('reads Update again, and works, back on the screen the tap was made on', async () => {
+    vi.useFakeTimers();
+    const r = { update } as { update: typeof update; waiting?: ServiceWorker };
+    r.waiting = waitingWorker;
+    const { rerender } = mount({ view: 'results' }, r as unknown as ServiceWorkerRegistration);
+    newBuildWaits();
+    act(() => screen.getByRole('button', { name: 'Update' }).click());
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1_000));
+    rerender(<UpdatePrompt reload={reload} view="setup" />);
+    // The build takes over while the user is on New Round: owed, not taken.
+    r.waiting = undefined;
+    newWorkerTakesOver();
+    expect(reload).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1_000));
+    rerender(<UpdatePrompt reload={reload} view="results" />);
+    const button = screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    act(() => button.click());
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a reload owed, refused, then a build that fails', () => {
+  it('leaves the banner up or takes the reload, never neither', async () => {
+    sessionStorage.setItem('trunk.autoUpdateAt', String(Date.now() - 5_000));
+    const r = { update } as { update: typeof update; waiting?: ServiceWorker };
+    const { rerender } = mount({ idle: false }, r as unknown as ServiceWorkerRegistration);
+    newWorkerTakesOver();
+    const v3 = fakeWorker();
+    r.waiting = v3;
+    newBuildWaits();
+    rerender(<UpdatePrompt reload={reload} idle />);
+    // The limit says no on Home: the banner offers it.
+    expect(banner()).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    act(() => {
+      r.waiting = undefined;
+      v3.state = 'redundant';
+      v3.dispatchEvent(new Event('statechange'));
+    });
+    expect(banner() !== null || reload.mock.calls.length === 1).toBe(true);
   });
 });

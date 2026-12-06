@@ -37,8 +37,32 @@ const LINK_WAIT = 30 * 1000;
  */
 const TAP_STANDS = 10 * 1000;
 
-/** True while a tap on Update made at `at` still counts as asking. */
-const tapStands = (at: number | null) => at !== null && Date.now() - at <= TAP_STANDS;
+/** A tap on Update: when, and on which screen. */
+interface Tap {
+  at: number;
+  view: string;
+  suppressed: boolean;
+  idle: boolean;
+}
+
+/**
+ * True while a tap on Update still counts as asking for the reload: within
+ * TAP_STANDS, on the screen it was made on, not scoring, and — for a tap
+ * made on an idle screen — still idle (no sheet opened over Home since).
+ */
+const tapCounts = (
+  tap: Tap | null,
+  now: { view: string; suppressed: boolean; idle: boolean }
+) =>
+  !!tap &&
+  Date.now() - tap.at <= TAP_STANDS &&
+  !now.suppressed &&
+  tap.view === now.view &&
+  (!tap.idle || now.idle);
+
+/** A worker that is still on its way: present and not failed (nor `failed`). */
+const live = (w: ServiceWorker | null | undefined, failed?: ServiceWorker) =>
+  w && w !== failed && w.state !== 'redundant' ? w : null;
 
 /**
  * At most one update applied without a tap per minute, remembered across the
@@ -120,15 +144,22 @@ interface Props {
  *   loop guard). Anywhere else, and when the guard says no, the banner offers
  *   it.
  * - The new build taking over: this tab reloads if it is on an idle Home, if
- *   a link is waiting, or if the user tapped Update here within TAP_STANDS on
- *   the same screen without starting to score. Otherwise the reload is owed:
- *   the banner offers it, and an idle Home or a waiting link takes it — but a
- *   link holds it back while a newer build is waiting or installing, or the
- *   registration has not said yet, and applies the newer build instead.
+ *   a link is waiting, or if the user tapped Update within TAP_STANDS and is
+ *   still on that screen — not scoring, and, for a tap on an idle Home, with
+ *   no sheet opened since. Otherwise the reload is owed: the banner offers
+ *   it, and an idle Home or a waiting link takes it.
+ * - A link and a reload owed: the link holds the reload back while a newer
+ *   build is waiting or installing, or the registration has not answered,
+ *   and applies the newer build instead. It is never left with neither: when
+ *   the newer build fails or turns out not to be there, when there is no
+ *   signal, or when the worker cannot be registered, it takes the owed
+ *   reload. It gives up ("could not check", "damaged", "connect") only when
+ *   it can have neither a newer build nor a reload owed.
  * - Later puts the banner away and withdraws a tap; it does not cancel what
  *   is owed or waiting, which a link that needs it still takes.
- * - A build that fails to install is offered no more, gives back a guard its
- *   own unasked apply spent, and ends a link's wait as "could not check".
+ * - A build that fails to install is offered no more and gives back a guard
+ *   its own unasked apply spent. A build waiting behind it is tried at once;
+ *   with none, and no reload owed, a waiting link ends as "could not check".
  *
  * Registration lives here (see `injectRegister: null` in vite.config.ts): this
  * component is mounted unconditionally by App, so the worker is registered on
@@ -151,22 +182,31 @@ export function UpdatePrompt({
   const [refused, setRefused] = useState(false);
   /** `update()` settled with a newer worker on its way, for `linkWaiting`. */
   const [found, setFound] = useState(false);
-  /** Counts failed installs, so a build already waiting behind one is tried. */
+  /**
+   * Counts the moments the waiting or installing build changed without the
+   * plugin saying so (an install failed, or the check found it gone), so the
+   * effects that read them run again.
+   */
   const [retry, setRetry] = useState(0);
+  /** Registering the worker failed: nothing newer can be had on this load. */
+  const [regFailed, setRegFailed] = useState(false);
   /**
-   * The user tapped Update in this tab, for the build on offer. Let go of
+   * The user tapped Update in this tab, for the build on offer, with the
+   * time and the screen it was made on. One value, which the button shows
+   * ("Updating…", not tappable again) and `takeOver()` judges, so the two
+   * cannot disagree.
+   *
+   * It stands for TAP_STANDS, and only on its own screen: it is let go of
    * when that build fails, when the user taps Later, when another build is
-   * offered, when the screen changes and when scoring starts: a takeover
-   * after any of those was not asked for, and must not reload a screen the
-   * user has since started typing on. Held as the time of the tap, which
-   * stands for TAP_STANDS only.
+   * offered, when the screen changes, when scoring starts and when a sheet
+   * opens over an idle Home — while the screen is being drawn, before any
+   * effect. `takeOver()` also checks the screen as it is at that moment, so
+   * a takeover arriving between the two still finds the tap for another
+   * screen and does not reload what the user has gone on to.
    */
-  const tapped = useRef<number | null>(null);
-  /**
-   * The same tap, as the banner shows it ("Updating…", not tappable again),
-   * with the screen it was made on: on any other it is gone.
-   */
-  const [tapShown, setTapShown] = useState<{ view: string; suppressed: boolean } | null>(null);
+  const [tap, setTap] = useState<Tap | null>(null);
+  /** The screen as last drawn, to see it change while the screen is drawn. */
+  const [drawn, setDrawn] = useState({ view, suppressed, idle, needRefresh: false });
   /** A reload, or the apply that leads to one, has been started here. */
   const started = useRef(false);
   /** `reload` has been called: the page is going, and the link with it. */
@@ -209,6 +249,7 @@ export function UpdatePrompt({
     // The plugin keeps the first callback it is given, so everything that
     // answers it is read through refs.
     onNeedReload: () => takeOver(),
+    onRegisterError: () => setRegFailed(true),
   });
 
   /**
@@ -235,11 +276,12 @@ export function UpdatePrompt({
     const own = started.current || !!watched.current?.unasked;
     unwatch();
     const now = latest.current;
-    if (mounted.current && (tapStands(tapped.current) || now.idle || now.linkWaiting)) {
+    if (mounted.current && (tapCounts(now.tap, now) || now.idle || now.linkWaiting)) {
       doReload();
       return;
     }
     // Whatever this tab applied is finished now: what is left is the reload.
+    if (mounted.current) setTap(null);
     ownApplyOwed.current = own;
     started.current = false;
     oweReload();
@@ -288,9 +330,9 @@ export function UpdatePrompt({
     void updateServiceWorker(true);
   };
 
-  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh, found });
+  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh, found, view, suppressed, tap });
   useLayoutEffect(() => {
-    latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh, found };
+    latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh, found, view, suppressed, tap };
   });
 
   // The listener from apply() goes with the prompt, and comes back if the
@@ -337,8 +379,7 @@ export function UpdatePrompt({
   const applyFailed = (failed?: ServiceWorker) => {
     const spent = started.current || !!watched.current?.unasked;
     started.current = false;
-    tapped.current = null;
-    setTapShown(null);
+    setTap(null);
     if (spent) {
       try {
         sessionStorage.removeItem(AUTO_KEY);
@@ -346,34 +387,49 @@ export function UpdatePrompt({
         // Storage that throws never held the guard.
       }
     }
-    const next = registration.current?.waiting;
-    if (!next || next === failed) setNeedRefresh(false);
+    const r = registration.current;
+    const next = live(r?.waiting, failed);
+    if (!next) setNeedRefresh(false);
     setRefused(false);
     setRetry((n) => n + 1);
+    // A link is given up on only when it can have nothing now: not a build
+    // waiting behind the failed one (the retry applies it), not a reload
+    // owed (the next render takes it, held no longer), and not another build
+    // still installing (the link's own limit ends that wait).
+    if (next || reloadOwed() || live(r?.installing, failed)) return;
     giveUp('failed');
   };
 
-  // A new build offered is a new takeover to answer, and not yet asked for.
+  // A new build offered is a new takeover to answer.
   useEffect(() => {
-    if (!needRefresh) return;
-    answered.current = false;
-    tapped.current = null;
+    if (needRefresh) answered.current = false;
   }, [needRefresh]);
 
-  // The user moved on from the screen the tap was made on, or started
-  // scoring: whatever they do there now is theirs, and a takeover must not
-  // reload it.
-  useEffect(() => {
-    tapped.current = null;
-  }, [view, suppressed]);
+  // The user moved on from the screen the tap was made on, started scoring,
+  // opened a sheet over an idle Home, or another build is on offer: the tap
+  // is gone, decided here while the screen is drawn (React's pattern for
+  // state that follows a prop), so no effect has to run first.
+  if (
+    drawn.view !== view ||
+    drawn.suppressed !== suppressed ||
+    drawn.idle !== idle ||
+    drawn.needRefresh !== needRefresh
+  ) {
+    const movedOn =
+      drawn.view !== view ||
+      drawn.suppressed !== suppressed ||
+      (drawn.idle && !idle) ||
+      (!drawn.needRefresh && needRefresh);
+    setDrawn({ view, suppressed, idle, needRefresh });
+    if (movedOn && tap) setTap(null);
+  }
 
   // The banner says "Updating…" for as long as the tap stands.
   useEffect(() => {
-    if (!tapShown) return;
-    const t = window.setTimeout(() => setTapShown(null), TAP_STANDS);
+    if (!tap) return;
+    const t = window.setTimeout(() => setTap(null), TAP_STANDS);
     return () => window.clearTimeout(t);
-  }, [tapShown]);
-  const tapPending = !!tapShown && tapShown.view === view && tapShown.suppressed === suppressed;
+  }, [tap]);
 
   /**
    * Ask the browser whether there is a newer build — on a timer, and whenever
@@ -418,11 +474,13 @@ export function UpdatePrompt({
    * applies the newer build instead — one reload, into the newest — and the
    * link's own time limits still end a wait that learns nothing.
    */
+  // With no signal, or no worker registered, nothing newer can arrive; the
+  // owed reload needs neither, since its build is already active.
   const holdOwed =
     linkWaiting &&
-    (known
-      ? !!(known.waiting || known.installing)
-      : 'serviceWorker' in navigator && navigator.onLine !== false);
+    navigator.onLine !== false &&
+    !regFailed &&
+    (known ? !!(live(known.waiting) || live(known.installing)) : 'serviceWorker' in navigator);
   const owing = (owed || (linkWaiting && reloadOwed())) && !holdOwed;
   /** A waiting build this tab would apply without a tap, right now. */
   const unasked = needRefresh && !owing && (idle || (linkWaiting && found));
@@ -451,7 +509,9 @@ export function UpdatePrompt({
     if (ownApplyOwed.current || mayUpdateUnasked()) doReload();
     else if (linkWaiting) giveUp('none');
     else setRefused(true);
-  }, [reloadsNow, linkWaiting]);
+    // retry: a failed install changes nothing the flags see, yet may leave
+    // the banner to be shown again or the reload to be taken.
+  }, [reloadsNow, linkWaiting, retry]);
 
   /**
    * Apply a waiting build without a tap, when nothing can be lost: on an idle
@@ -531,8 +591,12 @@ export function UpdatePrompt({
     };
     const settled = (checked: boolean) => () => {
       if (!current) return;
-      if (!(latest.current.needRefresh || known.waiting || known.installing)) {
-        giveUp(checked ? 'none' : 'failed');
+      if (!(latest.current.needRefresh || live(known.waiting) || live(known.installing))) {
+        // Nothing newer — but a reload owed may still open the link. It was
+        // held for what was waiting or installing at the last render, which
+        // has gone since without a render: draw again, and take it.
+        if (reloadOwed()) setRetry((n) => n + 1);
+        else giveUp(checked ? 'none' : 'failed');
         return;
       }
       if (known.waiting && !latest.current.needRefresh) setNeedRefresh(true);
@@ -575,14 +639,15 @@ export function UpdatePrompt({
             // unless a newer build is waiting behind the reload owed: that
             // one is applied, so the reload lands on the newest.
             onClick={() => {
-              tapped.current = Date.now();
-              setTapShown({ view, suppressed });
+              // A click's update is drawn before the event ends, so the tap
+              // reaches `latest` before any takeover can come.
+              setTap({ at: Date.now(), view, suppressed, idle });
               if (owed && !registration.current?.waiting) doReload();
               else apply(false);
             }}
-            disabled={tapPending}
+            disabled={!!tap}
           >
-            {tapPending ? 'Updating…' : 'Update'}
+            {tap ? 'Updating…' : 'Update'}
           </button>
           <button
             type="button"
@@ -592,8 +657,7 @@ export function UpdatePrompt({
             // A tap on Update before this is withdrawn, and the next takeover
             // is a new one to answer.
             onClick={() => {
-              tapped.current = null;
-              setTapShown(null);
+              setTap(null);
               answered.current = false;
               setNeedRefresh(false);
               setOwed(false);
