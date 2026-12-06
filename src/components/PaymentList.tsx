@@ -10,6 +10,7 @@ import {
   paymentCopyText,
   paymentKey,
   venmoUrl,
+  type PaidLedger,
   type Transaction,
 } from '../games/settlement';
 import { nameKey } from '../people';
@@ -36,6 +37,8 @@ interface Props {
   stakeMode?: StakeMode;
   /** Optional full net-by-player map (includes break-even players) for Bar Tab splitting. */
   netByName?: Record<string, number>;
+  /** Which keys in `paid` are this list's: 'drinks' only for a trip's drinks block. */
+  paidLedger?: PaidLedger;
 }
 
 const COPIED_MS = 2000;
@@ -63,6 +66,7 @@ export function PaymentList({
   label,
   stakeMode = 'cash',
   netByName,
+  paidLedger = 'cash',
 }: Props) {
   const isCash = stakeMode === 'cash';
   const [settleView, setSettleView] = useState<'direct' | 'bartab'>('direct');
@@ -118,8 +122,8 @@ export function PaymentList({
     );
   }
 
-  const everyoneSettled = allPaid(paid, transactions);
-  const recipients = [...new Set(transactions.filter((t) => !isPaid(paid, t)).map((t) => t.to))];
+  const everyoneSettled = allPaid(paid, transactions, paidLedger);
+  const recipients = [...new Set(transactions.filter((t) => !isPaid(paid, t, paidLedger)).map((t) => t.to))];
 
   const updateHandle = (name: string, raw: string) => {
     const saved = saveVenmoHandle(name, raw);
@@ -259,7 +263,7 @@ export function PaymentList({
           <div className="payment-rows">
             {transactions.map((t) => {
               const key = paymentKey(t);
-              const settled = isPaid(paid, t);
+              const settled = isPaid(paid, t, paidLedger);
               const amount = formatMoney(t.amount, stakeMode);
               const verb = isCash ? 'pays' : 'owes';
               const k = nameKey(t.to);

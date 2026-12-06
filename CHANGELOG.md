@@ -93,7 +93,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drinks counted as dollars while "Moved" was cash only; every dollar figure
   there is now cash only. Nothing stored changes. A trip payment marked paid
   while drinks were still in its total no longer matches the new, smaller
-  amount and shows as unpaid again.
+  amount and shows as unpaid again. A trip's drinks marks are saved in its
+  paid list with `drinks|` in front of the usual key, so settling "Bo owes Al
+  2 drinks" never ticks off "Bo pays Al $2", or the reverse; cash marks keep
+  the key they always had, and a single drinks round's marks are unchanged.
 - **Points rounds no longer talk about money.** A points round had no ATM
   award ("Bo funded the round") to give, and now gives none. A trip of only
   points rounds says "Played for points" on Home with "See the trip ›", not

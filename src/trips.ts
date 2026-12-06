@@ -265,7 +265,7 @@ export function tripSettleText(trip: Trip, ledger: TripLedger): string {
     if (transactions.length) {
       lines.push('');
       for (const t of transactions) {
-        const done = isPaid(trip.paid, t) ? (mode === 'cash' ? ' ✓ paid' : ' ✓ settled') : '';
+        const done = isPaid(trip.paid, t, mode) ? (mode === 'cash' ? ' ✓ paid' : ' ✓ settled') : '';
         const verb = mode === 'cash' ? 'pays' : 'owes';
         lines.push(`${t.from} ${verb} ${t.to} ${formatMoney(t.amount, mode)}${done}`);
       }

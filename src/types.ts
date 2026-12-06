@@ -385,7 +385,10 @@ export interface RoundEvent {
 export interface RoundTrip {
   id: string;
   name: string;
-  /** Settled transfer keys (`paymentKey`) on the trip's combined settle-up. */
+  /**
+   * Settled transfer keys (`paymentKey`) on the trip's combined settle-up: the
+   * cash payments' plain keys, and the drinks' keys with `drinks|` in front.
+   */
   paid?: string[];
   /** Optional Ryder Cup team competition across the trip's rounds. */
   cup?: TripCup;

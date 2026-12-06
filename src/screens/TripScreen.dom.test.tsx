@@ -268,6 +268,70 @@ describe('drinks rounds on a trip', () => {
     expect(listRounds().every((r) => r.trip?.paid?.length === 1)).toBe(true);
   });
 
+  describe('"Bo pays Al $2" beside "Bo owes Al 2 drinks"', () => {
+    // Two holes, Al alone low on both: $1 a skin and a drink a skin.
+    const pair = (paid?: string[]) => {
+      const two = (id: string, mode: 'cash' | 'drinks') => {
+        const r = round(id, { Al: 3, Bo: 5 });
+        const hs = r.holes.slice(0, 2);
+        return {
+          ...r,
+          holes: hs,
+          scores: Object.fromEntries(hs.map((h) => [h.number, r.scores[h.number]])),
+          options: { ...r.options, stakes: { skins: 1 }, stakeMode: mode },
+          ...(paid ? { trip: { ...TRIP, paid } } : {}),
+        };
+      };
+      return [two('a', 'cash'), two('b', 'drinks')];
+    };
+    const money = () => document.querySelector('.trip-settle') as HTMLElement;
+    const owed = () => document.querySelector('.trip-drinks') as HTMLElement;
+    const savedPaid = () => listRounds().map((r) => r.trip?.paid);
+
+    it('ticks one without the other, either way round, keeping keys it does not know', async () => {
+      // An older copy's list: a plain cash key for a payment no longer on the
+      // trip, which this screen must carry along untouched.
+      store(pair(['zz>yy:100']));
+      show();
+      expect(rows(money())).toEqual(['Bo pays Al$2']);
+      expect(rows(owed())).toEqual(['Bo owes Al2 drinks']);
+
+      await userEvent.click(within(owed()).getByRole('button', { name: 'Mark Bo owes Al 2 drinks as settled' }));
+      expect(within(owed()).getByText('Settled')).toBeTruthy();
+      expect(within(money()).queryByText('Paid')).toBeNull();
+      expect(within(money()).getByRole('button', { name: 'Mark Bo pays Al $2 as paid' })).toBeTruthy();
+      for (const p of savedPaid()) expect(p).toEqual(['zz>yy:100', 'drinks|bo>al:200']);
+
+      await userEvent.click(within(money()).getByRole('button', { name: 'Mark Bo pays Al $2 as paid' }));
+      for (const p of savedPaid()) expect(p).toEqual(['zz>yy:100', 'drinks|bo>al:200', 'bo>al:200']);
+
+      await userEvent.click(within(owed()).getByRole('button', { name: /Bo owes Al 2 drinks — settled/ }));
+      expect(within(owed()).queryByText('Settled')).toBeNull();
+      expect(within(money()).getByText('Paid')).toBeTruthy();
+      for (const p of savedPaid()) expect(p).toEqual(['zz>yy:100', 'bo>al:200']);
+    });
+
+    it('still shows a cash payment marked paid before drinks had their own key', () => {
+      store(pair(['bo>al:200']));
+      show();
+      expect(within(money()).getByText('Paid')).toBeTruthy();
+      expect(within(owed()).queryByText('Settled')).toBeNull();
+    });
+
+    it('keeps both kinds of mark through a rename of the trip', async () => {
+      store(pair(['bo>al:200', 'drinks|bo>al:200']));
+      show();
+      await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      const input = screen.getByRole('textbox', { name: 'Trip name' });
+      await userEvent.clear(input);
+      await userEvent.type(input, 'Pinehurst');
+      await userEvent.click(screen.getByRole('button', { name: 'Save name' }));
+      for (const r of listRounds()) {
+        expect(r.trip).toEqual({ id: 't1', name: 'Pinehurst', paid: ['bo>al:200', 'drinks|bo>al:200'] });
+      }
+    });
+  });
+
   it('has no money section on a trip played only for drinks', () => {
     store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
     show();

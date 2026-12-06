@@ -351,10 +351,36 @@ describe('drinks on a trip', () => {
   });
 
   it('marks a drinks debt settled from the trip’s paid list', () => {
-    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 2 })];
+    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 2 }, 'drinks')];
     const rounds = [{ ...drinks, trip: { ...MYRTLE, paid } }];
     const trip = findTrip(rounds, MYRTLE.id)!;
     expect(tripSettleText(trip, tripLedger(trip.rounds))).toContain('Bo owes Al 2 drinks ✓ settled');
+  });
+
+  describe('"Bo pays Al $2" and "Bo owes Al 2 drinks" on one trip', () => {
+    // Same pair, same direction, same number: the plain key would be one.
+    const two = skins('a', '2027-04-01', 2, 1, 'cash');
+    const twoDrinks = skins('b', '2027-04-02', 2, 1, 'drinks');
+    const text = (paid: string[]) => {
+      // The screen writes the trip's paid list to every round on it.
+      const on = (r: Round) => ({ ...r, trip: { ...MYRTLE, paid } });
+      const trip = findTrip([on(two), on(twoDrinks)], MYRTLE.id)!;
+      return tripSettleText(trip, tripLedger(trip.rounds));
+    };
+    const tx = { from: 'Bo', to: 'Al', amount: 2 };
+
+    it('ticks the drinks without ticking the cash', () => {
+      const t = text([paymentKey(tx, 'drinks')]);
+      expect(t).toContain('Bo owes Al 2 drinks ✓ settled');
+      expect(t).toMatch(/Bo pays Al \$2$/m);
+    });
+
+    it('ticks the cash without ticking the drinks, from a mark saved before drinks had their own key', () => {
+      // The plain key, exactly as every trip payment marked paid until now.
+      const t = text(['bo>al:200']);
+      expect(t).toContain('Bo pays Al $2 ✓ paid');
+      expect(t).toMatch(/Bo owes Al 2 drinks$/m);
+    });
   });
 
   it('writes a cash-only trip as it always has', () => {

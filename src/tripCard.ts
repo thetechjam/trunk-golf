@@ -206,7 +206,7 @@ export async function renderTripCard(
       y += 70;
     } else {
       for (const t of ledger.drinks.transactions) {
-        const settled = isPaid(trip.paid, t);
+        const settled = isPaid(trip.paid, t, 'drinks');
         const base = y + 40;
         const amount = formatMoney(t.amount, 'drinks');
         const rightText = settled ? `${amount} ✓ SETTLED` : amount;

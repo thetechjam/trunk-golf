@@ -26,7 +26,13 @@ import {
   tripSettleText,
   withTrip,
 } from '../trips';
-import { formatMoney, settlesUp, togglePaid, type Transaction } from '../games/settlement';
+import {
+  formatMoney,
+  settlesUp,
+  togglePaid,
+  type PaidLedger,
+  type Transaction,
+} from '../games/settlement';
 import { seatColor } from '../player';
 import { formatRoundDate } from '../roundDate';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -165,8 +171,10 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
     ]);
   };
 
-  const handleTogglePaid = (tx: Transaction) => {
-    const nextPaid = togglePaid(trip.paid, tx);
+  // The trip's drinks marks carry their own key, so "Bo owes Al 2 drinks"
+  // never ticks "Bo pays Al $2" off; every other key is kept as it was.
+  const handleTogglePaid = (tx: Transaction, ledger: PaidLedger = 'cash') => {
+    const nextPaid = togglePaid(trip.paid, tx, ledger);
     save(trip.rounds.map((r) => withTrip(r, metaOf({ paid: nextPaid }))));
   };
 
@@ -380,7 +388,7 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
               <PaymentList
                 transactions={ledger.transactions}
                 paid={trip.paid}
-                onTogglePaid={handleTogglePaid}
+                onTogglePaid={(tx) => handleTogglePaid(tx)}
                 label={trip.name}
                 netByName={Object.fromEntries(ledger.players.map((p) => [p.name, p.total]))}
               />
@@ -417,9 +425,10 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
           <PaymentList
             transactions={drinks.transactions}
             paid={trip.paid}
-            onTogglePaid={handleTogglePaid}
+            onTogglePaid={(tx) => handleTogglePaid(tx, 'drinks')}
             label={trip.name}
             stakeMode="drinks"
+            paidLedger="drinks"
           />
           {shareActions}
         </section>

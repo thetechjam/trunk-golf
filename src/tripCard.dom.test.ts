@@ -137,7 +137,7 @@ describe('the trip settle-up image', () => {
   });
 
   it('draws a drinks-only trip with no dollars and no money settlement', async () => {
-    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 45 })];
+    const paid = [paymentKey({ from: 'Bo', to: 'Al', amount: 45 }, 'drinks')];
     const drinks = as(tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 }, paid), 'drinks');
     const trip = findTrip([drinks], 't1')!;
     await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1');
@@ -148,6 +148,26 @@ describe('the trip settle-up image', () => {
     at('DRINKS OWED');
     at('45 drinks ✓ SETTLED');
     at('BO OWES AL');
+  });
+
+  it('ticks "Bo owes Al 45 drinks" without ticking "Bo pays Al $45", and the reverse', async () => {
+    const tx = { from: 'Bo', to: 'Al', amount: 45 };
+    const draw = async (paid: string[]) => {
+      drawn = [];
+      const cash = tripRound('a', 'Caledonia', '2026-10-01', { Al: 3, Bo: 5 }, paid);
+      const drinks = as(tripRound('b', 'True Blue', '2026-10-02', { Al: 3, Bo: 5 }, paid), 'drinks');
+      const trip = findTrip([cash, drinks], 't1')!;
+      await renderTripCard(trip, tripLedger(trip.rounds), 'Oct 1–2');
+      return drawn;
+    };
+    let d = await draw([paymentKey(tx, 'drinks')]);
+    expect(d).toContain('45 drinks ✓ SETTLED');
+    expect(d).toContain('$45');
+    expect(d.some((t) => t.includes('PAID'))).toBe(false);
+    d = await draw([paymentKey(tx)]);
+    expect(d).toContain('$45 ✓ PAID');
+    expect(d).toContain('45 drinks');
+    expect(d.some((t) => t.includes('SETTLED'))).toBe(false);
   });
 
   it('draws no drinks section on a cash-only trip', async () => {
