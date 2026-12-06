@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { linkStep, type LinkInput } from './linkWait';
 import { oweReload, reloadOwed, reloading } from './reloadOwed';
 
 /**
@@ -37,12 +38,13 @@ const LINK_WAIT = 30 * 1000;
  */
 const TAP_STANDS = 10 * 1000;
 
-/** A tap on Update: when, and on which screen. */
+/** A tap on Update: when, on which screen, and whether it applied a build. */
 interface Tap {
   at: number;
   view: string;
   suppressed: boolean;
   idle: boolean;
+  applying: boolean;
 }
 
 /**
@@ -73,20 +75,40 @@ const live = (w: ServiceWorker | null | undefined, failed?: ServiceWorker) =>
 const AUTO_KEY = 'trunk.autoUpdateAt';
 const AUTO_GAP = 60 * 1000;
 
-/** True, and remembered, when an automatic update may go ahead now. */
-function mayUpdateUnasked(): boolean {
+/** True when an automatic update may go ahead now; nothing is spent. */
+function guardOpen(): boolean {
   try {
     const at = Number(sessionStorage.getItem(AUTO_KEY));
     const now = Date.now();
-    if (at && now >= at && now - at < AUTO_GAP) return false;
-    sessionStorage.setItem(AUTO_KEY, String(now));
-    return true;
+    return !(at && now >= at && now - at < AUTO_GAP);
   } catch {
     // Storage that throws cannot remember the guard, and without the guard
     // nothing stops a loop. The banner is the safe answer.
     return false;
   }
 }
+
+/** True, and remembered, when an automatic update may go ahead now. */
+function mayUpdateUnasked(): boolean {
+  if (!guardOpen()) return false;
+  try {
+    sessionStorage.setItem(AUTO_KEY, String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What a link has learned while it waits; see linkWait.ts. */
+interface Wait {
+  /** The value of `linkWaiting` this belongs to: a new wait starts clean. */
+  on: boolean;
+  check: LinkInput['check'];
+  timeout: LinkInput['timeout'];
+  /** An install went redundant during this wait. */
+  failed: boolean;
+}
+const freshWait = (on: boolean): Wait => ({ on, check: 'pending', timeout: null, failed: false });
 
 /**
  * Why a waiting link gets no newer build. `none`: the server was asked and
@@ -139,27 +161,22 @@ interface Props {
  * Offers the new build, and applies it by itself only when nothing can be lost.
  *
  * Who may reload, and when:
- * - A new build waiting: applied without a tap on an idle Home, or for a link
- *   waiting on it once the check has found it, at most once a minute (the
- *   loop guard). Anywhere else, and when the guard says no, the banner offers
- *   it.
+ * - A new build waiting: applied without a tap on an idle Home, at most once
+ *   a minute (the loop guard). Anywhere else, and when the guard says no,
+ *   the banner offers it.
  * - The new build taking over: this tab reloads if it is on an idle Home, if
  *   a link is waiting, or if the user tapped Update within TAP_STANDS and is
  *   still on that screen — not scoring, and, for a tap on an idle Home, with
  *   no sheet opened since. Otherwise the reload is owed: the banner offers
- *   it, and an idle Home or a waiting link takes it.
- * - A link and a reload owed: the link holds the reload back while a newer
- *   build is waiting or installing, or the registration has not answered,
- *   and applies the newer build instead. It is never left with neither: when
- *   the newer build fails or turns out not to be there, when there is no
- *   signal, or when the worker cannot be registered, it takes the owed
- *   reload. It gives up ("could not check", "damaged", "connect") only when
- *   it can have neither a newer build nor a reload owed.
+ *   it, and an idle Home takes it.
+ * - A link waiting on a newer build: what it does next — wait, apply the
+ *   newer build, take a reload owed, or give up and why — is `linkStep` in
+ *   linkWait.ts, which has the rules. This component gathers its inputs and
+ *   asks again whenever one changes.
  * - Later puts the banner away and withdraws a tap; it does not cancel what
  *   is owed or waiting, which a link that needs it still takes.
  * - A build that fails to install is offered no more and gives back a guard
- *   its own unasked apply spent. A build waiting behind it is tried at once;
- *   with none, and no reload owed, a waiting link ends as "could not check".
+ *   its own unasked apply spent.
  *
  * Registration lives here (see `injectRegister: null` in vite.config.ts): this
  * component is mounted unconditionally by App, so the worker is registered on
@@ -180,12 +197,13 @@ export function UpdatePrompt({
   const [owed, setOwed] = useState(reloadOwed);
   /** The loop guard said no here, so the banner is the way to update. */
   const [refused, setRefused] = useState(false);
-  /** `update()` settled with a newer worker on its way, for `linkWaiting`. */
-  const [found, setFound] = useState(false);
+  /** What the link waiting now has learned; reset when a wait starts or ends. */
+  const [wait, setWait] = useState(() => freshWait(linkWaiting));
+  if (wait.on !== linkWaiting) setWait(freshWait(linkWaiting));
   /**
    * Counts the moments the waiting or installing build changed without the
-   * plugin saying so (an install failed, or the check found it gone), so the
-   * effects that read them run again.
+   * plugin saying so (an install failed or was replaced), so the effects
+   * that read them run again.
    */
   const [retry, setRetry] = useState(0);
   /** Registering the worker failed: nothing newer can be had on this load. */
@@ -266,10 +284,12 @@ export function UpdatePrompt({
    * Two signals can lead here for one takeover — the plugin's, and the
    * applied worker reaching `activated` (see `apply`) — so only the first is
    * answered, and the worker is watched no longer: Later between the two
-   * must not bring the banner back for the same takeover.
+   * must not bring the banner back for the same takeover. A link waiting is
+   * the exception: any takeover reloads it (once — see `doReload`), so one
+   * answered before the link came cannot hide one from another tab now.
    */
   const takeOver = () => {
-    if (answered.current) return;
+    if (answered.current && !(mounted.current && latest.current.linkWaiting)) return;
     answered.current = true;
     // An unasked apply still watched counts as this tab's own, even one a
     // link stopped waiting for. A tap's never does: it spent no guard.
@@ -330,15 +350,17 @@ export function UpdatePrompt({
     void updateServiceWorker(true);
   };
 
-  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, needRefresh, found, view, suppressed, tap });
+  const latest = useRef({ idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap });
   useLayoutEffect(() => {
-    latest.current = { idle, linkWaiting, reload, onNoUpdate, needRefresh, found, view, suppressed, tap };
+    latest.current = { idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap };
   });
 
   // The listener from apply() goes with the prompt, and comes back if the
   // prompt does: StrictMode unmounts and remounts once, after the apply has
-  // already run and will not run again.
-  useEffect(() => {
+  // already run and will not run again. A layout effect, so a takeover in
+  // the commit that replaces the prompt (App swaps it for an arrival screen)
+  // already finds it gone, and does not reload that screen.
+  useLayoutEffect(() => {
     mounted.current = true;
     const w = watched.current;
     w?.worker.addEventListener('statechange', w.onState);
@@ -349,18 +371,20 @@ export function UpdatePrompt({
     };
   }, []);
 
+  // Once only: the page is going, and whatever was watched with it.
   const doReload = () => {
+    if (reloaded.current) return;
+    unwatch();
     started.current = true;
     reloaded.current = true;
     reloading();
     latest.current.reload();
   };
 
-  // Once the page is reloading the fragment must stay where it is, so the
-  // build that loads next can open it. Only a waiting link is given up on:
-  // anywhere else there is nobody to tell, and the next link starts clean.
+  // Once per wait. Its one caller, the link effect, runs only for a waiting
+  // link and never after a reload, which needs the fragment left in place.
   const giveUp = (why: NoUpdate) => {
-    if (gaveUp.current || reloaded.current || !latest.current.linkWaiting) return;
+    if (gaveUp.current) return;
     gaveUp.current = true;
     latest.current.onNoUpdate?.(why);
   };
@@ -374,7 +398,7 @@ export function UpdatePrompt({
    *
    * The failed build is not offered any more (it is gone), and the next one
    * starts afresh: offered, or applied on an idle Home, as if none had
-   * failed. A build already waiting behind it is tried at once.
+   * failed. A link waiting is asked again (see linkWait.ts).
    */
   const applyFailed = (failed?: ServiceWorker) => {
     const spent = started.current || !!watched.current?.unasked;
@@ -387,17 +411,10 @@ export function UpdatePrompt({
         // Storage that throws never held the guard.
       }
     }
-    const r = registration.current;
-    const next = live(r?.waiting, failed);
-    if (!next) setNeedRefresh(false);
+    if (!live(registration.current?.waiting, failed)) setNeedRefresh(false);
     setRefused(false);
+    setWait((w) => (w.on ? { ...w, failed: true } : w));
     setRetry((n) => n + 1);
-    // A link is given up on only when it can have nothing now: not a build
-    // waiting behind the failed one (the retry applies it), not a reload
-    // owed (the next render takes it, held no longer), and not another build
-    // still installing (the link's own limit ends that wait).
-    if (next || reloadOwed() || live(r?.installing, failed)) return;
-    giveUp('failed');
   };
 
   // A new build offered is a new takeover to answer.
@@ -408,7 +425,9 @@ export function UpdatePrompt({
   // The user moved on from the screen the tap was made on, started scoring,
   // opened a sheet over an idle Home, or another build is on offer: the tap
   // is gone, decided here while the screen is drawn (React's pattern for
-  // state that follows a prop), so no effect has to run first.
+  // state that follows a prop), so no effect has to run first. A build
+  // offered while the tap's own apply is under way is most likely that very
+  // build, announced late: the tap stands.
   if (
     drawn.view !== view ||
     drawn.suppressed !== suppressed ||
@@ -419,7 +438,7 @@ export function UpdatePrompt({
       drawn.view !== view ||
       drawn.suppressed !== suppressed ||
       (drawn.idle && !idle) ||
-      (!drawn.needRefresh && needRefresh);
+      (!drawn.needRefresh && needRefresh && !tap?.applying);
     setDrawn({ view, suppressed, idle, needRefresh });
     if (movedOn && tap) setTap(null);
   }
@@ -464,28 +483,12 @@ export function UpdatePrompt({
     };
   }, []);
 
-  /**
-   * A reload this page owes. Later dismisses the banner, not the debt: a link
-   * that cannot open without the reload is a new reason to take it, and a
-   * link waits only where nothing can be lost. But not while a newer build is
-   * waiting or installing, or before the registration has said which: that
-   * reload would bring up the build the debt is for, which may not read the
-   * link either, and would spend the loop guard the newer one needs. The link
-   * applies the newer build instead — one reload, into the newest — and the
-   * link's own time limits still end a wait that learns nothing.
-   */
-  // With no signal, or no worker registered, nothing newer can arrive; the
-  // owed reload needs neither, since its build is already active.
-  const holdOwed =
-    linkWaiting &&
-    navigator.onLine !== false &&
-    !regFailed &&
-    (known ? !!(live(known.waiting) || live(known.installing)) : 'serviceWorker' in navigator);
-  const owing = (owed || (linkWaiting && reloadOwed())) && !holdOwed;
+  // A link waiting decides for itself, below: on its screen there is no
+  // banner, no idle Home, and nothing here acts for it.
   /** A waiting build this tab would apply without a tap, right now. */
-  const unasked = needRefresh && !owing && (idle || (linkWaiting && found));
+  const unasked = needRefresh && !owed && idle && !linkWaiting;
   /** A reload this tab owes and would take right now. */
-  const reloadsNow = owing && (idle || linkWaiting);
+  const reloadsNow = owed && idle && !linkWaiting;
 
   /**
    * The link was let go of (Go to Trunk) while its apply was still under way.
@@ -500,121 +503,176 @@ export function UpdatePrompt({
   }, [linkWaiting]);
 
   /**
-   * A reload this page owes, taken the moment it costs nothing. Declared
-   * before the apply below: with the new worker already in control there is
-   * nothing left to apply, and doing so would spend the loop guard first.
+   * A reload this page owes, taken on an idle Home the moment it costs
+   * nothing. Later dismisses the banner, not the debt. Declared before the
+   * apply below: with the new worker already in control there is nothing
+   * left to apply, and doing so would spend the loop guard first.
    */
   useEffect(() => {
     if (!reloadsNow || started.current) return;
     if (ownApplyOwed.current || mayUpdateUnasked()) doReload();
-    else if (linkWaiting) giveUp('none');
     else setRefused(true);
     // retry: a failed install changes nothing the flags see, yet may leave
     // the banner to be shown again or the reload to be taken.
-  }, [reloadsNow, linkWaiting, retry]);
+  }, [reloadsNow, retry]);
 
   /**
-   * Apply a waiting build without a tap, when nothing can be lost: on an idle
-   * Home, or for a link that needs it once `update()` has found it. When the
-   * guard says no, an idle Home shows the banner as before, and a waiting link
-   * is told there is nothing coming. Telling a worker this tab already applied
-   * to go ahead again is the same apply, not a new one, and spends nothing.
+   * Apply a waiting build without a tap on an idle Home, where nothing can be
+   * lost. When the guard says no, the banner offers it as before. Telling a
+   * worker this tab already applied to go ahead again is the same apply, not
+   * a new one, and spends nothing.
    */
   useEffect(() => {
     if (!unasked || started.current) return;
     const waiting = registration.current?.waiting;
     const again = !!waiting && watched.current?.worker === waiting && watched.current.unasked;
     if (!again && !mayUpdateUnasked()) {
-      if (linkWaiting) giveUp('none');
-      else setRefused(true);
+      setRefused(true);
       return;
     }
     started.current = true;
     apply(true);
     // apply() reads only refs and the plugin's stable updateServiceWorker.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unasked, linkWaiting, retry]);
+  }, [unasked, retry]);
 
   /**
-   * A link waiting on a newer build: no hope offline or without service
-   * workers, none if nothing newer has turned up by LINK_FIND, and no waiting
-   * past LINK_WAIT whatever is happening. Each wait starts clean, so a second
-   * unreadable link gets its own answer.
-   *
-   * Without service workers this page is the server's newest, so there is
-   * nothing newer to ask for. The two limits are a check that never answered
-   * and a build that never arrived: neither says anything about the link.
+   * The two time limits of a link's wait (see LINK_FIND and LINK_WAIT). They
+   * only say that time is up: `linkStep` decides what that means, so a
+   * reload owed is still taken. Losing or finding the signal is asked about
+   * at once too, as `navigator.onLine` changes without a render.
    */
   useEffect(() => {
     if (!linkWaiting) {
       gaveUp.current = false;
       return;
     }
-    if (navigator.onLine === false) {
-      giveUp('failed');
-      return;
-    }
-    if (!('serviceWorker' in navigator)) {
-      giveUp('none');
-      return;
-    }
-    const findBy = window.setTimeout(() => {
-      if (!latest.current.found && !latest.current.needRefresh) giveUp('failed');
-    }, LINK_FIND);
-    const endBy = window.setTimeout(() => giveUp('failed'), LINK_WAIT);
+    const passed = (timeout: 'find' | 'wait') => () =>
+      setWait((w) => (w.on ? { ...w, timeout: w.timeout === 'wait' ? 'wait' : timeout } : w));
+    const findBy = window.setTimeout(passed('find'), LINK_FIND);
+    const endBy = window.setTimeout(passed('wait'), LINK_WAIT);
+    const signal = () => setRetry((n) => n + 1);
+    window.addEventListener('online', signal);
+    window.addEventListener('offline', signal);
     return () => {
       window.clearTimeout(findBy);
       window.clearTimeout(endBy);
+      window.removeEventListener('online', signal);
+      window.removeEventListener('offline', signal);
     };
   }, [linkWaiting]);
 
   /**
    * Ask for the newer build as soon as both the link and the registration are
-   * here, in whichever order they arrive. A worker installing or already
-   * waiting means one is coming, and the apply above takes it from there;
-   * nothing means the link will not open on this phone today. A failed check
-   * still finds a build that already arrived, but finding nothing after one
-   * means only that nobody knows.
+   * here, in whichever order they arrive, and remember the answer for this
+   * wait: a newer build on its way, nothing, or no answer at all.
    *
    * A build waiting with no banner up is one the user put off with Later, or
    * one the plugin has not announced to this mount. Later was about the
    * banner; this link cannot open without the build, so it is offered again,
-   * and the apply above takes it. A build still installing
-   * is watched, so one that fails to install ends the wait at once.
+   * and stays offered if the user leaves the link for Home.
    */
   useEffect(() => {
     if (!linkWaiting || !known || navigator.onLine === false) return;
     let current = true;
-    let installing: ServiceWorker | null = null;
-    const onInstalling = () => {
-      if (installing?.state === 'redundant') applyFailed(installing);
-    };
-    const settled = (checked: boolean) => () => {
+    const settled = (answered: boolean) => () => {
       if (!current) return;
-      if (!(latest.current.needRefresh || live(known.waiting) || live(known.installing))) {
-        // Nothing newer — but a reload owed may still open the link. It was
-        // held for what was waiting or installing at the last render, which
-        // has gone since without a render: draw again, and take it.
-        if (reloadOwed()) setRetry((n) => n + 1);
-        else giveUp(checked ? 'none' : 'failed');
-        return;
-      }
-      if (known.waiting && !latest.current.needRefresh) setNeedRefresh(true);
-      if (!known.waiting && known.installing) {
-        installing = known.installing;
-        installing.addEventListener('statechange', onInstalling);
-      }
-      setFound(true);
+      const check = !answered ? 'failed' : live(known.waiting) || live(known.installing) ? 'found' : 'none';
+      if (live(known.waiting)) setNeedRefresh(true);
+      setWait((w) => (w.on ? { ...w, check } : w));
     };
     known.update().then(settled(true), settled(false));
     return () => {
       current = false;
-      installing?.removeEventListener('statechange', onInstalling);
-      setFound(false);
+      setWait((w) => ({ ...w, check: 'pending' }));
     };
-    // applyFailed and setNeedRefresh read only refs and stable setters.
+    // setNeedRefresh is the plugin's stable setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkWaiting, known]);
+
+  /**
+   * Watch every newer build a link could still get — the one waiting and the
+   * one installing, whichever is there now — for the whole wait, and ask
+   * `linkStep` again whenever one changes: it installs, fails, or another
+   * takes its place (the effect then runs again and watches that one). A
+   * worker `apply` is watching is its to answer; after the reload, nothing
+   * here matters any more.
+   */
+  useEffect(() => {
+    if (!linkWaiting || !known) return;
+    const workers = [live(known.waiting), live(known.installing)].filter((w) => w !== null);
+    const onState = (e: Event) => {
+      if (reloaded.current) return;
+      const w = e.target as ServiceWorker;
+      if (w.state === 'redundant' && watched.current?.worker !== w) {
+        if (!live(known.waiting)) setNeedRefresh(false);
+        setWait((s) => (s.on ? { ...s, failed: true } : s));
+      }
+      setRetry((n) => n + 1);
+    };
+    const onFound = () => setRetry((n) => n + 1);
+    workers.forEach((w) => w.addEventListener('statechange', onState));
+    // A plain object in tests; a real registration always has it.
+    known.addEventListener?.('updatefound', onFound);
+    return () => {
+      workers.forEach((w) => w.removeEventListener('statechange', onState));
+      known.removeEventListener?.('updatefound', onFound);
+    };
+    // setNeedRefresh is the plugin's stable setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkWaiting, known, retry, wait.check]);
+
+  /**
+   * A link waiting: ask `linkStep` what to do, and do it. Runs again on
+   * anything it reads changing: the registration, the check, a time limit,
+   * a build installing, failing or being offered, a failed registration.
+   */
+  useEffect(() => {
+    if (!linkWaiting || reloaded.current) return;
+    // An apply this tab has under way — this link's, or one an earlier link
+    // or Home started — counts as a build waiting, though its worker may have
+    // left the waiting slot to activate. It is waited for, not made again:
+    // `apply` would find nothing waiting and reload at once, and would make
+    // a tap's apply an unasked one.
+    const applying = !!watched.current;
+    // An unasked apply under way spent the guard for its reload; the reload
+    // owed, taken instead when it stalls, is the same one.
+    const paid = ownApplyOwed.current || !!watched.current?.unasked;
+    const input: LinkInput = {
+      online: navigator.onLine !== false,
+      serviceWorkers: 'serviceWorker' in navigator,
+      registration: regFailed ? 'failed' : known ? 'known' : 'pending',
+      check: wait.check,
+      waiting: applying || !!live(known?.waiting),
+      installing: !!live(known?.installing),
+      owed: reloadOwed(),
+      timeout: wait.timeout,
+      failed: wait.failed,
+      mayApply: applying || guardOpen(),
+      mayReload: paid || guardOpen(),
+    };
+    let step = linkStep(input);
+    // Spend the guard the step was allowed; storage that will not keep it
+    // is a refusal after all.
+    if (step === 'applyNewer' && !applying && !mayUpdateUnasked()) {
+      step = linkStep({ ...input, mayApply: false });
+    }
+    if (step === 'reloadOwed' && !paid && !mayUpdateUnasked()) {
+      step = linkStep({ ...input, mayReload: false });
+    }
+    if (step === 'wait') return;
+    if (step === 'applyNewer') {
+      if (applying) return;
+      started.current = true;
+      apply(true);
+    } else if (step === 'reloadOwed') {
+      doReload();
+    } else {
+      giveUp(step.giveUp);
+    }
+    // apply, doReload and giveUp read only refs and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkWaiting, known, regFailed, wait, needRefresh, owed, retry]);
 
   // Hidden while the app is about to update by itself, so it does not flash up
   // on Home for the moment that takes; back if the loop guard stops it.
@@ -641,8 +699,9 @@ export function UpdatePrompt({
             onClick={() => {
               // A click's update is drawn before the event ends, so the tap
               // reaches `latest` before any takeover can come.
-              setTap({ at: Date.now(), view, suppressed, idle });
-              if (owed && !registration.current?.waiting) doReload();
+              const reloads = owed && !registration.current?.waiting;
+              setTap({ at: Date.now(), view, suppressed, idle, applying: !reloads });
+              if (reloads) doReload();
               else apply(false);
             }}
             disabled={!!tap}
