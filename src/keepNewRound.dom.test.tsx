@@ -821,17 +821,21 @@ describe('Escape or Android Back with a link laid over New Round', () => {
   });
 });
 
-/** Traversals as a browser makes them: the navigator's own go() lands later. */
+/**
+ * Traversals as a browser makes them: the navigator's own go() lands later.
+ * `pushed`: entries pushed meanwhile, which Chromium's traversal goes under,
+ * to the entry it was aimed at when it was asked for.
+ */
 function holdJumps() {
   const real = window.history.go.bind(window.history);
   const held: number[] = [];
   const spy = vi.spyOn(window.history, 'go').mockImplementation((d?: number) => {
     held.push(d ?? 0);
   });
-  return () => {
+  return (pushed = 0) => {
     spy.mockRestore();
     act(() => {
-      for (const d of held.splice(0)) real(d);
+      for (const d of held.splice(0)) real(d - pushed);
     });
   };
 }
@@ -926,5 +930,167 @@ describe('a sheet held open while a link is laid over its screen', () => {
     expect(d.open).toBe(false);
     act(() => setCovered(false));
     expect(d.open).toBe(true);
+  });
+});
+
+const otherCourse: SavedCourse = { ...course, id: 'local002', name: 'Pebble Beach Links' };
+const courseCard = () => screen.queryByRole('heading', { name: 'A course was sent to you' });
+
+/**
+ * A link no build reads, arriving over New Round while another link is up:
+ * a notice for New Round. The link that is up is left as it was, its entry
+ * with it, and Back from it is one Back to New Round.
+ */
+describe('a link this copy cannot read, arriving over another link over New Round', () => {
+  const thenBack = async () => {
+    back();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  };
+
+  it('while the first is still opening', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    follow('#zzz=ABC');
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    expect(screen.getByText('Torrey Pines South')).toBeTruthy();
+    await thenBack();
+  });
+
+  it('while the first waits for an answer', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    follow('#zzz=ABC');
+    expect(courseCard()).toBeTruthy();
+    await thenBack();
+  });
+});
+
+/** A link followed in the tab, its popstate and hashchange in any order. */
+describe('a link into the open tab, whatever order its events come in', () => {
+  const orders: [string, (hash: string) => void][] = [
+    ['popstate, then hashchange', follow],
+    [
+      'hashchange, then popstate',
+      (hash) =>
+        act(() => {
+          window.history.pushState(null, '', `/${hash}`);
+          window.dispatchEvent(new HashChangeEvent('hashchange'));
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+        }),
+    ],
+    [
+      'hashchange alone',
+      (hash) =>
+        act(() => {
+          window.history.pushState(null, '', `/${hash}`);
+          window.dispatchEvent(new HashChangeEvent('hashchange'));
+        }),
+    ],
+  ];
+  it.each(orders)('%s: opens it, and one Back closes it', async (_, arrive) => {
+    await inNewRound();
+    arrive(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    back();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+});
+
+describe('a link turned down, and another arriving before its entry has gone', () => {
+  it('opens the second, from the fragment its hashchange carried', async () => {
+    const user = await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    const no = await screen.findByRole('button', { name: 'No thanks' });
+    const land = holdJumps();
+    await user.click(no);
+    // No thanks has asked for the first link's entry to go; before that
+    // lands, the second link: popstate now, its hashchange after the jump.
+    const hash = `#c=${await encodeCourse(otherCourse)}`;
+    act(() => {
+      window.history.pushState(null, '', `/${hash}`);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    });
+    land(1);
+    expect(window.location.hash).toBe('');
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: `${window.location.origin}/${hash}` }));
+    });
+    expect(await screen.findByText('Pebble Beach Links')).toBeTruthy();
+    back();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+  });
+});
+
+describe('Escape twice before the layer has gone', () => {
+  it('closes the link once: a link arriving next is not dropped with it', async () => {
+    await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    const land = holdJumps();
+    const layer = document.querySelector<HTMLDialogElement>('dialog.arrival-layer')!;
+    act(() => {
+      layer.dispatchEvent(new Event('cancel', { cancelable: true }));
+      layer.dispatchEvent(new Event('cancel', { cancelable: true }));
+    });
+    const hash = `#c=${await encodeCourse(otherCourse)}`;
+    act(() => {
+      window.history.pushState(null, '', `/${hash}`);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: window.location.href }));
+    });
+    land(1);
+    expect(await screen.findByText('Pebble Beach Links')).toBeTruthy();
+    back();
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+});
+
+describe('a round this phone has, whose answer could not be saved', () => {
+  it('leaves no "not saved" banner on New Round when put off', async () => {
+    const user = await inNewRound();
+    localStorage.setItem('press.rounds.v1', JSON.stringify([{ ...sent, updatedAt: 1 }]));
+    follow(`#r=${await encodeRound({ ...sent, updatedAt: 5, scores: { 1: { a1b2c3d4: 3, e5f6g7h8: 5 } } })}`);
+    await screen.findByRole('button', { name: 'Not now' });
+    const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    await user.click(screen.getByRole('button', { name: /Use theirs/ }));
+    expect(screen.getAllByText(/scores entered now/).length).toBeGreaterThan(0);
+    full.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    expect(screen.queryByText(/scores entered now/)).toBeNull();
+  });
+});
+
+describe('"Updating Trunk…" for a link that came while another’s entry was going', () => {
+  it('keeps the link in the address bar for the reload', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    follow(`#c=${await encodeCourse(course)}`);
+    const no = await screen.findByRole('button', { name: 'No thanks' });
+    const land = holdJumps();
+    await user.click(no);
+    follow('#zzz=ABC');
+    expect(screen.getByRole('heading', { name: 'Updating Trunk…' })).toBeTruthy();
+    // The first link's entry goes under the second's, which is put back on top.
+    land(1);
+    expect(screen.getByRole('heading', { name: 'Updating Trunk…' })).toBeTruthy();
+    expect(window.location.hash).toBe('#zzz=ABC');
+    expect(window.history.state).toEqual({ view: 'home', depth: 1, links: 1 });
   });
 });

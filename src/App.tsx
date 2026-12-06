@@ -31,7 +31,7 @@ import { useAnySheetOpen } from './components/Sheet';
 import { setCovered } from './cover';
 import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
-import { createNavigator } from './navigation';
+import { createNavigator, fragmentWatch } from './navigation';
 import { COURSE_KEY, LEAGUE_KEY, SHARE_KEY, decodeRound, sharedFromHash } from './shareLink';
 import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
 import { decodeCourse, courseClash, asSeparateCourse, type CourseClash } from './shareCourse';
@@ -375,26 +375,36 @@ export default function App() {
     incomingRef.current = incoming;
   }, [incoming]);
   /**
+   * The link that has been closed, until the next one: set at once, so a
+   * second close in the same moment (Escape's cancel and then close, a
+   * double tap) does nothing before React has taken the first one in.
+   */
+  const closed = useRef<Incoming>(null);
+  /**
+   * Whether the round's "not saved" banner was up before an answer about a
+   * round this phone has failed to write. Put back when that link is left.
+   */
+  const unsavedBefore = useRef<boolean | null>(null);
+  /**
    * The link on screen is closed as Back closes it: a decode still under way
    * is let go of, a link waiting on a newer build no longer waits, and a
-   * course that could not be saved is no longer this screen's to warn about.
+   * course or round the link could not save is no longer this screen's to
+   * warn about. False if it was closed already.
    */
   const letLinkGo = useCallback(() => {
+    const was = incomingRef.current;
+    if (!was || closed.current === was) return false;
+    closed.current = was;
     arrivals.current += 1;
     pendingShare.current = null;
     pendingLive.current = null;
     heldLink.current = null;
     setCourseUnsaved(false);
+    if (unsavedBefore.current !== null) setUnsaved(unsavedBefore.current);
+    unsavedBefore.current = null;
     setIncoming(null);
+    return true;
   }, []);
-  /**
-   * Fragments a fragment navigation has just brought, waiting on their
-   * hashchange. Only those are links arriving. A traversal (Back, Forward,
-   * or a jump of the navigator's) onto an entry that still carries one — a
-   * link put back to wait on a newer build, one this copy could not read —
-   * brings it into view with a hashchange too, and that is no link arriving.
-   */
-  const arrived = useRef<string[]>([]);
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -440,10 +450,12 @@ export default function App() {
     // gone before the link was even read.
     // An anchor that is no link (`#top`, a cut-off `#r=`) is a fragment
     // navigation too, and keeps the screen just the same.
+    const watch = fragmentWatch(nav, isLinkFragment);
     const onPop = (e: PopStateEvent) => {
-      if (e.state === null && window.location.hash) {
-        arrived.current = [...arrived.current.slice(-3), window.location.hash];
-        nav.stay(isLinkFragment(window.location.hash));
+      // A popstate with no state onto an entry that has one now was the
+      // fragment navigation's, and its hashchange came first and marked it.
+      if (e.state === null && (window.location.hash || window.history.state !== null)) {
+        if (window.location.hash) watch.pop(window.location.hash, window.history.state);
         return;
       }
       // Back with a link on screen closes the link and nothing else (a jump
@@ -451,7 +463,14 @@ export default function App() {
       // lands on the entry of the screen under it, or on a link's, which
       // goes on down to it. A link waiting on a newer build is out of the
       // address bar with its entry.
-      if (nav.handlePop(e.state) && incomingRef.current) letLinkGo();
+      if (nav.handlePop(e.state)) {
+        if (incomingRef.current) letLinkGo();
+      } else if (heldLink.current && window.location.hash !== heldLink.current) {
+        // A jump of the navigator's landed under "Updating Trunk…" and put
+        // the link's entry back on top without its fragment: back in the
+        // address bar, for the reload it waits on.
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + heldLink.current);
+      }
     };
     // Back from the back/forward cache: a jump on its way when the page was
     // put away may never land.
@@ -552,8 +571,17 @@ export default function App() {
     // reload could take away.
     let launch = true;
 
-    const open = () => {
-      const hash = window.location.hash;
+    /**
+     * `hash`: the fragment the link brought, as its hashchange carried it.
+     * The address bar may have moved on since (a jump of the navigator's
+     * landing in between), so it is read from there only at launch, and
+     * cleaned only if the fragment is still in it.
+     */
+    const open = (hash: string) => {
+      const strip = () => {
+        if (window.location.hash !== hash) return;
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      };
       // The link this page has already decoded and put back for the reload.
       // Nothing here should arrive twice for it, but opening it again would
       // put it back again: a loop, if anything ever did. Any other link lets
@@ -562,6 +590,26 @@ export default function App() {
       // An anchor that is no link (`#top`) leaves everything as it is,
       // a link still opening included.
       if (hash && !isLinkFragment(hash)) return;
+      // Shaped like one of ours, but not a kind this copy knows, while a
+      // reload would cost something (New Round half filled in, a round that
+      // did not save, another link waiting for an answer): refused with a
+      // notice on the screen, leaving the update to the user's tap. Before
+      // anything else, so a link still opening or waiting for an answer over
+      // the screen is left as it is. Its entry goes now; with a link over
+      // the screen it is that link's, and goes when that one does.
+      if (
+        hash &&
+        !eventFromHash(hash) &&
+        !liveFromHash(hash) &&
+        !sharedFromHash(hash) &&
+        unreadableLink(hash) &&
+        !(launch || idleRef.current)
+      ) {
+        strip();
+        setLinkNotice(BUSY_LINK);
+        if (!incomingRef.current) nav.dropLinks();
+        return;
+      }
       heldLink.current = null;
       if (hash) {
         // A new link: whatever the last one left is let go of. The payloads
@@ -572,14 +620,16 @@ export default function App() {
         pendingLive.current = null;
         setLinkNotice(null);
         setCourseUnsaved(false);
+        if (unsavedBefore.current !== null) setUnsaved(unsavedBefore.current);
+        unsavedBefore.current = null;
       }
       const seq = ++arrivals.current;
 
       // An event's board (`#event=CODE`). Nothing to fetch here: the board
       // reads the event itself, and says so when it has ended.
-      const event = eventFromHash(window.location.hash);
+      const event = eventFromHash(hash);
       if (event) {
-        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        strip();
         setEventCode(event);
         setIncoming(null);
         nav.goTo('event');
@@ -587,10 +637,10 @@ export default function App() {
       }
 
       // Live Link (`#live=CODE` for spectators, `#live=CODE&edit=TOKEN` for Cart 2).
-      const liveTarget = liveFromHash(window.location.hash) ?? pendingLive.current;
+      const liveTarget = liveFromHash(hash) ?? pendingLive.current;
       if (liveTarget) {
         pendingLive.current = liveTarget;
-        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        strip();
         if (!liveTarget.token) {
           pendingLive.current = null;
           setLiveCode(liveTarget.code);
@@ -644,25 +694,24 @@ export default function App() {
       // arrives, not when a decode finishes.
       const mayReload = launch || idleRef.current;
 
-      const shared = sharedFromHash(window.location.hash) ?? pendingShare.current;
+      const shared = sharedFromHash(hash) ?? pendingShare.current;
       if (!shared) {
         // Shaped like one of ours, but not a kind this copy knows: most likely
         // made by a newer Trunk than the one saved on this phone. It stays in
         // the address bar for the reload a newer build brings.
-        if (unreadableLink(window.location.hash)) {
-          if (mayReload) {
-            setIncoming({ state: 'updating', fallback: unreadableFallback(window.location.hash) });
-          } else {
-            window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-            setLinkNotice(BUSY_LINK);
-            // Shown on the screen, not over it: the link's entry goes now.
-            nav.dropLinks();
+        if (unreadableLink(hash)) {
+          // Waited on (a reload is free here, see above), held for the
+          // reload: back in the address bar if a jump took it out.
+          heldLink.current = hash;
+          if (window.location.hash !== hash) {
+            window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + hash);
           }
+          setIncoming({ state: 'updating', fallback: unreadableFallback(hash) });
         }
         return;
       }
       pendingShare.current = shared;
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      strip();
       setIncoming({ state: 'opening' });
 
       /**
@@ -734,26 +783,24 @@ export default function App() {
       });
     };
 
-    // Only a fragment a fragment navigation brought (see `arrived`). The
-    // fragment going lets a link held for a newer build go: arriving again
-    // later, it is a new arrival.
+    const watch = fragmentWatch(nav, isLinkFragment);
+    // A link arriving, not a fragment a traversal brought back (see
+    // createFragmentWatch). The fragment going lets a link held for a newer
+    // build go: arriving again later, it is a new arrival.
     const onHash = (e: HashChangeEvent) => {
       const hash = e.newURL ? new URL(e.newURL).hash : window.location.hash;
-      if (!hash) heldLink.current = null;
-      const at = arrived.current.indexOf(hash);
-      if (at < 0 || nav.jumping()) return;
-      arrived.current.splice(at, 1);
-      open();
+      if (!window.location.hash) heldLink.current = null;
+      if (watch.change(hash, { hash: window.location.hash, entry: window.history.state })) open(hash);
     };
 
-    open();
+    open(window.location.hash);
     launch = false;
     window.addEventListener('hashchange', onHash);
     return () => {
       live = false;
       window.removeEventListener('hashchange', onHash);
     };
-  }, [nav]);
+  }, [nav, letLinkGo]);
 
   const goTo = (next: View) => nav.goTo(next);
   const openTrip = (id: string) => {
@@ -934,8 +981,7 @@ export default function App() {
    * with it, so the next Back leaves the screen.
    */
   const dismiss = () => {
-    setIncoming(null);
-    nav.dropLinks();
+    if (letLinkGo()) nav.dropLinks();
   };
 
   /**
@@ -946,8 +992,7 @@ export default function App() {
    * and a fragment waiting on a newer build comes out of the address bar.
    */
   const backOut = () => {
-    if (!incomingRef.current) return;
-    letLinkGo();
+    if (!letLinkGo()) return;
     dropLink();
     nav.dropLinks();
   };
@@ -960,6 +1005,7 @@ export default function App() {
       // banner would claim the stored round is not saved.
       const mine = getRound(incomingRound.id);
       setUnsaved(false);
+      unsavedBefore.current = null;
       setIncoming(null);
       load(mine ?? incomingRound);
       nav.goTo('results');
@@ -969,7 +1015,9 @@ export default function App() {
     // the arriving card is still in `incoming` — rather than dropping it and
     // pretending the phone now holds it.
     const next = resolution.action === 'replace' ? incomingRound : forkRound(incomingRound);
+    if (unsavedBefore.current === null) unsavedBefore.current = unsaved;
     if (!persistRound(next)) return;
+    unsavedBefore.current = null;
     setIncoming(null);
     load(next);
     nav.goTo('results');

@@ -356,9 +356,10 @@ describe('a link tapped while Trunk is already open', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Trunk' })).toBeTruthy();
 
-    // As a browser does it: a popstate with no state for the entry the
-    // fragment navigation pushed, then the hashchange.
-    window.location.hash = `#r=${await encodeRound(sent)}`;
+    // As a browser does it: the fragment navigation pushes an entry with no
+    // state, fires popstate for it, then hashchange. (happy-dom's own hash
+    // setter pushes nothing.)
+    window.history.pushState(null, '', `/#r=${await encodeRound(sent)}`);
     window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
     window.dispatchEvent(new HashChangeEvent('hashchange'));
 
