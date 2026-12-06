@@ -8,6 +8,14 @@ import { SHARE_FORMAT, encodeRound, packRound, toPayload } from './shareLink';
 import { encodeCourse } from './shareCourse';
 import { encodeLeaguePreset } from './shareLeague';
 import { reloading } from './components/reloadOwed';
+import { checkScan } from './courses/scanGate';
+import { rawRowSet, rawScan } from './courses/scanFixtures';
+
+// No canvas in happy-dom: the photo is "prepared" as the bytes it came in as.
+vi.mock('./courses/scanImage', async (orig) => ({
+  ...(await orig<typeof import('./courses/scanImage')>()),
+  prepareScanImage: async (file: Blob) => new Blob([await file.arrayBuffer()], { type: 'image/jpeg' }),
+}));
 
 /**
  * A link arriving while New Round is half filled in.
@@ -171,6 +179,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'serviceWorker');
   window.history.replaceState(null, '', '/');
 });
@@ -441,5 +450,79 @@ describe('a fragment that is no link, followed over New Round', () => {
     follow(hash);
     expect(layerUp()).toBe(false);
     stillTyped();
+  });
+});
+
+/**
+ * Something on New Round that opens a sheet on its own, after a link is
+ * already laid over it. A sheet is a modal dialog: opened then, it would sit
+ * above the link and make it, and itself, unreachable. It waits for the link
+ * to go. happy-dom has no top layer, so this watches showModal; the stacking
+ * itself needs a real browser.
+ */
+describe('a sheet that opens on New Round while a link is over it', () => {
+  it('opens only once the link is gone', async () => {
+    const shown: string[] = [];
+    const real = HTMLDialogElement.prototype.showModal;
+    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) {
+      shown.push(this.getAttribute('aria-label') ?? this.className);
+      real.call(this);
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test-photo');
+    let answer!: (r: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((res) => (answer = res))));
+    const user = await inNewRound();
+    await user.click(screen.getByRole('button', { name: /^Course/ }));
+    const input = document.querySelector<HTMLInputElement>('.scan-card input[type="file"]')!;
+    await user.upload(input, new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'card.jpg', { type: 'image/jpeg' }));
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    shown.length = 0;
+    const g = checkScan(rawScan([rawRowSet()]));
+    await act(async () =>
+      answer(
+        new Response(JSON.stringify({ ok: true, courseName: g.courseName, rowSets: g.rowSets, model: 'haiku' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+    await waitFor(() => expect(document.querySelector('.sheet-backdrop')).not.toBeNull());
+    expect(shown.filter((d) => d !== 'arrival-layer')).toEqual([]);
+    expect(document.querySelector<HTMLDialogElement>('.sheet-backdrop')!.open).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    await waitFor(() => expect(document.querySelector<HTMLDialogElement>('.sheet-backdrop')!.open).toBe(true));
+    expect(shown.length).toBe(1);
+    stillTyped();
+  });
+});
+
+describe('voice setup on New Round when a link arrives', () => {
+  it('stops listening', async () => {
+    const stop = vi.fn();
+    class FakeSpeech {
+      lang = '';
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 1;
+      onresult = null;
+      onerror = null;
+      onend = null;
+      start() {}
+      stop = stop;
+      abort() {}
+    }
+    vi.stubGlobal('SpeechRecognition', FakeSpeech);
+    const user = await inNewRound();
+    await user.click(screen.getByRole('button', { name: 'Voice round setup' }));
+    expect(screen.getByRole('button', { name: 'Stop voice setup' })).toBeTruthy();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    expect(stop).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    expect(screen.getByRole('button', { name: 'Voice round setup' })).toBeTruthy();
   });
 });

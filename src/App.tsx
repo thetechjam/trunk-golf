@@ -28,6 +28,7 @@ import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { useAnySheetOpen } from './components/Sheet';
+import { setCovered } from './cover';
 import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
 import { createNavigator } from './navigation';
@@ -279,6 +280,7 @@ export default function App() {
   const [screensShown, setScreensShown] = useState(incoming === null);
   if (incoming === null && !screensShown) setScreensShown(true);
   const covered = incoming !== null && screensShown;
+  useLayoutEffect(() => setCovered(covered), [covered]);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM

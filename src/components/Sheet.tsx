@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { XIcon } from '../icons';
+import { useCovered } from '../cover';
 
 interface Props {
   title: string;
@@ -120,6 +121,14 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
   const closingRef = useRef(false);
   // Read through a ref so close() keeps one identity and the touch handlers
   // see the current value without re-subscribing.
+  /**
+   * An arriving link is laid over the screen this sheet is on. Opened now,
+   * the sheet would go into the top layer above the link and make it inert,
+   * while the screen it belongs to is inert under the link: nothing on the
+   * page could be reached. So a sheet that mounts then waits, closed, and
+   * opens once the link is gone. One already open stays as it is, under it.
+   */
+  const covered = useCovered();
   const lockedRef = useRef(locked);
   useLayoutEffect(() => {
     lockedRef.current = locked;
@@ -137,7 +146,7 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
     if (!d) return;
     // `if (!d.open)`: StrictMode invokes this twice, and showModal() on an
     // already-open dialog throws InvalidStateError.
-    if (!d.open) d.showModal();
+    if (!d.open && !covered) d.showModal();
     // showModal() alone does not reliably stop the page behind from scrolling,
     // and a short sheet over a long Setup screen chains its scroll straight
     // through to the page: the sheet holds still while the world moves under it.
@@ -151,7 +160,17 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
       clearTimeout(exitTimer.current);
       if (d.open) d.close();
     };
+    // Mount only; `covered` is read here for the first open, and the effect
+    // below opens a sheet that had to wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d || covered || d.open || closingRef.current) return;
+    d.showModal();
+    panel.current?.focus({ preventScroll: true });
+  }, [covered]);
 
   /**
    * Put focus at the top of the panel, on open and again whenever the sheet
