@@ -51,6 +51,14 @@ export interface Navigator<V extends string> {
   replace(view: V): void;
   /** Feed it `event.state` from a popstate listener. */
   handlePop(state: unknown): void;
+  /**
+   * The browser pushed an entry of its own and popped to it: a link followed
+   * in this tab is a fragment navigation, which does that, with no state on
+   * the entry. Not a Back, so the screen stays; the entry becomes this
+   * screen's, one deeper, so going Home still collapses every entry above
+   * the bottom one.
+   */
+  stay(): void;
 }
 
 export function createNavigator<V extends string>({
@@ -90,6 +98,11 @@ export function createNavigator<V extends string>({
     depth = typeof entry?.depth === 'number' ? entry.depth : 0;
     collapsePending = false;
     onView(next);
+  };
+
+  const stay = () => {
+    depth += 1;
+    history.replaceState({ view, depth } satisfies NavEntry, '');
   };
 
   const goTo = (next: V) => {
@@ -132,5 +145,5 @@ export function createNavigator<V extends string>({
     history.replaceState({ view: next, depth } satisfies NavEntry, '');
   };
 
-  return { start, goTo, replace, handlePop };
+  return { start, goTo, replace, handlePop, stay };
 }

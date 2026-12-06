@@ -527,6 +527,21 @@ describe('a link this copy cannot read, arriving mid-task', () => {
     expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
   });
 
+  it('does the same when followed in this tab, which pops a new entry first', async () => {
+    // A browser's fragment navigation: push an entry with no state, pop to
+    // it, then the hashchange. The pop is not Back and must not go Home.
+    await inNewRound();
+    act(() => {
+      window.history.pushState(null, '', '/#zzz=ABC');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    expect(updating()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
+  });
+
   it('lets the notice be dismissed', async () => {
     const user = await inNewRound();
     follow('#zzz=ABC');

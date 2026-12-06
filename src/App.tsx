@@ -116,6 +116,9 @@ const UNCHECKED_LINK =
  * fragment some other site put there, and was ignored before links waited.
  */
 const unreadableFallback = (hash: string) => (ourLinkKind(hash) ? DAMAGED_LINK : null);
+/** A fragment the link effect in App acts on: a link this copy reads, or one shaped like one. */
+const isLinkFragment = (hash: string) =>
+  !!(sharedFromHash(hash) || liveFromHash(hash) || eventFromHash(hash)) || unreadableLink(hash);
 /**
  * How long "Updating Trunk…" stands before it offers a way out to Home: as
  * long as the app gives a check for a newer build to answer. A build found
@@ -344,7 +347,13 @@ export default function App() {
   // Without this, the Android back gesture exits an installed PWA mid-round.
   useEffect(() => {
     nav.start();
-    const onPop = (e: PopStateEvent) => nav.handlePop(e.state);
+    // A link followed with Trunk open in this tab changes only the fragment.
+    // The browser pushes an entry for it, with no state, and pops to it
+    // before the hashchange the link effect below answers. That is not Back:
+    // read as one it went Home, and New Round, or whatever else was open, was
+    // gone before the link was even read.
+    const onPop = (e: PopStateEvent) =>
+      e.state === null && isLinkFragment(window.location.hash) ? nav.stay() : nav.handlePop(e.state);
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [nav]);
@@ -425,7 +434,9 @@ export default function App() {
    * hundreds of characters long, a refresh would re-open it over whatever the
    * user had moved on to, and it would otherwise be carried into the next link
    * shared from this page. Decoding is asynchronous, so the navigation below
-   * lands after the effect above has seeded the history stack.
+   * lands after the effect above has seeded the history stack. The entry
+   * keeps its state when the fragment goes: it is the screen's (see the
+   * popstate listener above), and Back to it lands there.
    */
   useEffect(() => {
     let live = true;
@@ -448,7 +459,7 @@ export default function App() {
       // reads the event itself, and says so when it has ended.
       const event = eventFromHash(window.location.hash);
       if (event) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
         setEventCode(event);
         setIncoming(null);
         nav.goTo('event');
@@ -459,7 +470,7 @@ export default function App() {
       const liveTarget = liveFromHash(window.location.hash) ?? pendingLive.current;
       if (liveTarget) {
         pendingLive.current = liveTarget;
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
         if (!liveTarget.token) {
           pendingLive.current = null;
           setLiveCode(liveTarget.code);
@@ -522,14 +533,14 @@ export default function App() {
           if (mayReload) {
             setIncoming({ state: 'updating', fallback: unreadableFallback(window.location.hash) });
           } else {
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
             setLinkNotice(BUSY_LINK);
           }
         }
         return;
       }
       pendingShare.current = shared;
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       setIncoming({ state: 'opening' });
 
       /**
@@ -547,7 +558,7 @@ export default function App() {
           shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
         heldLink.current = `#${key}=${shared.payload}`;
         window.history.replaceState(
-          null,
+          window.history.state,
           '',
           window.location.pathname + window.location.search + heldLink.current
         );
@@ -935,7 +946,7 @@ export default function App() {
     // does not wait on it again, and no longer held.
     const dropLink = () => {
       heldLink.current = null;
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     };
     return (
       // The prompt is the first child here as it is on the main screens, so

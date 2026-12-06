@@ -290,3 +290,39 @@ describe('replace', () => {
     expect(history.goCalls).toEqual([-2]);
   });
 });
+
+describe('stay', () => {
+  /** What a browser does for a link followed in this tab: push, then pop to it. */
+  const fragmentNavigation = (history: FakeHistory) => history.pushState(null);
+
+  it('keeps the screen and makes the entry the browser pushed its own', () => {
+    const { history, nav, painted } = setup();
+    nav.goTo('setup');
+    fragmentNavigation(history);
+    nav.stay();
+    expect(painted).toEqual(['setup']);
+    expect(history.state).toEqual({ view: 'setup', depth: 2 });
+  });
+
+  it('so Back from it stays on the same screen', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    fragmentNavigation(history);
+    nav.stay();
+    history.go(-1);
+    history.settle();
+    expect(view()).toBe('setup');
+  });
+
+  it('and going Home collapses it with the rest', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    fragmentNavigation(history);
+    nav.stay();
+    nav.goTo('home');
+    expect(history.goCalls).toEqual([-2]);
+    history.settle();
+    expect(history.index).toBe(0);
+    expect(view()).toBe('home');
+  });
+});
