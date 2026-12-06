@@ -526,3 +526,42 @@ describe('voice setup on New Round when a link arrives', () => {
     expect(screen.getByRole('button', { name: 'Voice round setup' })).toBeTruthy();
   });
 });
+
+/** What a link saved while a screen stayed mounted under it is on that screen. */
+describe('a screen under a link takes in what the link saved', () => {
+  const storedCourses = () =>
+    (JSON.parse(localStorage.getItem('press.courses.v1') ?? '[]') as SavedCourse[]).filter(
+      (c) => c.name === 'Torrey Pines South'
+    );
+
+  it('a course saved over New Round is in its saved courses, once', async () => {
+    const user = await inNewRound();
+    follow(`#c=${await encodeCourse(course)}`);
+    await user.click(await screen.findByRole('button', { name: 'Save this course' }));
+    stillTyped();
+    await user.click(screen.getByRole('button', { name: /^Course/ }));
+    expect(screen.getByRole('button', { name: 'Send Torrey Pines South to another phone' })).toBeTruthy();
+    // Typed by hand and saved again: the one saved by the link is found,
+    // not saved a second time beside it.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    await user.type(screen.getByLabelText('Course (optional)'), 'Torrey Pines South');
+    await user.click(screen.getByRole('button', { name: /Holes & pars/ }));
+    await user.click(await screen.findByRole('button', { name: /Save this course for next time/ }));
+    expect(storedCourses()).toHaveLength(1);
+  });
+
+  it('a league opened from a link while on Golf League is loaded there', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    await user.click(screen.getByRole('button', { name: /Golf League/ }));
+    expect(await screen.findByRole('heading', { name: 'Golf League' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load league preset Deerfield Thursday League' })).toBeNull();
+    follow(`#l=${await encodeLeaguePreset(league)}`);
+    await user.click(await screen.findByRole('button', { name: /Save & open Golf League/ }));
+    expect(layerUp()).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Golf League' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load league preset Deerfield Thursday League' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Deerfield Thursday League' })).toBeTruthy();
+  });
+});

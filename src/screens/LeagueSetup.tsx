@@ -1,5 +1,6 @@
 import { Suspense, useMemo, useRef, useState } from 'react';
 import { todayIso } from '../roundDate';
+import { useCovered } from '../cover';
 import type {
   Round,
   Player,
@@ -191,6 +192,17 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   const [pastRounds] = useState<Round[]>(() => listRounds());
   const [courses, setCourses] = useState<SavedCourse[]>(() => listCourses());
   const [presets, setPresets] = useState<SavedLeaguePreset[]>(() => listLeaguePresets());
+  // Read again as an arriving link goes: it may have saved a course or a
+  // league setup while this screen stayed mounted under it.
+  const covered = useCovered();
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (wasCovered !== covered) {
+    setWasCovered(covered);
+    if (!covered) {
+      setCourses(listCourses());
+      setPresets(listLeaguePresets());
+    }
+  }
   const aliases = useMemo(() => getAliases(), []);
 
   const leagueNights = useMemo(

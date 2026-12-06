@@ -138,6 +138,12 @@ export default function App() {
   const [standingsBack, setStandingsBack] = useState<'leagueSetup' | 'results' | 'history'>('leagueSetup');
   /** League preset arriving from a `#l=` link to load straight into LeagueSetup. */
   const [initialLeaguePreset, setInitialLeaguePreset] = useState<SavedLeaguePreset | null>(null);
+  /**
+   * Counts league setups opened from a link. Golf League reads its preset on
+   * mount, and it may already be the screen under the link: a new key mounts
+   * it again on the one just opened.
+   */
+  const [leagueOpens, setLeagueOpens] = useState(0);
   const [liveCode, setLiveCode] = useState<string | null>(null);
   /** Which event the Event board shows. */
   const [eventCode, setEventCode] = useState<string | null>(null);
@@ -954,6 +960,7 @@ export default function App() {
     setCourseUnsaved(false);
     setIncoming(null);
     setInitialLeaguePreset(active);
+    setLeagueOpens((n) => n + 1);
     load(null);
     nav.goTo('leagueSetup');
   };
@@ -1274,6 +1281,7 @@ export default function App() {
 
       {view === 'leagueSetup' && (
         <LeagueSetup
+          key={leagueOpens}
           initialPreset={initialLeaguePreset}
           onCancel={() => {
             setInitialLeaguePreset(null);
