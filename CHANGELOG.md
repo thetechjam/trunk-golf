@@ -111,7 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the build it applied is taking over no longer lets Home or a tap on
   Update reload into the old build first, nor into an older one owed; and
   a link given up on whose check answers late no longer answers for the
-  next link. It gives up only when it can have neither, and says the link
+  next link. In Safari, a link followed into a tab opened on the very first
+  visit, where the newer build takes over by itself without ever waiting,
+  is waited for and reloaded into instead of ending as "could not check". It gives up only when it can have neither, and says the link
   is damaged only when there is truly nothing newer on the phone and the
   server said so; otherwise that Trunk could not check. A failed install
   does not use up the once-a-minute limit, is not offered again, and lets
