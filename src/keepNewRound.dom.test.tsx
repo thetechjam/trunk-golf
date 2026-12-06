@@ -335,3 +335,28 @@ describe('a sheet open on New Round when a link arrives', () => {
     stillTyped();
   });
 });
+
+/**
+ * A tap on Update stands for ten seconds, for the screen it was made on. A
+ * link laid over that screen inside the ten seconds is not that screen: a
+ * build taking over then must not reload under the link or New Round.
+ */
+describe('a tap on Update just before a link arrives over New Round', () => {
+  it('does not reload when the build takes over under the link', async () => {
+    const user = await inNewRound();
+    const waiting = { ...registration, waiting: new EventTarget() };
+    await act(async () => registered?.('/sw.js', waiting as unknown as ServiceWorkerRegistration));
+    act(() => newBuild?.(true));
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    expect(applyUpdate).toHaveBeenCalled();
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    act(() => takeOver?.());
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    coveredNotLost();
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    stillTyped();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});

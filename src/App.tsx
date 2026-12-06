@@ -261,7 +261,9 @@ export default function App() {
     !linkingEventId &&
     !(incoming?.state === 'deciding' || incoming?.state === 'course' || incoming?.state === 'league');
   const idleRef = useRef(idle);
-  useEffect(() => {
+  // A layout effect, so a link arriving in the moment after a commit that left
+  // Home, or opened a sheet, never reads the Home that was.
+  useLayoutEffect(() => {
     idleRef.current = idle;
   }, [idle]);
 
