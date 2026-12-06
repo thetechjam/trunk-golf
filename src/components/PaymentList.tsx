@@ -39,6 +39,8 @@ interface Props {
   netByName?: Record<string, number>;
   /** Which keys in `paid` are this list's: 'drinks' only for a trip's drinks block. */
   paidLedger?: PaidLedger;
+  /** Said when there is nothing to pay. A trip's money says "Money all square" with drinks owed below. */
+  evenText?: string;
 }
 
 const COPIED_MS = 2000;
@@ -67,6 +69,7 @@ export function PaymentList({
   stakeMode = 'cash',
   netByName,
   paidLedger = 'cash',
+  evenText = 'Everyone\'s even',
 }: Props) {
   const isCash = stakeMode === 'cash';
   const [settleView, setSettleView] = useState<'direct' | 'bartab'>('direct');
@@ -117,7 +120,7 @@ export function PaymentList({
   if (transactions.length === 0) {
     return (
       <div className="payments">
-        <div className="all-even">Everyone's even</div>
+        <div className="all-even">{evenText}</div>
       </div>
     );
   }

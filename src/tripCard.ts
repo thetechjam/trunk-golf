@@ -105,6 +105,9 @@ export async function renderTripCard(
   // Only when cash rounds put money on the trip: a drinks-only, points-only
   // or unstaked trip is not "all square" in dollars, it has no dollars.
   const hasMoney = ledger.players.length > 0;
+  // Drinks owed below the money: their own section, and the money's even
+  // line must not call everyone even while drinks are still owed.
+  const hasDrinks = ledger.drinks.players.length > 0;
   if (hasMoney) {
     ctx.font = disp(500, 32);
     ctx.fillStyle = GOLD;
@@ -120,7 +123,7 @@ export async function renderTripCard(
       ctx.textAlign = 'center';
       // With drinks still to come below, "everyone's even" would be untrue.
       ctx.fillText(
-        ledger.drinks.rounds > 0 ? 'MONEY ALL SQUARE' : 'ALL SQUARE — EVERYONE’S EVEN',
+        hasDrinks ? 'MONEY ALL SQUARE' : 'ALL SQUARE — EVERYONE’S EVEN',
         W / 2,
         y + 36
       );
@@ -188,7 +191,7 @@ export async function renderTripCard(
   }
 
   // Drinks owed, apart from the money and counted in drinks.
-  if (ledger.drinks.players.length > 0) {
+  if (hasDrinks) {
     if (hasMoney) {
       y += 18;
       dashedRule(ctx, y, PAD, W - PAD);

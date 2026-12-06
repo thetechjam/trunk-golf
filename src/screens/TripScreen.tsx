@@ -392,6 +392,8 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
                 onTogglePaid={(tx) => handleTogglePaid(tx)}
                 label={trip.name}
                 netByName={Object.fromEntries(ledger.players.map((p) => [p.name, p.total]))}
+                // Not "everyone's even" with drinks still owed just below.
+                {...(drinks.players.length > 0 ? { evenText: 'Money all square' } : {})}
               />
               {drinks.players.length === 0 && shareActions}
             </>

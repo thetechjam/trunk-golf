@@ -602,6 +602,18 @@ export function Setup({
       vegas = r;
     }
 
+    // The trip's paid marks and cup as they are stored now, never as this
+    // screen last read them: another tab or a restore may have marked,
+    // cleared or turned something off since, and the new round, as the
+    // trip's newest, is the one the trip reads them from. A trip not in
+    // storage (being named now, or removed meanwhile) is its id and name.
+    const savedTrip = trip ? findTrip(listRounds(), trip.id) : null;
+    const tripOn: RoundTrip | null = savedTrip
+      ? tripMeta(savedTrip)
+      : trip
+        ? { id: trip.id, name: trip.name.trim() }
+        : null;
+
     const round: Round = {
       id: uid(),
       course: cs.course.trim() || undefined,
@@ -620,7 +632,7 @@ export function Setup({
       scores: {},
       wolf: {},
       presses: [],
-      ...(trip ? { trip } : {}),
+      ...(tripOn ? { trip: tripOn } : {}),
       ...(event
         ? { event: { name: event.name, pots: event.pots, ...(event.code ? { code: event.code } : {}) } }
         : {}),

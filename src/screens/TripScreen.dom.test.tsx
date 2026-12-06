@@ -368,6 +368,18 @@ describe('drinks rounds on a trip', () => {
     expect(byId().c).toEqual({ ...TRIP, paid: marks });
   });
 
+  it('says "Money all square", not "Everyone\'s even", when the cash is even and drinks are owed', () => {
+    store([round('a', { Al: 3, Bo: 5 }), round('b', { Al: 5, Bo: 3 }), drinks('c', { Al: 3, Bo: 5 })]);
+    show();
+    expect(document.querySelector('.trip-settle .all-even')?.textContent).toBe('Money all square');
+    expect(rows(document.querySelector('.trip-drinks')!)).toEqual(['Bo owes Al9 drinks']);
+    cleanup();
+    // Cash alone, even: as it always said.
+    store([round('a', { Al: 3, Bo: 5 }), round('b', { Al: 5, Bo: 3 })]);
+    show();
+    expect(document.querySelector('.trip-settle .all-even')?.textContent).toBe('Everyone\'s even');
+  });
+
   it('has no money section on a trip played only for drinks', () => {
     store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
     show();

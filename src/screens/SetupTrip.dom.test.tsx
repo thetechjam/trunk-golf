@@ -267,4 +267,63 @@ describe('a new round on a trip that has paid marks and a cup', () => {
     await user.click(screen.getByRole('button', { name: /Start Round/ }));
     expect(started[0].trip?.name).toBe('Bandon');
   });
+
+  // What another tab, or a restore, does to the trip while New Round is open.
+  const meanwhile = (trip: typeof marked | typeof TRIP | null) =>
+    store([round('a', { ...(trip ? { trip } : {}), updatedAt: Date.now() - 500 })]);
+  const startWith = async (user: ReturnType<typeof userEvent.setup>) => {
+    await name2(user);
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+  };
+
+  it('(a) takes no mark and no cup that were cleared in storage while it was open', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    store([round('a', { trip: marked, updatedAt: Date.now() - 1000 })]);
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
+    meanwhile(TRIP);
+    await startWith(user);
+    expect(started[0].trip).toEqual(TRIP);
+  });
+
+  it('(b) takes a mark added in storage while it was open', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    store([round('a', { trip: TRIP, updatedAt: Date.now() - 1000 })]);
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
+    meanwhile({ ...TRIP, paid: ['bo>al:1000'] } as typeof marked);
+    await startWith(user);
+    expect(started[0].trip).toEqual({ ...TRIP, paid: ['bo>al:1000'] });
+  });
+
+  it('(c) carries only the id and name of a trip gone from storage while it was open', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    store([round('a', { trip: marked, updatedAt: Date.now() - 1000 })]);
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} />);
+    meanwhile(null);
+    await startWith(user);
+    expect(started[0].trip).toEqual(TRIP);
+  });
+
+  it('(d) carries the id and name of a trip being named', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} startTrip />);
+    await user.type(nameField()!, ' Bandon ');
+    await startWith(user);
+    expect(Object.keys(started[0].trip!).sort()).toEqual(['id', 'name']);
+    expect(started[0].trip!.name).toBe('Bandon');
+  });
+
+  it('(e) started from the trip screen, carries the trip’s current marks and cup', async () => {
+    const user = userEvent.setup();
+    const started: Round[] = [];
+    store([round('a', { trip: marked, updatedAt: Date.now() - 1000 })]);
+    // What "Start next round" hands over.
+    render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} initialTrip={marked} />);
+    await startWith(user);
+    expect(started[0].trip).toEqual(marked);
+  });
 });
+

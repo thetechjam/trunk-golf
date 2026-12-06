@@ -60,8 +60,9 @@ export function listTrips(rounds: Round[]): Trip[] {
       // rename last wrote, should a copy from before it arrive by link.
       // Its paid marks and cup too: a round with none on it is the trip with
       // none, since clearing them rewrites every round, and an older round
-      // still holding them must not bring them back. A round joining the trip
-      // carries them (`tripMeta`), so it does not clear them by being newest.
+      // still holding them must not bring them back. A round started on or
+      // added to the trip on this phone carries them (`tripMeta`), so it does
+      // not clear them by being newest.
       const named = [...list].sort((a, b) => b.updatedAt - a.updatedAt)[0];
       const paid = named.trip?.paid?.length ? named.trip.paid : undefined;
       const cup = named.trip?.cup;
@@ -225,8 +226,9 @@ export function tripLedger(rounds: Round[]): TripLedger {
 
 /**
  * Everything a round stores about its trip: id, name, paid marks and cup.
- * A round joining a trip takes all of it, not just `{ id, name }`: the newest
- * round is the one an older copy of the app reads them from.
+ * A round joining a trip takes all of it, not just `{ id, name }`: the trip
+ * reads its marks and cup from its most recently touched round (`listTrips`),
+ * which a new round is.
  */
 export function tripMeta(trip: RoundTrip): RoundTrip {
   const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
