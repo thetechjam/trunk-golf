@@ -1013,6 +1013,7 @@ export default function App() {
               incoming={incoming.round}
               arrival={incoming.arrival}
               onResolve={(resolution) => resolve(incoming.round, resolution)}
+              onNotNow={dismiss}
             />
           </Suspense>
         </>

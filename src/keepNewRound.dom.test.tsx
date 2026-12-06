@@ -565,3 +565,19 @@ describe('a screen under a link takes in what the link saved', () => {
     expect(screen.getByRole('heading', { name: 'Deerfield Thursday League' })).toBeTruthy();
   });
 });
+
+describe('a round this phone has, arriving over New Round', () => {
+  it('can be put off with Not now, changing nothing', async () => {
+    const user = await inNewRound();
+    const mine = { ...sent, updatedAt: 1 };
+    localStorage.setItem('press.rounds.v1', JSON.stringify([mine]));
+    follow(`#r=${await encodeRound({ ...sent, updatedAt: 5, scores: { 1: { a1b2c3d4: 3, e5f6g7h8: 5 } } })}`);
+    await user.click(await screen.findByRole('button', { name: 'Not now' }));
+    expect(layerUp()).toBe(false);
+    stillTyped();
+    expect(JSON.parse(localStorage.getItem('press.rounds.v1')!)).toEqual([mine]);
+    // Its history entry went with it: Back leaves New Round.
+    back();
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+  });
+});
