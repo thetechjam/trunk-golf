@@ -415,7 +415,10 @@ describe('a link from a newer Trunk, gone from the address bar and followed agai
     // The link leaves the address bar, then the same link again.
     fragmentGoes();
     follow(newer);
-    for (let i = 0; i < 20; i++) await act(async () => {});
+    // Decoded and put back in the address bar to wait: however long the
+    // decode takes on a busy machine.
+    for (let i = 0; i < 500 && window.location.hash !== newer; i++) await act(async () => {});
+    expect(window.location.hash).toBe(newer);
     expect(updating()).not.toBeNull();
     act(() => vi.advanceTimersByTime(6_000));
     // Twelve seconds since the first arrival, six since this one.
