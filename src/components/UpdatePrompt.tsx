@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { linkStep, type LinkInput } from './linkWait';
-import { oweReload, reloadOwed, reloading } from './reloadOwed';
+import { notePageWorker, oweReload, pageWorker, reloadOwed, reloading } from './reloadOwed';
 
 /**
  * How often to ask whether there is a new build, on top of asking every time
@@ -61,6 +61,14 @@ const tapCounts = (
   !now.suppressed &&
   tap.view === now.view &&
   (!tap.idle || now.idle);
+
+/** An applied worker being watched: see `watched` in UpdatePrompt. */
+interface Watched {
+  worker: ServiceWorker;
+  onState: () => void;
+  unasked: boolean;
+  timer: number;
+}
 
 /** A worker that is still on its way: present and not failed (nor `failed`). */
 const live = (w: ServiceWorker | null | undefined, failed?: ServiceWorker) =>
@@ -202,12 +210,6 @@ export function UpdatePrompt({
   reload = () => window.location.reload(),
 }: Props) {
   const registration = useRef<ServiceWorkerRegistration | null>(null);
-  /**
-   * The worker of the build this page came with: its controller, or the one
-   * active when it registered. Null when there was neither (see
-   * `takingOverAlone`).
-   */
-  const pageWorker = useRef<ServiceWorker | null>(null);
   // The same registration again, as state, for the one effect that has to
   // wait for it: a link can be on screen before the worker has registered.
   const [known, setKnown] = useState<ServiceWorkerRegistration | null>(null);
@@ -265,17 +267,49 @@ export function UpdatePrompt({
    */
   const answered = useRef(false);
   /**
-   * The worker this tab applied, the listener waiting on its state, and
-   * whether the apply was unasked — one that spent the loop guard — or a tap.
+   * The worker this tab applied, the listener waiting on its state, whether
+   * the apply was unasked — one that spent the loop guard — or a tap, and the
+   * timer that gives it LINK_WAIT to take over or fail.
    */
-  const watched = useRef<{ worker: ServiceWorker; onState: () => void; unasked: boolean } | null>(
-    null
-  );
-  /** Stop watching the applied worker: its takeover is answered, or it failed. */
+  const watched = useRef<Watched | null>(null);
+  /**
+   * Listen to the applied worker, and give it LINK_WAIT. A worker that stalls
+   * — never `activated`, never `redundant` — must not hold everything that
+   * waits on it for good: Home with a reload owed, a tap on Update, the next
+   * link. The same limit a link gives a build that never takes over.
+   */
+  const arm = (w: Watched) => {
+    w.worker.addEventListener('statechange', w.onState);
+    w.timer = window.setTimeout(() => stalled(w.worker), LINK_WAIT);
+  };
+  const disarm = (w: Watched) => {
+    w.worker.removeEventListener('statechange', w.onState);
+    window.clearTimeout(w.timer);
+  };
+  /** Stop watching the applied worker: its takeover is answered, it failed, or it stalled. */
   const unwatch = () => {
     const w = watched.current;
-    w?.worker.removeEventListener('statechange', w.onState);
+    if (w) disarm(w);
     watched.current = null;
+  };
+  /**
+   * The applied worker has had LINK_WAIT and neither took over nor failed:
+   * the apply is over, and what waited on it goes ahead — a reload owed, the
+   * banner, a tap. Nothing reloaded, but the guard an unasked apply spent is
+   * not given back: a worker that stalls once may stall on the next load
+   * too, and the guard is what stops that becoming a loop. What it paid for
+   * stays this page's, as when its build takes over while the user is busy
+   * (see `takeOver`): the reload owed, taken instead, is the same update.
+   * That credit dies with the page, so it pays for one reload at most.
+   */
+  const stalled = (worker: ServiceWorker) => {
+    if (!mounted.current || watched.current?.worker !== worker) return;
+    const { unasked } = watched.current;
+    unwatch();
+    ownApplyOwed.current = ownApplyOwed.current || unasked;
+    started.current = false;
+    setTap(null);
+    setRetry((n) => n + 1);
   };
 
   const {
@@ -283,7 +317,9 @@ export function UpdatePrompt({
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW: (_swUrl, r) => {
-      pageWorker.current = navigator.serviceWorker?.controller ?? r?.active ?? null;
+      // Once per page load (see reloadOwed.ts): a second registration, or a
+      // mount after an arrival screen, may find a newer worker here.
+      notePageWorker(navigator.serviceWorker?.controller ?? r?.active ?? r?.waiting ?? r?.installing ?? null);
       registration.current = r ?? null;
       setKnown(r ?? null);
     },
@@ -367,19 +403,27 @@ export function UpdatePrompt({
    * so a newer one has nobody to wait for: it never waits, and no
    * controllerchange tells this page when it has taken over.
    *
-   * Newer than the page means another worker than `pageWorker`. When the
-   * page had neither a controller nor an active worker when it registered
-   * (its own build was still installing), the first worker seen active is
-   * taken for the page's own: a reload into it would be no newer.
+   * Newer than the page means another worker than `pageWorker`, the one it
+   * came with — noted when it registered, even if it was still installing
+   * then. When the page had no worker at all to note, the first worker seen
+   * active is taken for the page's own: a reload into it would be no newer.
    */
   const takingOverAlone = (r: ServiceWorkerRegistration | null) => {
     const w = r?.active;
     if (!w || w.state === 'redundant' || w === watched.current?.worker) return null;
-    if (!pageWorker.current) {
-      pageWorker.current = w;
+    if (!pageWorker()) {
+      notePageWorker(w);
       return null;
     }
-    return w === pageWorker.current ? null : w;
+    return w === pageWorker() ? null : w;
+  };
+  /**
+   * A newer build installing. On the very first visit the worker installing
+   * may be the page's own build, still precaching: that one is no newer.
+   */
+  const newerInstalling = (r: ServiceWorkerRegistration | null) => {
+    const w = live(r?.installing);
+    return w && w !== pageWorker() ? w : null;
   };
   /** A newer worker took over by itself: the reload into it is owed. */
   const tookOverAlone = (r: ServiceWorkerRegistration) => {
@@ -391,7 +435,8 @@ export function UpdatePrompt({
   const apply = (unasked: boolean) => {
     answered.current = false;
     const r = registration.current;
-    const waiting = r?.waiting;
+    // One already failed is not waiting: nothing would ever answer for it.
+    const waiting = live(r?.waiting);
     if (r && !waiting) {
       doReload();
       return;
@@ -403,10 +448,11 @@ export function UpdatePrompt({
         else if (waiting.state === 'redundant') applyFailed(waiting);
         else return;
         waiting.removeEventListener('statechange', onState);
-        if (watched.current?.worker === waiting) watched.current = null;
+        if (watched.current?.worker === waiting) unwatch();
       };
-      waiting.addEventListener('statechange', onState);
-      watched.current = { worker: waiting, onState, unasked };
+      const w: Watched = { worker: waiting, onState, unasked, timer: 0 };
+      arm(w);
+      watched.current = w;
     }
     void updateServiceWorker(true);
   };
@@ -416,20 +462,22 @@ export function UpdatePrompt({
     latest.current = { idle, linkWaiting, reload, onNoUpdate, view, suppressed, tap, wait: wait.id };
   });
 
-  // The listener from apply() goes with the prompt, and comes back if the
-  // prompt does: StrictMode unmounts and remounts once, after the apply has
-  // already run and will not run again. A layout effect, so a takeover in
-  // the commit that replaces the prompt (App swaps it for an arrival screen)
-  // already finds it gone, and does not reload that screen.
+  // The listener and the time limit from apply() go with the prompt, and come
+  // back if the prompt does: StrictMode unmounts and remounts once, after the
+  // apply has already run and will not run again. A layout effect, so a
+  // takeover in the commit that replaces the prompt (App swaps it for an
+  // arrival screen) already finds it gone, and does not reload that screen.
   useLayoutEffect(() => {
     mounted.current = true;
     const w = watched.current;
-    w?.worker.addEventListener('statechange', w.onState);
+    if (w) arm(w);
     return () => {
       mounted.current = false;
       const left = watched.current;
-      left?.worker.removeEventListener('statechange', left.onState);
+      if (left) disarm(left);
     };
+    // arm and disarm read only refs and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Once only: the page is going, and whatever was watched with it.
@@ -570,10 +618,11 @@ export function UpdatePrompt({
    * left to apply, and doing so would spend the loop guard first.
    */
   useEffect(() => {
-    // Not while a newer build this tab applied is taking over: reloading now
-    // would land on the older one. Its activation reloads Home; its failure
+    // Not while a newer build this tab applied is on its way — still waiting
+    // or already taking over: reloading now would land on the older one. Its
+    // activation reloads Home; its failure, or its stalling past LINK_WAIT,
     // comes back here (retry).
-    if (!reloadsNow || started.current || activating()) return;
+    if (!reloadsNow || started.current || watched.current) return;
     if (ownApplyOwed.current || mayUpdateUnasked()) doReload();
     else setRefused(true);
     // retry: a failed install changes nothing the flags see, yet may leave
@@ -588,7 +637,7 @@ export function UpdatePrompt({
    */
   useEffect(() => {
     if (!unasked || started.current || activating()) return;
-    const waiting = registration.current?.waiting;
+    const waiting = live(registration.current?.waiting);
     const again = !!waiting && watched.current?.worker === waiting && watched.current.unasked;
     if (!again && !mayUpdateUnasked()) {
       setRefused(true);
@@ -648,8 +697,17 @@ export function UpdatePrompt({
       // Only the latest call, for the wait on now, while a link still waits
       // here (read from `latest`, current from the commit that ended it).
       const now = latest.current;
-      if (checking.current !== call || !mounted.current || !now.linkWaiting || now.wait !== call.wait) return;
-      const newer = live(known.waiting) || live(known.installing) || takingOverAlone(known);
+      // Nor for a registration since replaced, which may happen offline,
+      // where no new check takes this one's place.
+      if (
+        checking.current !== call ||
+        !mounted.current ||
+        !now.linkWaiting ||
+        now.wait !== call.wait ||
+        registration.current !== call.of
+      )
+        return;
+      const newer = live(known.waiting) || newerInstalling(known) || takingOverAlone(known);
       const check = !answered ? 'failed' : newer ? 'found' : 'none';
       if (live(known.waiting)) setNeedRefresh(true);
       if (tookOverAlone(known)) setOwed(true);
@@ -672,7 +730,7 @@ export function UpdatePrompt({
    */
   useEffect(() => {
     if (!linkWaiting || !known) return;
-    const workers = [live(known.waiting), live(known.installing), takingOverAlone(known)].filter(
+    const workers = [live(known.waiting), newerInstalling(known), takingOverAlone(known)].filter(
       (w) => w !== null
     );
     const onState = (e: Event) => {
@@ -721,7 +779,7 @@ export function UpdatePrompt({
       // An answer from a registration since replaced does not count.
       check: wait.checkOf === known ? wait.check : 'pending',
       waiting: applying || !!live(known?.waiting),
-      installing: !!live(known?.installing),
+      installing: !!newerInstalling(known),
       activating: !!alone && alone.state !== 'activated',
       owed: reloadOwed() || (!!known && tookOverAlone(known)),
       timeout: wait.timeout,
@@ -782,7 +840,7 @@ export function UpdatePrompt({
               // reaches `latest` before any takeover can come.
               // An apply already taking over: the tap waits for it.
               const under = activating();
-              const reloads = owed && !registration.current?.waiting && !under;
+              const reloads = owed && !live(registration.current?.waiting) && !under;
               setTap({ at: Date.now(), view, suppressed, idle, applying: !reloads });
               if (under) return;
               if (reloads) doReload();
