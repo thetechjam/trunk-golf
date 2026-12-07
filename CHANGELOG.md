@@ -73,6 +73,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before.
 
 ### Fixed
+- **A link from a newer Trunk no longer fails on the first open after a
+  release.** The app is precached and a release waits for a tap, so that open
+  ran the old copy: a live or event link landed on Home, and a round with a
+  new game said "made by a newer version". Now a link this copy cannot read
+  shows "Updating Trunk…", fetches the new build and reopens itself in it, or
+  says why it cannot open: within ten seconds when there is no newer build,
+  thirty at most otherwise (`src/arrivingLink.ts`,
+  `src/components/UpdatePrompt.tsx`). Such a link arriving in the middle of
+  something shows a notice over the screen and reloads nothing. A waiting
+  build is also applied without a tap on Home with no sheet open, at most once
+  a minute; every other screen
+  keeps the banner, and a tab mid-round is no longer reloaded because another
+  tab updated. Share payloads gain only an optional `newer` marker on the
+  refusal; nothing stored changes.
+  A check for a newer build that fails or times out, or a build that fails
+  to install, now says Trunk could not check rather than that the link is
+  damaged, and after ten seconds "Updating Trunk…" offers Go to Trunk. A
+  fragment that is not one of Trunk's own links (`#ref=…`, `#r=1&tab=2`)
+  lands on Home as before when nothing newer reads it. A round, course or
+  league link with something added after an `&` (`&utm_source=…`) opens,
+  and `#EVENT=`, `#Live=` and `&Edit=` read like their lower-case forms
+  (`src/shareLink.ts`, `src/liveSync.ts`, `src/eventSync.ts`). Later on the
+  banner no longer stops the next update or a link that needs the build put
+  off, and it withdraws an earlier tap on Update: a build that takes over
+  afterwards only owes the reload on a busy screen. A tap on Update stands
+  for ten seconds and for the screen it was made on — the button reads
+  "Updating…" meanwhile — so a build that takes over later, or after the
+  user moved on or started scoring, reloads only an idle Home or a waiting
+  link, and elsewhere waits for another tap; opening a sheet over Home after
+  the tap also ends it, and the tap is judged against the screen at the
+  moment the build takes over; a build announced just after the tap that
+  applied it no longer cancels the tap, and a build taking over as a link's
+  round, course or league screen replaces Home no longer reloads that
+  screen. What a link does while it waits is decided in one place
+  (`src/components/linkWait.ts`, checked against every input it can be
+  given): it applies the newest build — waiting for one still installing
+  rather than reloading into an older one waiting, and no longer letting a
+  check that hangs past ten seconds hold up a build already on the phone,
+  which it applies with no signal too — and holds the reload it is owed
+  until the check for a newer build has answered, then takes it when that
+  build fails, is replaced and fails, is gone, may not be applied, cannot be
+  fetched with no signal, when the worker cannot be registered, or when the
+  time limit passes (also after its own apply stalled). Losing the signal
+  while it waits is heard at once, finding it again starts the check, and a
+  build another tab brings in reloads it. Leaving "Updating Trunk…" while
+  the build it applied is taking over no longer lets Home or a tap on
+  Update reload into the old build first, nor into an older one owed; and
+  a link given up on whose check answers late no longer answers for the
+  next link. In Safari, a link followed into a tab opened on the very first
+  visit, where the newer build takes over by itself without ever waiting,
+  is waited for and reloaded into instead of ending as "could not check". It gives up only when it can have neither, and says the link
+  is damaged only when there is truly nothing newer on the phone and the
+  server said so; otherwise that Trunk could not check. A failed install
+  does not use up the once-a-minute limit, is not offered again, and lets
+  the next build through; and leaving "Updating Trunk…" while a build is
+  still on its way no longer hides the banner on Home or holds up the next
+  link. A link from a newer Trunk followed again after
+  another link, or after it left the address bar, is no longer passed over;
+  and nothing reloads by itself while a course or round that arrived by link
+  awaits a choice, a course save failed, or a round is being put on an
+  event's board.
+- **A link no longer wipes New Round.** A round, course or league link that
+  arrived while New Round was open (followed in the same tab, or with the
+  browser reusing it) replaced the whole app: the players, handicaps, games
+  and stakes typed there were gone, even when the link failed or the golfer
+  said No thanks or Go to Trunk. Two things did it. The browser's popstate
+  for the link was read as Back and went Home first; and every arrival
+  screen — "Opening round…", the round, course and league questions,
+  "Updating Trunk…", "Can’t open that link" — was rendered in place of the
+  app. The arrival screen is now laid over the app's screens, which stay
+  mounted, out of reach and out of the accessibility tree, underneath
+  (`src/App.tsx`); turning the link down, leaving a failed one, or Back
+  returns to the screen as it was, with focus where it was and at the same
+  scroll position. The same holds for a sheet open at the time, a scramble,
+  league or event form, and Results or the card. The question about a round
+  this phone already has gains Not now. Back closes the link, and so do
+  Escape and Android's Back gesture, which go to the link's screen first.
+  A link's history entry goes with the link (`src/navigation.ts`), so Back
+  after one turned down, and Back from a round started after that, go where
+  they would have without it; a screen the link opened stands on the screen
+  under the link, and Back from it, or from a round started from it, goes
+  back there. No jump through history is waited on for good: one that never
+  lands (past the first entry, or lost to the back/forward cache) is given up
+  after a second, and the next tap is taken. A link opens in an open tab
+  whichever order the browser fires popstate and hashchange in. A link this
+  copy cannot read, arriving while another link is up over New Round, leaves
+  that one up and puts its notice on New Round. A sheet that
+  opens under a link waits for it, voice setup stops listening, the live
+  and event boards stop polling, and a course or league setup the link
+  saved is in the screen's lists when it goes (`src/cover.ts`). Opening
+  what the link brought leaves the screen as before; a round never seen on
+  this phone, a live link and an event link still open at once. Nothing
+  reloads by itself under a link while New Round is open: the update waits
+  until the golfer is back on Home.
 - **A round played for points has no settle-up.** Its card on Home and in
   History said "3 unpaid" for good, since points are a tally and there is
   nothing to mark paid; and on a trip its points were added to the trip's

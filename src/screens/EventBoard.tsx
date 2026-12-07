@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useCovered } from '../cover';
 import type { Round } from '../types';
 import { fetchEvent, eventShareUrl } from '../eventSync';
 import { computeEventBoard, eventSummary, groupProgress, type EventInfo } from '../event';
@@ -52,8 +53,11 @@ export function EventBoard({
   const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired'>('loading');
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState<'link' | 'text' | null>(null);
+  // Under an arriving link nobody sees the board: no polling until it goes.
+  const covered = useCovered();
 
   useEffect(() => {
+    if (covered) return;
     let alive = true;
     let delay = POLL_MS;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -103,7 +107,7 @@ export function EventBoard({
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
     };
-  }, [code]);
+  }, [code, covered]);
 
   const board = useMemo(() => (event ? computeEventBoard(event) : null), [event]);
   const url = eventShareUrl(shareBase(window.location.href), code);

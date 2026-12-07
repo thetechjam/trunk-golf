@@ -397,7 +397,14 @@ function packShots(
   return Object.keys(out).length ? out : undefined;
 }
 
-export type UnpackResult = { ok: true; round: Round } | { ok: false; error: string };
+/**
+ * `newer` marks a refusal that is this build's fault rather than the link's:
+ * the link was made by a later Trunk. App.tsx reads it as the cue to fetch that
+ * later build and try again; every other failure is final.
+ */
+export type UnpackResult =
+  | { ok: true; round: Round }
+  | { ok: false; error: string; newer?: true };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -734,7 +741,7 @@ function readPickups(v: unknown, playerCount: number): Record<number, string[]> 
 export function unpackRound(raw: unknown): UnpackResult {
   const stale = 'That link was made by a newer version of Trunk. Update the app and try again.';
   if (!isObject(raw)) return { ok: false, error: "That link doesn't hold a Trunk round." };
-  if (typeof raw.v !== 'number' || raw.v > SHARE_FORMAT) return { ok: false, error: stale };
+  if (typeof raw.v !== 'number' || raw.v > SHARE_FORMAT) return { ok: false, error: stale, newer: true };
 
   if (typeof raw.i !== 'string' || !raw.i) return { ok: false, error: 'That link is damaged.' };
   // The same `yyyy-mm-dd` rule every `Round.date` is written to. History
@@ -752,7 +759,8 @@ export function unpackRound(raw: unknown): UnpackResult {
   // A game this build has no engine for would reach `gameMeta(...).compute` and
   // throw. Dropping it instead would quietly settle the round for less money
   // than it was played for, so the link is refused whole.
-  if (!raw.g.every((g) => GAME_TYPES.includes(g as string))) return { ok: false, error: stale };
+  if (!raw.g.every((g) => GAME_TYPES.includes(g as string)))
+    return { ok: false, error: stale, newer: true };
 
   const num = (v: unknown): number | undefined =>
     typeof v === 'number' && Number.isFinite(v) ? v : undefined;
@@ -1025,13 +1033,28 @@ export interface SharedThing {
 }
 
 /**
+ * The shortest payload any reader could accept. Every payload is deflated
+ * JSON in base32 (`toPayload`), and the smallest object a reader takes holds
+ * a format number and at least one field more; `{"v":1}` alone already comes
+ * to 15 characters.
+ */
+const PAYLOAD_SHAPE = /^[A-Z2-7]{16,}$/i;
+
+/**
  * What a URL's fragment is carrying, or null when it is carrying nothing of
  * ours. An unknown key is not ours: the app has other uses for a fragment,
  * and guessing at one would open a stranger's link as a round.
+ *
+ * Anything after an `&` is not part of the payload, which never contains
+ * one: a messenger adding `&utm_source=…` to a round link must not stop it
+ * opening, as it never stopped a live or event link. But only after a value
+ * shaped like a payload: `#r=1&tab=2` is somebody else's fragment that starts
+ * with `r=`, and is left alone as it was before.
  */
 export function sharedFromHash(hash: string): SharedThing | null {
-  const match = /^#?([rcl])=([^&]+)$/i.exec(hash.trim());
+  const match = /^#?([rcl])=([^&]+)(&.*)?$/i.exec(hash.trim());
   if (!match) return null;
+  if (match[3] && !PAYLOAD_SHAPE.test(match[2])) return null;
   const k = match[1].toLowerCase();
   const kind = k === 'c' ? 'course' : k === 'l' ? 'league' : 'round';
   return { kind, payload: match[2] };
