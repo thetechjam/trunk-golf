@@ -174,6 +174,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Points rounds now carry no paid tag and stay out of a trip's money
   (`settlesUp` in `src/games/settlement.ts`). Nothing stored changes: a round
   switched back to cash shows its paid marks again.
+- **Drinks are no longer added to a trip's dollars.** A trip with a cash round
+  where Al won $10 from Bo and a drinks round where he won two drinks said
+  "Bo pays Al $12", with Venmo buttons. The trip's money now comes from its
+  cash rounds alone (`isCashRound` in `src/games/settlement.ts`), and drinks
+  are added up apart (`drinks` in `tripLedger`, `src/trips.ts`): on the trip
+  screen in a "Drinks owed" block ("Bo owes Al 2 drinks", marked settled like
+  a drinks round's, no payment apps or bar tab), on Home's trip card on a line
+  of their own, and under their own heading in the shared text and picture. A
+  trip played only for drinks shows no dollars at all: its card leads with the
+  drinks leader, says "Drinks all square" when they are, and "No drinks on it
+  yet" before a stake is set; with drinks on the trip, even money reads "Money
+  all square". The shared picture draws a money settlement only when cash
+  rounds put money on the trip, where it used to say "All square — everyone's
+  even" on a trip played for points or with no stakes. When the cash came out
+  even with drinks still owed, the picture and the trip screen's Settle up say
+  "Money all square", not that everyone is even. "This season" on Stats
+  and Wrapped took the same sum, so The Bank and ATM of the Year could be
+  drinks counted as dollars while "Moved" was cash only; every dollar figure
+  there is now cash only. Nothing stored changes. A trip payment marked paid
+  while drinks were still in its total no longer matches the new, smaller
+  amount and shows as unpaid again. A trip's drinks marks are saved in its
+  paid list with `drinks|` in front of the usual key, so settling "Bo owes Al
+  2 drinks" never ticks off "Bo pays Al $2", or the reverse; cash marks keep
+  the key they always had, and a single drinks round's marks are unchanged.
+- **A new round on a trip no longer wipes its paid marks and Ryder Cup.**
+  Starting the next round from New Round, with the trip picked for you or from
+  its chip, put the round on the trip by id and name alone; as the newest
+  round it was the one the trip read its marks and cup from, so every payment
+  marked paid and the cup's teams and points vanished. A round started on a
+  trip now takes them as they are stored when Start Round is tapped
+  (`tripMeta` in `src/trips.ts`), so a mark made or cleared meanwhile, in
+  another tab or by a restore, is the one it carries.
+- **Points rounds no longer talk about money.** A points round had no ATM
+  award ("Bo funded the round") to give, and now gives none. A trip of only
+  points rounds says "Played for points" on Home with "See the trip ›", not
+  "No money on it yet · Trip settle-up ›". The trip screen's "1 of 2 had
+  stakes", said of a cash round beside a staked points round, now reads "1 of
+  2 for money", and This season on Stats says "played for money" where it
+  said "with stakes". A points or drinks round still being played no longer hides
+  the "2 unpaid" tag of the trip's finished cash rounds, on Home or in
+  History. On the Board tab, the jump chip for the money card says "Points"
+  or "Drinks" as the card does, not "Money".
 
 ## [2.0.0] - 2026-11-30
 

@@ -171,14 +171,28 @@ export function computeSettlement(round: Round): Settlement {
 }
 
 /**
+ * Which of a trip's two settle-ups a paid mark belongs to. A trip settles its
+ * cash and its drinks apart, both into the one `trip.paid` list, and "Bo pays
+ * Al $2" and "Bo owes Al 2 drinks" would otherwise have the same key: ticking
+ * one ticked the other. Cash keeps the plain key, so every mark saved before
+ * drinks were split out still matches; a single round has one mode and
+ * nothing to collide with, so its drinks marks stay plain too.
+ */
+export type PaidLedger = 'cash' | 'drinks';
+
+/** Put in front of the plain key for a trip's drinks marks. */
+export const TRIP_DRINKS_KEY_PREFIX = 'drinks|';
+
+/**
  * Stable key for one settlement transfer: normalized names plus exact cents.
  *
  * Including the cents means editing a score or stake later — turning a $25
  * payment into $30 — automatically stops matching the old paid mark instead of
  * leaving a changed amount looking settled.
  */
-export function paymentKey(tx: Transaction): string {
-  return `${nameKey(tx.from)}>${nameKey(tx.to)}:${Math.round(tx.amount * 100)}`;
+export function paymentKey(tx: Transaction, ledger: PaidLedger = 'cash'): string {
+  const key = `${nameKey(tx.from)}>${nameKey(tx.to)}:${Math.round(tx.amount * 100)}`;
+  return ledger === 'drinks' ? `${TRIP_DRINKS_KEY_PREFIX}${key}` : key;
 }
 
 /**
@@ -193,25 +207,53 @@ export function settlesUp(round: Round): boolean {
   return (round.options.stakeMode ?? 'cash') !== 'points';
 }
 
+/**
+ * Whether this round is played for money. Drinks settle up too, but a drink
+ * is not a dollar, so anything that adds rounds up into dollars takes only
+ * these. A round saved before stake modes existed has no mode and is cash.
+ */
+export function isCashRound(round: Round): boolean {
+  return (round.options.stakeMode ?? 'cash') === 'cash';
+}
+
+/**
+ * What the Board tab calls a round's money card, and so its jump chip: the
+ * chip said "Money" above a card titled "Points" or "Drinks".
+ */
+export function moneyBoardTitle(round: Round): string {
+  const mode = round.options.stakeMode ?? 'cash';
+  return mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks';
+}
+
 /** True when this transfer has been marked paid. */
-export function isPaid(paid: readonly string[] | undefined, tx: Transaction): boolean {
-  return Boolean(paid?.includes(paymentKey(tx)));
+export function isPaid(
+  paid: readonly string[] | undefined,
+  tx: Transaction,
+  ledger: PaidLedger = 'cash'
+): boolean {
+  return Boolean(paid?.includes(paymentKey(tx, ledger)));
 }
 
 /** True when there is at least one transfer and every transfer is marked paid. */
 export function allPaid(
   paid: readonly string[] | undefined,
-  transactions: readonly Transaction[]
+  transactions: readonly Transaction[],
+  ledger: PaidLedger = 'cash'
 ): boolean {
-  return transactions.length > 0 && transactions.every((tx) => isPaid(paid, tx));
+  return transactions.length > 0 && transactions.every((tx) => isPaid(paid, tx, ledger));
 }
 
-/** Toggles one transfer's paid mark, pruning to undefined when nothing is left. */
+/**
+ * Toggles one transfer's paid mark, pruning to undefined when nothing is left.
+ * Every other key is kept as it was, whatever it is: a mark from the other
+ * ledger, or one this version does not know.
+ */
 export function togglePaid(
   paid: readonly string[] | undefined,
-  tx: Transaction
+  tx: Transaction,
+  ledger: PaidLedger = 'cash'
 ): string[] | undefined {
-  const key = paymentKey(tx);
+  const key = paymentKey(tx, ledger);
   const cur = paid ?? [];
   const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
   return next.length ? next : undefined;

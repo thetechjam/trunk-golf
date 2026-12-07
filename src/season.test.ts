@@ -43,6 +43,12 @@ const sp = (
 const free = (id: string, date: string, cards: Record<string, number>): Round =>
   sp(id, date, cards, { options: { ...sp(id, date, cards).options, stakes: {} } });
 
+/** The same, played for drinks: the low card is owed five drinks by each. */
+const drinks = (id: string, date: string, cards: Record<string, number>): Round => {
+  const r = sp(id, date, cards);
+  return { ...r, options: { ...r.options, stakeMode: 'drinks' } };
+};
+
 describe('seasonYear', () => {
   const rounds = [sp('a', '2026-05-01', { Al: 0 }), sp('b', '2025-05-01', { Al: 0 })];
 
@@ -66,6 +72,11 @@ describe('seasonYear', () => {
     expect(seasonYear([friendly, league, money], 2027)).toBe(2027);
     // No money anywhere: the latest year, as before.
     expect(seasonYear([friendly, league], 'all')).toBe(2027);
+  });
+
+  it('with "All", skips a newer year played only for drinks, which has no money', () => {
+    const money = sp('m', '2026-09-01', { Al: 0, Bo: 2 });
+    expect(seasonYear([drinks('d', '2027-01-12', { Al: 0, Bo: 2 }), money], 'all')).toBe(2026);
   });
 
   it('is null with no rounds', () => {
@@ -93,6 +104,29 @@ describe('computeSeason', () => {
     expect(season.rounds).toBe(3);
     expect(season.moneyRounds).toBe(3);
     expect(season.leagueNights).toBe(0);
+  });
+
+  it('counts only cash rounds in its money, as the player cards do', () => {
+    const rounds = [
+      sp('a', '2026-06-01', { Tom: 0, Dave: 2 }), // Tom +$5
+      // Dave's drinks: added in as dollars they made Dave +$5 for the year.
+      drinks('b', '2026-05-01', { Tom: 3, Dave: 0 }),
+      drinks('c', '2026-04-01', { Tom: 3, Dave: 0 }),
+    ];
+    const season = computeSeason(rounds, 2026);
+    const stats = computeStats(rounds);
+    expect(season.players.map((p) => [p.name, p.money, p.moneyRounds, p.rounds])).toEqual([
+      ['Tom', 5, 1, 3],
+      ['Dave', -5, 1, 3],
+    ]);
+    for (const p of season.players) {
+      expect(p.money).toBe(stats.players.find((q) => q.key === p.key)?.money);
+    }
+    expect(season.rounds).toBe(3);
+    expect(season.moneyRounds).toBe(1);
+    expect(season.pairs).toEqual([
+      { a: 'Tom', b: 'Dave', shared: 1, aWins: 1, bWins: 0, even: 0, aNet: 5, bNet: -5 },
+    ]);
   });
 
   it('leaves out other years, league nights, scrambles and abandoned rounds', () => {

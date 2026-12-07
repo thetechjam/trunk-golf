@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import type { Round } from '../types';
-import { computeSettlement, formatMoney, formatSignedMoney } from '../games/settlement';
+import {
+  computeSettlement,
+  formatMoney,
+  formatSignedMoney,
+  moneyBoardTitle,
+} from '../games/settlement';
 import { colorMap } from '../player';
 import { PlayerAvatar } from './PlayerAvatar';
 import { StakesEditor } from './StakesEditor';
@@ -28,7 +33,7 @@ export function MoneyBoard({ round, onChange }: Props) {
     <section className="board money-board" id="board-money">
       <div className="board-head">
         <span className="board-title">
-          <CoinIcon size={16} /> {mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks'}
+          <CoinIcon size={16} /> {moneyBoardTitle(round)}
         </span>
         <button className="link-btn" onClick={() => setEditing((e) => !e)}>
           {editing ? 'Done' : 'Edit stakes'}

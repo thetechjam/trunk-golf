@@ -71,6 +71,13 @@ describe('the paid tag', () => {
     expect(tag(played('drinks'))).toBe('tag unpaid: 2 unpaid');
   });
 
+  it('reads a single drinks round’s marks under the plain key, as saved before trips split drinks out', () => {
+    // Bo and Cy each owe Al 45 drinks; the stored form has no `drinks|`.
+    expect(tag(played('drinks', ['bo>al:4500']))).toBe('tag unpaid: 1 unpaid');
+    expect(tag(played('drinks', ['bo>al:4500', 'cy>al:4500']))).toBe('tag paid: All paid');
+    expect(tag(played('drinks', ['drinks|bo>al:4500', 'drinks|cy>al:4500']))).toBe('tag unpaid: 2 unpaid');
+  });
+
   it('has none on a points round, which nobody pays', () => {
     const pts = played('points');
     // The stakes do make payments; they are just not ones anybody owes.

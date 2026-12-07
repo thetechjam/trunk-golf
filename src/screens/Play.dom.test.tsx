@@ -214,6 +214,31 @@ describe('the Board tab', () => {
   });
 });
 
+describe('the Board tab’s money chip', () => {
+  it.each([
+    ['cash', 'Money'],
+    ['points', 'Points'],
+    ['drinks', 'Drinks'],
+  ] as const)('on a round played for %s, uses the money card’s own name', async (stakeMode, title) => {
+    const user = userEvent.setup();
+    show(
+      makeRound({
+        players: [player('p1', 'Al'), player('p2', 'Bo')],
+        holes: nine,
+        games: ['skins', 'strokePlay'],
+        options: { stakes: { skins: 1, strokePlay: 2 }, stakeMode },
+      })
+    );
+    await user.click(screen.getByRole('button', { name: 'Board' }));
+    const chips = within(screen.getByRole('navigation', { name: 'Jump to' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    const card = document.getElementById('board-money')!;
+    expect(card.querySelector('.board-title')?.textContent?.trim()).toBe(title);
+    expect(chips[0]).toBe(title);
+  });
+});
+
 describe('fixing a score on the Card', () => {
   const four = [player('p1', 'Al'), player('p2', 'Bo'), player('p3', 'Cy'), player('p4', 'Di')];
   // Finished, so Play opens on the Card. Hole 1 is a par 4.
