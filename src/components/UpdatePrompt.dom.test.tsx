@@ -85,7 +85,7 @@ vi.mock('virtual:pwa-register/react', async () => {
 });
 
 const { UpdatePrompt } = await import('./UpdatePrompt');
-const { reloading, oweReload } = await import('./reloadOwed');
+const { reloading, oweReload, reloadOwed } = await import('./reloadOwed');
 
 type Props = Parameters<typeof UpdatePrompt>[0];
 const reload = vi.fn();
@@ -117,7 +117,9 @@ beforeEach(() => {
   sessionStorage.clear();
   // A reload owed outlives a mount on purpose; each test is a fresh page.
   reloading();
-  Object.defineProperty(navigator, 'serviceWorker', { value: {}, configurable: true });
+  // An installed app: the page is held by the saved copy's worker, so one
+  // installing is newer. The first-visit tests below say otherwise.
+  Object.defineProperty(navigator, 'serviceWorker', { value: { controller: fakeWorker() }, configurable: true });
   captured = undefined;
   setVisibility('visible');
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
@@ -547,6 +549,10 @@ describe('a link waiting on a newer build', () => {
  * the limit. The applied worker's own state is what every page can hear.
  */
 describe('a page no worker controls', () => {
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: { controller: null }, configurable: true });
+  });
+
   it('reloads an idle Home once the applied worker is active', () => {
     mount({ idle: true });
     newBuildWaits();
@@ -1808,6 +1814,268 @@ describe('round 9', () => {
   it('2: idle Home takes the reload owed once the newer build fails', async () => {
     const w3 = await owedAndActivatingOnHome();
     failInstall(w3);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('round 11', () => {
+  type Reg = { update: typeof update; installing?: ServiceWorker; waiting?: ServiceWorker; active?: ServiceWorker };
+  const asReg = (r: Reg) => r as unknown as ServiceWorkerRegistration;
+  const worker = (state: ServiceWorkerState) => Object.assign(fakeWorker(), { state }) as FakeWorker;
+  /** The worker moves to `state`, and says so. */
+  const step = (w: FakeWorker, state: ServiceWorkerState) =>
+    act(() => {
+      w.state = state;
+      w.dispatchEvent(new Event('statechange'));
+    });
+  /** A newer worker takes over by itself on a page no worker holds: active, the old one gone. */
+  const takesOverAlone = (r: Reg, next: FakeWorker, old?: FakeWorker) => {
+    r.active = next;
+    next.state = 'activated';
+    if (old) old.state = 'redundant';
+  };
+  const goOnline = (on: boolean) =>
+    act(() => {
+      Object.defineProperty(navigator, 'onLine', { value: on, configurable: true });
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    });
+  beforeEach(() => {
+    // Safari, a tab opened on the very first visit: no worker holds the page.
+    Object.defineProperty(navigator, 'serviceWorker', { value: { controller: null }, configurable: true });
+  });
+
+  describe('the build the page came with (findings 2, 3 and 4)', () => {
+    it('2: knows its own build was still installing when it registered, so a newer one that takes over alone reloads the link, once a minute at most', async () => {
+      const v1 = worker('installing');
+      const r: Reg = { update, installing: v1 };
+      const { rerender } = mount({ view: 'home' }, asReg(r));
+      // v1 finishes installing and takes over: nothing is listening yet.
+      act(() => {
+        r.installing = undefined;
+        r.active = v1;
+        v1.state = 'activated';
+      });
+      // A release later, a foreground check brings v2, which takes over by itself.
+      takesOverAlone(r, worker('installing'), v1);
+      const onNoUpdate = vi.fn();
+      rerender(<UpdatePrompt reload={reload} view="home" linkWaiting onNoUpdate={onNoUpdate} />);
+      await act(async () => {});
+      expect(onNoUpdate).not.toHaveBeenCalled();
+      expect(reload).toHaveBeenCalledTimes(1);
+      // The reload spent the loop guard.
+      expect(sessionStorage.getItem('trunk.autoUpdateAt')).not.toBeNull();
+      cleanup();
+
+      // The page that comes up on v2 cannot read the link either, and v3 takes
+      // over by itself within the minute: the guard refuses a second reload.
+      const v2 = r.active as FakeWorker;
+      const next: Reg = { update, active: v2 };
+      const page = mount({ view: 'home' }, asReg(next));
+      takesOverAlone(next, worker('installing'), v2);
+      const second = vi.fn();
+      page.rerender(<UpdatePrompt reload={reload} view="home" linkWaiting onNoUpdate={second} />);
+      await act(async () => {});
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledWith('failed');
+    });
+
+    it('3: keeps its own build across the prompt leaving for an arrival screen and coming back', async () => {
+      const v1 = worker('activated');
+      const r: Reg = { update, active: v1 };
+      const { unmount } = mount({ view: 'home' }, asReg(r));
+      // An arrival screen replaces the prompt; meanwhile v2 takes over by itself.
+      unmount();
+      takesOverAlone(r, worker('installing'), v1);
+      const onNoUpdate = vi.fn();
+      const { rerender } = mount({ view: 'home' }, asReg(r));
+      // The plugin may say it registered again: still not the page's build.
+      act(() => captured?.('/sw.js', asReg(r)));
+      rerender(<UpdatePrompt reload={reload} view="home" linkWaiting onNoUpdate={onNoUpdate} />);
+      await act(async () => {});
+      expect(onNoUpdate).not.toHaveBeenCalled();
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('4: a damaged link on the very first visit, while its own build still installs, is damaged', async () => {
+      const v1 = worker('installing');
+      const r: Reg = { update, installing: v1 };
+      const onNoUpdate = vi.fn();
+      // The check answers while v1 is still installing: nothing newer.
+      mount({ linkWaiting: true, onNoUpdate }, asReg(r));
+      await act(async () => {});
+      act(() => {
+        r.installing = undefined;
+        r.active = v1;
+      });
+      step(v1, 'activated');
+      await act(async () => {});
+      expect(reload).not.toHaveBeenCalled();
+      expect(onNoUpdate).toHaveBeenCalledTimes(1);
+      expect(onNoUpdate).toHaveBeenCalledWith('none');
+    });
+  });
+
+  describe('an applied build that stalls (finding 5)', () => {
+    /** A reload owed; a link applied w3, which left the waiting slot and never gets further. */
+    const owedAndStalled = async () => {
+      vi.useFakeTimers();
+      oweReload();
+      const w3 = fakeWorker();
+      const r: Reg = { update, waiting: w3 };
+      const out = mount({ linkWaiting: true, onNoUpdate: vi.fn() }, asReg(r));
+      await act(async () => {});
+      expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+      act(() => {
+        r.waiting = undefined;
+        w3.state = 'activating';
+        w3.dispatchEvent(new Event('statechange'));
+      });
+      return out;
+    };
+
+    it('idle Home takes the reload owed once the applied build has had thirty seconds, on the guard the apply spent', async () => {
+      const { rerender } = await owedAndStalled();
+      const spent = sessionStorage.getItem('trunk.autoUpdateAt');
+      expect(spent).not.toBeNull();
+      rerender(<UpdatePrompt reload={reload} idle view="home" />);
+      act(() => vi.advanceTimersByTime(29_999));
+      expect(reload).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(1));
+      expect(reload).toHaveBeenCalledTimes(1);
+      // Neither given back nor spent again.
+      expect(sessionStorage.getItem('trunk.autoUpdateAt')).toBe(spent);
+    });
+
+    it('offers the reload on idle Home when a tapped apply stalls and the guard refuses, rather than nothing', async () => {
+      vi.useFakeTimers();
+      // An update happened by itself a moment ago.
+      const spent = String(Date.now() - 5_000);
+      sessionStorage.setItem('trunk.autoUpdateAt', spent);
+      oweReload();
+      const w3 = fakeWorker();
+      const r: Reg = { update, waiting: w3 };
+      const { rerender } = mount({ view: 'results' }, asReg(r));
+      act(() => screen.getByRole('button', { name: 'Update' }).click());
+      expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+      act(() => {
+        r.waiting = undefined;
+        w3.state = 'activating';
+        w3.dispatchEvent(new Event('statechange'));
+      });
+      rerender(<UpdatePrompt reload={reload} idle view="home" />);
+      expect(banner()).toBeNull();
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(reload).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('trunk.autoUpdateAt')).toBe(spent);
+      expect(banner()).not.toBeNull();
+      act(() => screen.getByRole('button', { name: 'Update' }).click());
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('a tap on Update waits for the applied build, and is not stuck once it has stalled', async () => {
+      const { rerender } = await owedAndStalled();
+      rerender(<UpdatePrompt reload={reload} view="results" />);
+      act(() => screen.getByRole('button', { name: 'Update' }).click());
+      expect(reload).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => screen.getByRole('button', { name: 'Update' }).click());
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets no timer outlive the prompt that goes while it waits', async () => {
+      const { rerender, unmount } = await owedAndStalled();
+      rerender(<UpdatePrompt reload={reload} view="results" />);
+      act(() => vi.advanceTimersByTime(10_000));
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('bounds the wait under StrictMode, which mounts the prompt twice', async () => {
+      vi.useFakeTimers();
+      oweReload();
+      const w3 = fakeWorker();
+      const r: Reg = { update, waiting: w3 };
+      const { rerender, unmount } = render(
+        <StrictMode>
+          <UpdatePrompt reload={reload} linkWaiting onNoUpdate={vi.fn()} />
+        </StrictMode>
+      );
+      act(() => captured?.('/sw.js', asReg(r)));
+      await act(async () => {});
+      expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+      act(() => {
+        r.waiting = undefined;
+        w3.state = 'activating';
+        w3.dispatchEvent(new Event('statechange'));
+      });
+      sessionStorage.removeItem('trunk.autoUpdateAt');
+      rerender(
+        <StrictMode>
+          <UpdatePrompt reload={reload} idle view="home" />
+        </StrictMode>
+      );
+      expect(reload).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(reload).toHaveBeenCalledTimes(1);
+      unmount();
+    });
+
+    it('reloads, rather than watching it, when the waiting build has already failed', async () => {
+      const dead = worker('redundant');
+      mount({ view: 'results' }, asReg({ update, waiting: dead }));
+      newBuildWaits();
+      await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    });
+  });
+
+  it('1: the late answer of a registration replaced while offline marks nothing', async () => {
+    let answer: () => void = () => {};
+    const v1 = worker('activated');
+    const v2 = worker('activating');
+    const r1: Reg = {
+      update: vi.fn(
+        () =>
+          new Promise<void>((done) => {
+            answer = done;
+          })
+      ),
+      active: v1,
+    };
+    const onNoUpdate = vi.fn();
+    const { rerender } = mount({ linkWaiting: true, onNoUpdate }, asReg(r1));
+    await act(async () => {});
+    expect(r1.update).toHaveBeenCalledTimes(1);
+    // v2 is taking over by itself, which keeps the link waiting, offline too.
+    r1.active = v2;
+    goOnline(false);
+    // A new registration, while offline: nothing is asked of it yet.
+    act(() => captured?.('/sw.js', asReg({ update, active: v2 })));
+    await act(async () => {});
+    // r1's answer arrives late, with a build waiting and another active in it.
+    r1.waiting = worker('installed');
+    r1.active = worker('activated');
+    await act(async () => answer());
+    expect(reloadOwed()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    rerender(<UpdatePrompt reload={reload} view="results" />);
+    expect(banner()).toBeNull();
+  });
+
+  it('6: idle Home waits for the build a tap applied, before it leaves the waiting slot, rather than reloading into the older one', async () => {
+    oweReload();
+    const w3 = fakeWorker();
+    const r: Reg = { update, waiting: w3 };
+    const { rerender } = mount({ view: 'results' }, asReg(r));
+    act(() => screen.getByRole('button', { name: 'Update' }).click());
+    expect(sw.updateServiceWorker).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    // Back on Home while w3 is still in the waiting slot.
+    rerender(<UpdatePrompt reload={reload} idle view="home" />);
+    expect(reload).not.toHaveBeenCalled();
+    activate(w3);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
