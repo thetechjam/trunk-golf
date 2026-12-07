@@ -236,8 +236,17 @@ export function createNavigator<V extends string>({
     // A popstate onto the entry the navigator is on, as it wrote it: no move
     // at all (a browser firing a link's popstate after its hashchange,
     // which marked the entry already).
-    // A jump on its way is aimed lower, so this is not its landing either.
-    if (here.view === view && here.depth === depth && here.links === links && state !== null) return false;
+    // A jump on its way is aimed lower, so this is not its landing either —
+    // even when the link's entry has been let go of since (`dropLinks` run
+    // straight from the hashchange that marked it, before this popstate),
+    // which leaves the entry marked as a link's and the navigator not.
+    if (
+      here.view === view &&
+      here.depth === depth &&
+      (here.links === links || (jump !== null && jump.target < depth)) &&
+      state !== null
+    )
+      return false;
     let user = true;
     // The links followed while an unsure jump was on its way, to be put back
     // above where it lands.

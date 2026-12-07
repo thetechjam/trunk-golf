@@ -172,6 +172,13 @@ interface Props {
   view?: string;
   /** No newer build is coming for `linkWaiting`, and why. Called at most once per wait. */
   onNoUpdate?: (why: NoUpdate) => void;
+  /**
+   * Counts up each time a link was refused because the user is busy (App's
+   * BUSY_LINK), which tells them to tap Update when Trunk offers it. Each new
+   * value asks for a newer build now and offers again one put off with
+   * Later. Only offers: on a busy screen nothing here reloads without a tap.
+   */
+  checkNow?: number;
   /** Reloads the page. A prop so tests can watch it; the default is the real one. */
   reload?: () => void;
 }
@@ -207,6 +214,7 @@ export function UpdatePrompt({
   linkWaiting = false,
   view = '',
   onNoUpdate,
+  checkNow = 0,
   reload = () => window.location.reload(),
 }: Props) {
   const registration = useRef<ServiceWorkerRegistration | null>(null);
@@ -261,6 +269,8 @@ export function UpdatePrompt({
   const ownApplyOwed = useRef(false);
   const gaveUp = useRef(false);
   const mounted = useRef(false);
+  /** The last `checkNow` acted on: each value asks once. */
+  const lastCheck = useRef(0);
   /**
    * This takeover has been answered; a second signal for it does nothing.
    * One takeover only: a new build offered, or a new apply, is a new one.
@@ -432,6 +442,15 @@ export function UpdatePrompt({
     return true;
   };
 
+  /**
+   * Offers again what `r` already has for this page, though put off with
+   * Later: a build waiting, or a reload owed. Offers only (see `checkNow`).
+   */
+  const offerAgain = (r: ServiceWorkerRegistration) => {
+    if (live(r.waiting)) setNeedRefresh(true);
+    if (reloadOwed() || tookOverAlone(r)) setOwed(true);
+  };
+
   const apply = (unasked: boolean) => {
     answered.current = false;
     const r = registration.current;
@@ -591,6 +610,31 @@ export function UpdatePrompt({
       document.removeEventListener('visibilitychange', check);
     };
   }, []);
+
+  /**
+   * A link refused while the user is busy, with a notice telling them to tap
+   * Update when Trunk offers it (`checkNow`). Make that true: a build already
+   * waiting, or a reload owed, is offered again even if put off with Later,
+   * and the browser is asked for a newer one now rather than at the next
+   * foreground. The banner stays hidden while a round is scored and shows
+   * when scoring ends. Nothing here applies or reloads: the screen is not
+   * idle and no link waits, so only a tap does. Asked again when the
+   * registration arrives, if the link came first.
+   */
+  useEffect(() => {
+    if (checkNow <= lastCheck.current || !known) return;
+    lastCheck.current = checkNow;
+    offerAgain(known);
+    if (navigator.onLine === false) return;
+    known.update().then(
+      () => {
+        if (mounted.current && registration.current === known) offerAgain(known);
+      },
+      () => {}
+    );
+    // offerAgain reads only refs and stable setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkNow, known]);
 
   // A link waiting decides for itself, below: on its screen there is no
   // banner, no idle Home, and nothing here acts for it.

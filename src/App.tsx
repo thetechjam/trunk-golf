@@ -244,6 +244,12 @@ export default function App() {
    */
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   /**
+   * Counts the links refused with BUSY_LINK. Each asks UpdatePrompt to look
+   * for the newer build now, so the Update that notice promises is offered —
+   * never applied while the golfer is busy, which only a tap or idle Home does.
+   */
+  const [checkNow, setCheckNow] = useState(0);
+  /**
    * The wait on "Updating Trunk…" that has gone past SLOW_UPDATE, which then
    * offers a way out. Held as the wait itself, so the next one starts over.
    */
@@ -324,15 +330,20 @@ export default function App() {
   // a ref: it owns mutable state that must not be rebuilt on a render.
   const navRef = useRef<ReturnType<typeof createNavigator<View>> | null>(null);
   if (navRef.current === null) {
+    // The view the navigator last showed. Home calls onView('home') again
+    // when a sheet or link card over it closes; that is no way back to Home.
+    let lastView: View = 'home';
     navRef.current = createNavigator<View>({
       history: window.history,
       home: 'home',
       isView,
       // Every view change comes through here, so this is where the notice
-      // above is let go of on the way back to Home.
+      // above is let go of on the way back to Home — from another screen
+      // only: one raised on Home over a sheet stays when the sheet closes.
       onView: (next) => {
         setView(next);
-        if (next === 'home') setLinkNotice(null);
+        if (next === 'home' && lastView !== 'home') setLinkNotice(null);
+        lastView = next;
       },
     });
   }
@@ -607,6 +618,7 @@ export default function App() {
       ) {
         strip();
         setLinkNotice(BUSY_LINK);
+        setCheckNow((n) => n + 1);
         if (!incomingRef.current) nav.dropLinks();
         return;
       }
@@ -724,7 +736,10 @@ export default function App() {
        */
       const refused = (result: { error: string; newer?: true }) => {
         if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
-        if (!mayReload) return setIncoming({ state: 'failed', message: BUSY_LINK });
+        if (!mayReload) {
+          setCheckNow((n) => n + 1);
+          return setIncoming({ state: 'failed', message: BUSY_LINK });
+        }
         const key =
           shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
         heldLink.current = `#${key}=${shared.payload}`;
@@ -1591,6 +1606,7 @@ export default function App() {
           idle={idle && incoming === null}
           view={view}
           linkWaiting={waitingLink !== null}
+          checkNow={checkNow}
           onNoUpdate={(why) => {
             if (!waitingLink) return;
             dropLink();

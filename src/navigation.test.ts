@@ -801,6 +801,60 @@ describe('a link followed in the tab, whatever order its events come in', () => 
   });
 });
 
+/**
+ * Hashchange before popstate, with the link turned down from inside the
+ * hashchange — as App's open() does with a link it cannot read while New
+ * Round is half filled in (`dropLinks`), or one accepted onto the screen
+ * already showing (`goTo` that screen). The link's own popstate then comes
+ * with the jump on its way, onto the entry still marked as the link's: it is
+ * neither the jump landing nor a Back, and must not start a second jump.
+ */
+describe('a link turned down from its own hashchange, before its popstate', () => {
+  const ways = {
+    'dropLinks()': (nav: ReturnType<typeof setup>['nav']) => nav.dropLinks(),
+    'goTo(setup)': (nav: ReturnType<typeof setup>['nav']) => nav.goTo('setup'),
+  };
+  for (const model of ['cancel', 'chromium'] as const) {
+    for (const [name, turnDown] of Object.entries(ways)) {
+      it(`${model}, ${name}: one jump, and New Round stays`, () => {
+        const { history, nav, view } = setup(model, 'hash-first');
+        const watch = createFragmentWatch(nav, (hash) => hash.startsWith('#link'));
+        const userPops: boolean[] = [];
+        history.listen(
+          (state, info) => {
+            if (state === null && info.fragment) return watch.pop(history.hash, history.state);
+            // The link's own popstate (onto its marked entry), then the drop landing.
+            userPops.push(nav.handlePop(state));
+          },
+          (hash) => {
+            if (!watch.change(hash, { hash: history.hash, entry: history.state })) return;
+            history.stripHash();
+            turnDown(nav);
+          }
+        );
+        nav.goTo('setup');
+        history.fragment('link');
+        // The drop's one traversal, and no second one from the link's popstate.
+        expect(history.goCalls).toEqual([-1]);
+        expect(nav.jumping()).toBe(true);
+        history.settleAll();
+        expect(history.goCalls).toEqual([-1]);
+        expect(userPops).toEqual([false, false]);
+        expect(history.index).toBe(1);
+        expect(history.overshot).toBe(false);
+        expect(view()).toBe('setup');
+        expect(nav.peek()).toMatchObject({ view: 'setup', depth: 1, links: 0, jump: false, held: 0 });
+        expect(history.state).toEqual({ view: 'setup', depth: 1 });
+        // And Back from New Round goes Home, as without the link.
+        history.traverse(-1);
+        history.settleAll();
+        expect(view()).toBe('home');
+        expect(history.index).toBe(0);
+      });
+    }
+  }
+});
+
 /** Mulberry32: a small seeded generator, so a failing sequence can be run again. */
 function seeded(seed: number) {
   let a = seed >>> 0;

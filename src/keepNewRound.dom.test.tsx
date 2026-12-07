@@ -1094,3 +1094,113 @@ describe('"Updating Trunk…" for a link that came while another’s entry was g
     expect(window.history.state).toEqual({ view: 'home', depth: 1, links: 1 });
   });
 });
+
+/**
+ * The notice for a link this copy cannot read, raised on Home while it was
+ * not idle (a sheet or a link's card over it). Home's onView('home') when
+ * that closes is no way back to Home: the notice stays. Only coming back to
+ * Home from another screen lets it go.
+ */
+describe('a link this copy cannot read, arriving on a busy Home', () => {
+  it('over a link’s card: the notice stays once the card is turned down, and goes after New Round and back', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    follow('#zzz=ABC');
+    expect(courseCard()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    expect(layerUp()).toBe(false);
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    expect(reload).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(screen.queryByText(BUSY)).toBeNull();
+  });
+
+  it('over a link’s card closed with Back: the notice stays on Home', async () => {
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    follow(`#c=${await encodeCourse(course)}`);
+    expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
+    follow('#zzz=ABC');
+    back();
+    await waitFor(() => expect(layerUp()).toBe(false));
+    expect(screen.getByRole('button', { name: 'Start New Round' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+  });
+
+  it('under a sheet: the notice is not wiped when the link’s entry goes, nor when the sheet closes', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => registered?.('/sw.js', registration));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    follow('#zzz=ABC');
+    expect(screen.queryByRole('heading', { name: 'Updating Trunk…' })).toBeNull();
+    expect(screen.getByText(BUSY)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The notice says "tap Update when Trunk offers it": both places that refuse
+ * a link with it ask the browser for the newer build now, and offer one
+ * already waiting even if put off with Later. Never a reload on New Round.
+ */
+describe('a link refused while New Round is half filled in asks for the update it promises', () => {
+  it('both refusals ask, and a build put off with Later is offered again, New Round kept', async () => {
+    const user = await inNewRound();
+    const ask = vi.fn(() => Promise.resolve());
+    const waiting = { update: ask, waiting: new EventTarget() } as unknown as ServiceWorkerRegistration;
+    await act(async () => registered?.('/sw.js', waiting));
+    act(() => newBuild?.(true));
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.queryByText('A new version of Trunk is ready.')).toBeNull();
+
+    // A link no build reads: a notice on New Round, and the banner back.
+    follow('#zzz=ABC');
+    expect(screen.getByRole('alert').textContent).toContain(BUSY);
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('A new version of Trunk is ready.')).toBeTruthy();
+    stillTyped();
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+
+    // A round from a newer Trunk: refused on a screen of its own, which
+    // keeps the banner back until the golfer goes back to New Round.
+    follow(`#r=${await toPayload({ ...packRound(sent), v: SHARE_FORMAT + 1 })}`);
+    expect(await screen.findByText(BUSY)).toBeTruthy();
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('A new version of Trunk is ready.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
+    stillTyped();
+    expect(await screen.findByText('A new version of Trunk is ready.')).toBeTruthy();
+    expect(applyUpdate).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('a build the check turns up is offered on New Round, not applied', async () => {
+    await inNewRound();
+    const reg = { waiting: null as EventTarget | null, update: vi.fn() };
+    reg.update.mockImplementation(() => {
+      reg.waiting = new EventTarget();
+      return Promise.resolve();
+    });
+    await act(async () => registered?.('/sw.js', reg as unknown as ServiceWorkerRegistration));
+    expect(screen.queryByText('A new version of Trunk is ready.')).toBeNull();
+    follow('#zzz=ABC');
+    await waitFor(() => expect(reg.update).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('A new version of Trunk is ready.')).toBeTruthy();
+    stillTyped();
+    expect(applyUpdate).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});

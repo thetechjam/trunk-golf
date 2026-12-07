@@ -2079,3 +2079,92 @@ describe('round 11', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * A link refused while the user is busy says "tap Update when Trunk offers
+ * it". `checkNow` makes that true: each new value asks for a newer build at
+ * once and offers again one put off with Later — and never applies or
+ * reloads on a busy screen.
+ */
+describe('checkNow, from a link refused while busy', () => {
+  it('asks for a newer build once per new value, and offers what it finds', async () => {
+    const r = { update } as unknown as ServiceWorkerRegistration & { waiting: ServiceWorker | null };
+    const { rerender } = mount({ view: 'setup' }, r);
+    expect(update).not.toHaveBeenCalled();
+    const found = fakeWorker();
+    update.mockImplementation(() => {
+      r.waiting = found;
+      return Promise.resolve();
+    });
+    rerender(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(banner()).not.toBeNull();
+    // The same value again asks nothing; a new one asks again.
+    rerender(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    rerender(<UpdatePrompt reload={reload} view="setup" checkNow={2} />);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('offers again a build put off with Later, and a reload owed, without taking either', async () => {
+    const { rerender } = mount({ view: 'setup' });
+    newBuildWaits();
+    act(() => screen.getByRole('button', { name: 'Later' }).click());
+    expect(banner()).toBeNull();
+    rerender(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(banner()).not.toBeNull();
+    expect(update).toHaveBeenCalledTimes(1);
+
+    // A reload owed, put off with Later, comes back the same way.
+    cleanup();
+    oweReload();
+    const again = mount({ view: 'setup' }, bare);
+    act(() => screen.getByRole('button', { name: 'Later' }).click());
+    expect(banner()).toBeNull();
+    again.rerender(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(banner()).not.toBeNull();
+    expect(sw.updateServiceWorker).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('stays hidden while a round is scored, and shows when scoring ends', async () => {
+    const { rerender } = mount({ view: 'play', suppressed: true });
+    newBuildWaits();
+    rerender(<UpdatePrompt reload={reload} view="play" suppressed checkNow={1} />);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(banner()).toBeNull();
+    rerender(<UpdatePrompt reload={reload} view="results" checkNow={1} />);
+    expect(banner()).not.toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('waits for the registration when the link came first', async () => {
+    const { rerender } = render(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(update).not.toHaveBeenCalled();
+    act(() => captured?.('/sw.js', registration));
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(banner()).not.toBeNull();
+    rerender(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers what is already here with no signal, without asking the server', async () => {
+    const { rerender } = mount({ view: 'setup' });
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    rerender(<UpdatePrompt reload={reload} view="setup" checkNow={1} />);
+    await act(async () => {});
+    expect(update).not.toHaveBeenCalled();
+    expect(banner()).not.toBeNull();
+  });
+});
