@@ -1,5 +1,5 @@
 import type { Round } from './types';
-import { computeSettlement } from './games/settlement';
+import { computeSettlement, isCashRound } from './games/settlement';
 import { computeSkins } from './games/skins';
 import { holeScore } from './games/handicap';
 import { nameKey } from './people';
@@ -197,7 +197,7 @@ export function computeStats(rounds: Round[]): Stats {
 
   for (const round of counted) {
     const settlement = computeSettlement(round);
-    const cashActive = settlement.active && (round.options.stakeMode ?? 'cash') === 'cash';
+    const cashActive = settlement.active && isCashRound(round);
     const skinsByPlayer: Record<string, number> = {};
     if (round.games.includes('skins')) {
       for (const s of computeSkins(round).standings) {

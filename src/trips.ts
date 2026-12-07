@@ -3,6 +3,7 @@ import {
   computeSettlement,
   formatMoney,
   formatSignedMoney,
+  isCashRound,
   isPaid,
   settleBalances,
   settlesUp,
@@ -57,12 +58,19 @@ export function listTrips(rounds: Round[]): Trip[] {
       const sorted = [...list].sort(newestFirst);
       // The name on the most recently touched round wins: that is the one a
       // rename last wrote, should a copy from before it arrive by link.
+      // Its paid marks and cup too: a round with none on it is the trip with
+      // none, since clearing them rewrites every round, and an older round
+      // still holding them must not bring them back. A round started on or
+      // added to the trip on this phone carries them (`tripMeta`), so it does
+      // not clear them by being newest.
       const named = [...list].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      const paid = named.trip?.paid?.length ? named.trip.paid : undefined;
+      const cup = named.trip?.cup;
       return {
         id,
         name: named.trip!.name,
-        ...(named.trip?.paid?.length ? { paid: named.trip.paid } : {}),
-        ...(named.trip?.cup ? { cup: named.trip.cup } : {}),
+        ...(paid ? { paid } : {}),
+        ...(cup ? { cup } : {}),
         rounds: sorted,
         first: sorted[sorted.length - 1].date,
         last: sorted[0].date,
@@ -116,33 +124,61 @@ export function activeTrip(rounds: Round[], now: number = Date.now()): Trip | nu
 
 export interface TripPlayer {
   name: string;
-  /** Net across the trip, in dollars. */
+  /** Net across the trip: dollars in the cash ledger, drinks in `drinks`. */
   total: number;
-  /** Net in each round they played that had money on it, by round id. */
+  /** Net in each round they played that had a stake on it, by round id. */
   byRound: Record<string, number>;
 }
 
+/** Drinks owed across the trip, kept apart from the money. */
+export interface TripDrinks {
+  /** Most drinks owed to them first. */
+  players: TripPlayer[];
+  /** Fewest handovers for the summed drinks. */
+  transactions: Transaction[];
+  /** Rounds played for drinks that had a stake on them. */
+  rounds: number;
+}
+
 export interface TripLedger {
-  /** Biggest winner first. */
+  /** Biggest winner first. Cash rounds only. */
   players: TripPlayer[];
   /** The trip settled as one: fewest payments for the summed balances. */
   transactions: Transaction[];
-  /** Rounds that had a stake on them, so moved money. */
+  /** Cash rounds that had a stake on them, so moved money. */
   moneyRounds: number;
-  /** Rounds still being played, whose money is in the totals so far. */
+  /** Rounds still being played, whatever they are played for. */
   unfinished: number;
+  /**
+   * Cash rounds still being played: the ones that can still move the money,
+   * so the ones that decide whether "2 unpaid" is the last word yet. A points
+   * or drinks round in play used to hide the cash rounds' unpaid tag.
+   */
+  unfinishedCash: number;
+  /**
+   * The drinks rounds, added up on their own. A drink is not a dollar: summed
+   * into the money they made "Bo pays Al $12" out of $10 and two drinks.
+   */
+  drinks: TripDrinks;
 }
 
 /**
- * The trip's money, added up by player.
+ * The trip's money, added up by player, and its drinks, added up apart.
  *
  * Summed in whole cents: each round's figures are already rounded to the cent,
  * and adding dollars in floating point would leave the totals a fraction off
- * zero — enough for the settlement to invent a one-cent payment.
+ * zero — enough for the settlement to invent a one-cent payment. Drinks are
+ * summed the same way, in hundredths of a drink.
  */
 export function tripLedger(rounds: Round[]): TripLedger {
-  const cents = new Map<string, { name: string; total: number; byRound: Record<string, number> }>();
+  type Row = { total: number; byRound: Record<string, number> };
+  const cash = new Map<string, Row>();
+  const drinks = new Map<string, Row>();
+  // One name per player for both ledgers: the one they were last entered
+  // under, in any round that counts here.
+  const names = new Map<string, string>();
   let moneyRounds = 0;
+  let drinksRounds = 0;
   // Oldest first, so the name a player was last entered under is the one shown.
   for (const r of [...rounds].sort((a, b) => -newestFirst(a, b))) {
     // League nights settle on points; a scramble's money is between teams,
@@ -153,41 +189,59 @@ export function tripLedger(rounds: Round[]): TripLedger {
     if (!settlesUp(r)) continue;
     const s = computeSettlement(r);
     if (!s.active) continue;
-    moneyRounds += 1;
+    const into = isCashRound(r) ? cash : drinks;
+    if (into === cash) moneyRounds += 1;
+    else drinksRounds += 1;
     for (const p of r.players) {
       const key = norm(p.name);
       if (!key) continue;
-      const row = cents.get(key) ?? { name: p.name.trim(), total: 0, byRound: {} };
+      const row = into.get(key) ?? { total: 0, byRound: {} };
       const c = Math.round((s.totals[p.id] ?? 0) * 100);
-      row.name = p.name.trim();
+      names.set(key, p.name.trim());
       row.total += c;
       row.byRound[r.id] = (row.byRound[r.id] ?? 0) + c / 100;
-      cents.set(key, row);
+      into.set(key, row);
     }
   }
 
-  const players = [...cents.values()]
-    .map((p) => ({ name: p.name, total: p.total / 100, byRound: p.byRound }))
-    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  const balances: Record<string, number> = {};
-  for (const p of players) balances[p.name] = p.total;
+  const settle = (rows: Map<string, Row>) => {
+    const players = [...rows.entries()]
+      .map(([key, p]) => ({ name: names.get(key)!, total: p.total / 100, byRound: p.byRound }))
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    const balances: Record<string, number> = {};
+    for (const p of players) balances[p.name] = p.total;
+    return { players, transactions: settleBalances(balances) };
+  };
 
   return {
-    players,
-    transactions: settleBalances(balances),
+    ...settle(cash),
     moneyRounds,
     unfinished: rounds.filter((r) => r.status !== 'finished').length,
+    unfinishedCash: rounds.filter(
+      (r) => r.status !== 'finished' && !r.options.league && !isScramble(r) && isCashRound(r)
+    ).length,
+    drinks: { ...settle(drinks), rounds: drinksRounds },
   };
+}
+
+/**
+ * Everything a round stores about its trip: id, name, paid marks and cup.
+ * A round joining a trip takes all of it, not just `{ id, name }`: the trip
+ * reads its marks and cup from its most recently touched round (`listTrips`),
+ * which a new round is.
+ */
+export function tripMeta(trip: RoundTrip): RoundTrip {
+  const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
+  if (trip.paid?.length) next.paid = trip.paid;
+  if (trip.cup) next.cup = trip.cup;
+  return next;
 }
 
 /** A round with its trip set, or cleared. */
 export const withTrip = (round: Round, trip: RoundTrip | null): Round => {
   const { trip: _old, ...rest } = round;
   if (!trip) return rest;
-  const next: RoundTrip = { id: trip.id, name: trip.name.trim() };
-  if (trip.paid?.length) next.paid = trip.paid;
-  if (trip.cup) next.cup = trip.cup;
-  return { ...rest, trip: next };
+  return { ...rest, trip: tripMeta(trip) };
 };
 
 /** How far either side of a trip's dates a round can be offered for it. */
@@ -212,21 +266,36 @@ export function tripCandidates(rounds: Round[], trip: Trip): Round[] {
 /**
  * The trip's settle-up as text for the group chat: who is up, who is down,
  * and the payments. Plain text, because that is what every chat app takes.
+ * Drinks follow under their own heading, as drinks: never added to the money.
  */
 export function tripSettleText(trip: Trip, ledger: TripLedger): string {
   const lines = [`${trip.name} — trip settle-up`];
   const n = trip.rounds.length;
   lines.push(`${n} ${n === 1 ? 'round' : 'rounds'}${ledger.unfinished ? ` (${ledger.unfinished} still being played)` : ''}`);
-  lines.push('');
-  for (const p of ledger.players) {
-    lines.push(`${p.name}: ${p.total === 0 ? 'even' : formatMoney(p.total)}`);
-  }
-  if (ledger.transactions.length) {
-    lines.push('');
-    for (const t of ledger.transactions) {
-      const done = isPaid(trip.paid, t) ? ' ✓ paid' : '';
-      lines.push(`${t.from} pays ${t.to} ${formatMoney(t.amount)}${done}`);
+  const block = (
+    { players, transactions }: Pick<TripLedger, 'players' | 'transactions'>,
+    mode: 'cash' | 'drinks'
+  ) => {
+    for (const p of players) {
+      lines.push(`${p.name}: ${p.total === 0 ? 'even' : formatMoney(p.total, mode)}`);
     }
+    if (transactions.length) {
+      lines.push('');
+      for (const t of transactions) {
+        const done = isPaid(trip.paid, t, mode) ? (mode === 'cash' ? ' ✓ paid' : ' ✓ settled') : '';
+        const verb = mode === 'cash' ? 'pays' : 'owes';
+        lines.push(`${t.from} ${verb} ${t.to} ${formatMoney(t.amount, mode)}${done}`);
+      }
+    }
+  };
+  if (ledger.players.length) {
+    lines.push('');
+    block(ledger, 'cash');
+  }
+  if (ledger.drinks.players.length) {
+    lines.push('', 'Drinks');
+    block(ledger.drinks, 'drinks');
+    if (!ledger.drinks.transactions.length) lines.push('', 'Drinks all square');
   }
   lines.push('', 'Scored with Trunk · trunk.golf');
   return lines.join('\n');

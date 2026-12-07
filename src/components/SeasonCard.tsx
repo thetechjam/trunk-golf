@@ -52,7 +52,7 @@ export function SeasonCard({ season, current, colorFor }: Props) {
         ))}
       </ul>
       <p className="season-note">
-        Net money over {plural(season.moneyRounds, 'round')} with stakes.
+        Net money over {plural(season.moneyRounds, 'round')} played for money.
         {season.leagueNights > 0 && ' League nights not counted.'}
       </p>
 

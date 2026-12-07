@@ -5,11 +5,14 @@ import { createLiveRoom, initialScoreTimestamps } from './liveSync';
 
 const EVENT_CODE_RE = /^[A-Z0-9]{6,12}$/;
 
-/** Parses `#event=CODE` from a URL hash. */
+/**
+ * Parses `#event=CODE` from a URL hash. The key in any case, as the code
+ * already is: a link read off a QR code, or retyped, can arrive in capitals.
+ */
 export function eventFromHash(hash: string): string | null {
   const clean = hash.trim().replace(/^#/, '');
   if (!clean) return null;
-  const raw = new URLSearchParams(clean).get('event');
+  const raw = [...new URLSearchParams(clean)].find(([k]) => k.toLowerCase() === 'event')?.[1];
   const code = raw?.trim().toUpperCase();
   return code && EVENT_CODE_RE.test(code) ? code : null;
 }

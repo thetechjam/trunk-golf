@@ -56,7 +56,10 @@ export function packCourse(course: SavedCourse): PackedCourse {
   return packed;
 }
 
-export type CourseResult = { ok: true; course: SavedCourse } | { ok: false; error: string };
+/** `newer`: made by a later Trunk — see `UnpackResult` in shareLink.ts. */
+export type CourseResult =
+  | { ok: true; course: SavedCourse }
+  | { ok: false; error: string; newer?: true };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -77,7 +80,11 @@ export function unpackCourse(raw: unknown): CourseResult {
   const damaged: CourseResult = { ok: false, error: 'That link is damaged.' };
   if (!isObject(raw)) return damaged;
   if (typeof raw.v !== 'number' || raw.v > COURSE_FORMAT) {
-    return { ok: false, error: 'That link was made by a newer version of Trunk. Update the app and try again.' };
+    return {
+      ok: false,
+      error: 'That link was made by a newer version of Trunk. Update the app and try again.',
+      newer: true,
+    };
   }
   if (typeof raw.n !== 'string' || !raw.n.trim() || raw.n.length > MAX_NAME) return damaged;
   if (!Array.isArray(raw.h) || raw.h.length === 0 || raw.h.length > MAX_HOLES) return damaged;

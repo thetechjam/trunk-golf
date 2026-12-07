@@ -12,6 +12,7 @@ import {
   paymentNote,
   settleBalances,
   settlesUp,
+  isCashRound,
   togglePaid,
   unitFor,
   venmoUrl,
@@ -952,6 +953,25 @@ describe('payment tracking, Venmo links, and copy text', () => {
     expect(togglePaid(backToOne, txCents)).toBeUndefined();
   });
 
+  it('keys a trip’s drinks marks apart from cash, leaving the cash key as it always was', () => {
+    const two = { from: 'Bo', to: 'Al', amount: 2 };
+    expect(paymentKey(two)).toBe('bo>al:200');
+    expect(paymentKey(two, 'cash')).toBe('bo>al:200');
+    expect(paymentKey(two, 'drinks')).toBe('drinks|bo>al:200');
+
+    const drinksOnly = togglePaid(undefined, two, 'drinks');
+    expect(isPaid(drinksOnly, two, 'drinks')).toBe(true);
+    expect(isPaid(drinksOnly, two)).toBe(false);
+    expect(allPaid(drinksOnly, [two], 'drinks')).toBe(true);
+    expect(allPaid(drinksOnly, [two])).toBe(false);
+
+    // Each toggle keeps the other ledger's mark, and one it does not know.
+    const both = togglePaid(['zz>yy:100', ...drinksOnly!], two);
+    expect(both).toEqual(['zz>yy:100', 'drinks|bo>al:200', 'bo>al:200']);
+    expect(togglePaid(both, two, 'drinks')).toEqual(['zz>yy:100', 'bo>al:200']);
+    expect(togglePaid(both, two)).toEqual(['zz>yy:100', 'drinks|bo>al:200']);
+  });
+
   it('builds pre-filled Venmo universal links on account.venmo.com/pay with %20 spaces (no literal +) and copy text', () => {
     const raw = venmoUrl(tx, 'Pebble Beach');
     expect(raw).not.toContain('+');
@@ -1031,5 +1051,20 @@ describe('settlesUp', () => {
 
   it('is false for points, a tally nobody pays', () => {
     expect(settlesUp(as('points'))).toBe(false);
+  });
+});
+
+describe('isCashRound', () => {
+  const as = (stakeMode?: 'cash' | 'points' | 'drinks') =>
+    makeRound({ games: ['skins'], options: { stakes: { skins: 5 }, stakeMode } });
+
+  it('is true for cash, and for a round saved before stake modes', () => {
+    expect(isCashRound(as('cash'))).toBe(true);
+    expect(isCashRound(as())).toBe(true);
+  });
+
+  it('is false for drinks and for points, which are not dollars', () => {
+    expect(isCashRound(as('drinks'))).toBe(false);
+    expect(isCashRound(as('points'))).toBe(false);
   });
 });

@@ -15,7 +15,9 @@ import { isScramble } from './games/scramble';
  *
  * League nights and scrambles are not in it. A league night settles on points,
  * and a scramble's players are teams nobody can be matched to by name — the
- * same two exclusions the trip ledger makes, for the same reasons.
+ * same two exclusions the trip ledger makes, for the same reasons. Its money
+ * is the ledger's cash side only: rounds played for drinks or points are not
+ * dollars, the same rule `computeStats` keeps for each player's money.
  */
 
 export interface SeasonPlayer {

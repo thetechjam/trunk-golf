@@ -1,6 +1,7 @@
 import type { Round } from './types';
 import {
   computeSettlement,
+  isCashRound,
   isPaid,
   paymentKey,
   settleBalances,
@@ -46,7 +47,7 @@ export function computeRunningTab(rounds: readonly Round[]): RunningTab {
     if (r.status !== 'finished') continue;
     if (r.trip) continue;
     if (r.options.league || isScramble(r)) continue;
-    if ((r.options.stakeMode ?? 'cash') !== 'cash') continue;
+    if (!isCashRound(r)) continue;
 
     const s = computeSettlement(r);
     if (!s.active || s.transactions.length === 0) continue;

@@ -3,6 +3,7 @@ import type { SavedCourse } from '../../types';
 import type { FetchedCourse } from '../../courses/openGolfApi';
 import { uid, listCourses, saveCourse, deleteCourse, COURSES_KEY } from '../../storage';
 import { notSavedReason } from '../../notSaved';
+import { useCovered } from '../../cover';
 import { courseReducer, courseToSave, deriveCourse, initialCourseState, type CourseState } from './courseState';
 
 interface Options {
@@ -30,6 +31,15 @@ export function useCourse({ openRow, setError, initial }: Options) {
   const [cs, dispatch] = useReducer(courseReducer, initial ?? initialCourseState);
   const derived = deriveCourse(cs);
   const [courses, setCourses] = useState<SavedCourse[]>(listCourses());
+  // The screen stays mounted under an arriving link, and a course link may
+  // have saved a course meanwhile: read them again as the link goes, so it is
+  // in the list, and saving the same name again finds it.
+  const covered = useCovered();
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (wasCovered !== covered) {
+    setWasCovered(covered);
+    if (!covered) setCourses(listCourses());
+  }
   // The saved course being handed out, if any — see the QR button on each row.
   const [sendingCourse, setSendingCourse] = useState<SavedCourse | null>(null);
 

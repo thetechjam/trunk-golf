@@ -22,7 +22,7 @@ import {
 import { notSavedReason } from '../notSaved';
 import { SetupRow } from '../components/SetupRow';
 import { TripPicker } from '../components/TripPicker';
-import { activeTrip, listTrips } from '../trips';
+import { activeTrip, findTrip, listTrips, tripMeta } from '../trips';
 import { courseSummary, holesSummary, gamesSummary, gamesStakes } from '../setupSummary';
 import { buildRoster, lastCrew, isFirstEverRound, type RosterEntry, placePlayer } from '../roster';
 import { SendRound } from '../lazyScreens';
@@ -191,7 +191,7 @@ export function Setup({
   const [trip, setTrip] = useState<RoundTrip | null>(() => {
     if (initialTrip) return initialTrip;
     const t = activeTrip(savedRounds);
-    return t ? { id: t.id, name: t.name } : null;
+    return t ? tripMeta(t) : null;
   });
   // The trip block: a single quiet line (or "On the … trip") until asked for,
   // then the picker for the rest of the visit, so the chips show the choice.
@@ -602,6 +602,18 @@ export function Setup({
       vegas = r;
     }
 
+    // The trip's paid marks and cup as they are stored now, never as this
+    // screen last read them: another tab or a restore may have marked,
+    // cleared or turned something off since, and the new round, as the
+    // trip's newest, is the one the trip reads them from. A trip not in
+    // storage (being named now, or removed meanwhile) is its id and name.
+    const savedTrip = trip ? findTrip(listRounds(), trip.id) : null;
+    const tripOn: RoundTrip | null = savedTrip
+      ? tripMeta(savedTrip)
+      : trip
+        ? { id: trip.id, name: trip.name.trim() }
+        : null;
+
     const round: Round = {
       id: uid(),
       course: cs.course.trim() || undefined,
@@ -620,7 +632,7 @@ export function Setup({
       scores: {},
       wolf: {},
       presses: [],
-      ...(trip ? { trip } : {}),
+      ...(tripOn ? { trip: tripOn } : {}),
       ...(event
         ? { event: { name: event.name, pots: event.pots, ...(event.code ? { code: event.code } : {}) } }
         : {}),
@@ -907,7 +919,15 @@ export function Setup({
           // course list and the recall chips read them again.
           onDataChanged={() => {
             reloadCourses();
-            setSavedRounds(listRounds());
+            const fresh = listRounds();
+            setSavedRounds(fresh);
+            // A restore can change the chosen trip's paid marks and cup; the
+            // round would otherwise start with the ones from before it. A
+            // trip being named right now is in no saved round and stays.
+            setTrip((cur) => {
+              const saved = cur && findTrip(fresh, cur.id);
+              return saved ? tripMeta(saved) : cur;
+            });
           }}
         />
       )}
