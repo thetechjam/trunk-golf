@@ -4,6 +4,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import type { Round } from './types';
+import { forgetReloadForTests } from './staleBuild';
 
 /**
  * A screen whose file a newer build has deleted, opened in a tab still on the
@@ -79,6 +80,7 @@ const snag = () => screen.queryByRole('heading', { name: 'Trunk hit a snag' });
 let reload: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  forgetReloadForTests();
   localStorage.clear();
   sessionStorage.clear();
   fail.clear();

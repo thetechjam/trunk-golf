@@ -9,14 +9,16 @@ import { encodeRound } from './shareLink';
 import { encodeCourse } from './shareCourse';
 import { encodeLeaguePreset } from './shareLeague';
 import { preloadScreens } from './lazyScreens';
+import { forgetReloadForTests } from './staleBuild';
 
 /**
  * A link followed in a tab left on an old build, after another tab took the
  * update and the new worker deleted the old build's files.
  *
- * The code that reads a link is in the bundle every page starts with, so the
- * link decodes; the screen it opens is a file of its own, and may be gone.
- * That file is loaded while the link is still in hand: where a reload is
+ * The round reader (shareLink) is in the bundle every page starts with; the
+ * course and league readers are files of their own, loaded as the link
+ * arrives. Either way the screen the link opens is a file of its own too, and
+ * may be gone. It is loaded while the link is still in hand: where a reload is
  * free, the page reloads with the link in the address bar and the new build
  * opens it. Over New Round nothing reloads and nothing is lost; and a reload
  * this tab has just had says it cannot open the link.
@@ -162,6 +164,7 @@ const follow = (link: string) =>
 let reload: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  forgetReloadForTests();
   localStorage.clear();
   sessionStorage.clear();
   files.fail.clear();
@@ -244,27 +247,45 @@ describe.each(kinds)('$name whose screen’s file is gone', (kind) => {
   });
 });
 
-describe('under StrictMode, which runs the link effect twice', () => {
-  it('reloads once for a round link whose screen’s file is gone, with the link back', async () => {
-    const link = `#r=${await encodeRound(sent)}`;
-    history.replaceState(null, '', `/${link}`);
-    files.fail.add('Results');
+describe.each(kinds)('$name under StrictMode, which runs the link effect twice', (kind) => {
+  const strict = () =>
     render(
       <StrictMode>
         <App />
       </StrictMode>
     );
 
+  it('reloads once when its screen’s file is gone, with the link back', async () => {
+    kind.before?.();
+    const link = await kind.link();
+    history.replaceState(null, '', `/${link}`);
+    files.fail.add(kind.file);
+    strict();
+
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 20));
     expect(reload).toHaveBeenCalledTimes(1);
     expect(window.location.hash).toBe(link);
   });
+
+  it('opens it once when the file is there', async () => {
+    kind.before?.();
+    history.replaceState(null, '', `/${await kind.link()}`);
+    strict();
+
+    await kind.opened();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('');
+    // One entry over Home at most: the second run of the effect opened nothing.
+    expect((history.state as { depth?: number } | null)?.depth ?? 0).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('a live link for scoring whose card’s file is gone', () => {
-  it('reloads onto the joined round, which is saved first', async () => {
-    const room = { ...sent, id: 'r-live', status: 'in_progress' as const };
+  const JOIN = '#live=CART2222&edit=tok2';
+  const room = { ...sent, id: 'r-live', status: 'in_progress' as const };
+  const roomServer = () =>
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL) =>
@@ -285,24 +306,63 @@ describe('a live link for scoring whose card’s file is gone', () => {
         )
       )
     );
-    history.replaceState(null, '', '/#live=CART2222&edit=tok2');
+  /** The joined round is saved on this phone. */
+  const joined = () =>
+    (JSON.parse(localStorage.getItem('press.rounds.v1') ?? '[]') as Round[]).some((r) => r.id === 'r-live');
+
+  it('reloads at launch with the link in the address bar, nothing saved, and the new build joins', async () => {
+    roomServer();
+    history.replaceState(null, '', `/${JOIN}`);
     files.fail.add('Play');
     render(<App />);
 
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(sessionStorage.getItem('trunk.resumeAfterReload')!)).toEqual({
-      view: 'play',
-      roundId: 'r-live',
-    });
+    expect(window.location.hash).toBe(JOIN);
+    // The join waits for the card: nothing saved, nothing to resume.
+    expect(joined()).toBe(false);
+    expect(sessionStorage.getItem('trunk.resumeAfterReload')).toBeNull();
 
-    // The next load goes back to the card. (Not drawn here: React keeps the
-    // card's lazy load, which waits on the reload, for this whole file.)
+    // The next load, on the new build: the card's file is there and it joins.
     cleanup();
     files.fail.clear();
-    history.replaceState(null, '', '/');
     render(<App />);
     await waitFor(() => expect(history.state).toMatchObject({ view: 'play', depth: 1 }));
-    expect(sessionStorage.getItem('trunk.resumeAfterReload')).toBeNull();
+    expect(joined()).toBe(true);
+    expect(window.location.hash).toBe('');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it cannot open the link when this tab has just reloaded for a newer build', async () => {
+    roomServer();
+    sessionStorage.setItem('trunk.missingModuleReloadAt', String(Date.now() - 1000));
+    history.replaceState(null, '', `/${JOIN}`);
+    files.fail.add('Play');
+    render(<App />);
+
+    expect(await heading('Can’t open that link')).toBeTruthy();
+    expect(screen.getByText(UNLOADED)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(joined()).toBe(false);
+    expect(window.location.hash).toBe('');
+  });
+
+  it('reloads nothing over New Round, says to update first, and keeps what was typed', async () => {
+    roomServer();
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+    expect(await heading('New Round')).toBeTruthy();
+    await user.type(screen.getByPlaceholderText('Player 1'), 'Al');
+
+    files.fail.add('Play');
+    follow(JOIN);
+
+    expect(await screen.findByText(BUSY)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(joined()).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
+    expect(await heading('New Round')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
   });
 });
 

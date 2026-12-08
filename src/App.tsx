@@ -34,6 +34,8 @@ import { isNative } from './native';
 import {
   isMissingModuleError,
   reloadForNewBuild,
+  reloadIsSafe,
+  setReloadSafety,
   setResumeProvider,
   takeResumeHint,
   type Resume,
@@ -78,6 +80,7 @@ import {
   TripScreen,
   loadScreen,
   preloadScreens,
+  type ScreenFile,
 } from './lazyScreens';
 
 const VIEWS = [
@@ -185,6 +188,19 @@ const SLOW_UPDATE = 10 * 1000;
 /** The same link arriving while a reload would cost the user something. */
 const BUSY_LINK =
   'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
+/**
+ * The screens whose input is only in their own state until they are done
+ * with, and the file each comes in: a reload into a newer build would lose
+ * what was typed (see App's reload safety).
+ */
+const FORM_FILES = {
+  setup: 'Setup',
+  leagueSetup: 'LeagueSetup',
+  scrambleSetup: 'ScrambleSetup',
+  eventSetup: 'EventSetup',
+  // A trip's new name, while it is being typed.
+  trip: 'TripScreen',
+} satisfies Partial<Record<View, ScreenFile>>;
 /** The part of Trunk that reads a link could not be loaded, and reloading did not help. */
 const UNLOADED_LINK =
   'Trunk could not load what it needs to open this link. Check your connection, then open the link again.';
@@ -581,17 +597,36 @@ export default function App() {
    * a round being scored or settled up, when it is on this phone to be
    * opened again. The sample round, and a round sent by link and not kept,
    * are never written, so storage has neither and there is nothing to
-   * reopen. A layout effect, so it is in place before a screen just opened
-   * can ask for its file.
+   * reopen; a round storage refused has an older copy there, which is not
+   * the one on screen. A layout effect, so it is in place before a screen
+   * just opened can ask for its file.
    */
   useLayoutEffect(() => {
     setResumeProvider(() =>
-      (view === 'play' || view === 'results') && round && !round.sample && getRound(round.id)
+      (view === 'play' || view === 'results') && round && !round.sample && !unsaved && getRound(round.id)
         ? { view, roundId: round.id }
         : null
     );
     return () => setResumeProvider(null);
-  }, [view, round]);
+  }, [view, round, unsaved]);
+
+  /**
+   * Whether a reload into a newer build would lose something only in memory,
+   * which the error screen, inside this component, would not: a round or a
+   * course storage refused; a round sent by link and not kept, on screen; a
+   * form being filled in, which is all in its screen's state. The form's own
+   * file being the one gone is the exception: nothing of it was on screen.
+   */
+  useLayoutEffect(() => {
+    setReloadSafety(
+      (file) =>
+        !unsaved &&
+        !courseUnsaved &&
+        !(unkept && view !== 'home') &&
+        (!(view in FORM_FILES) || FORM_FILES[view as keyof typeof FORM_FILES] === file)
+    );
+    return () => setReloadSafety(null);
+  }, [view, unsaved, courseUnsaved, unkept]);
 
   /**
    * Back on the round after a reload into a newer build: a screen whose file
@@ -669,13 +704,15 @@ export default function App() {
    * remount, and without the listener, tapping a mate's link while looking at
    * the app does nothing at all.
    *
-   * The payload is taken out of the URL before anything else happens: it is
-   * hundreds of characters long, a refresh would re-open it over whatever the
-   * user had moved on to, and it would otherwise be carried into the next link
-   * shared from this page. Decoding is asynchronous, so the navigation below
-   * lands after the effect above has seeded the history stack. The entry
-   * keeps its state when the fragment goes: it is the screen's (see the
-   * popstate listener above), and Back to it lands there.
+   * A round, course or league payload is taken out of the URL as soon as it
+   * is read: it is hundreds of characters long, a refresh would re-open it
+   * over whatever the user had moved on to, and it would otherwise be carried
+   * into the next link shared from this page. An event or live link, short,
+   * stays until the screen it opens has loaded (see below). Decoding and
+   * loading are asynchronous, so the navigation below lands after the effect
+   * above has seeded the history stack. The entry keeps its state when the
+   * fragment goes: it is the screen's (see the popstate listener above), and
+   * Back to it lands there.
    */
   useEffect(() => {
     let live = true;
@@ -741,11 +778,12 @@ export default function App() {
       const stale = () => !live || seq !== arrivals.current;
 
       // Waiting on a newer build ends in a reload, which is only free at
-      // launch or on an idle Home. Anywhere else — New Round half filled in,
-      // a round that did not save — the link is refused with a way forward
-      // that leaves the update to the user's tap. Read now, as the link
-      // arrives, not when a decode finishes.
-      const mayReload = launch || idleRef.current;
+      // launch or on an idle Home, and with nothing only in memory that it
+      // would lose (see the reload safety above). Anywhere else — New Round
+      // half filled in, a round that did not save — the link is refused with
+      // a way forward that leaves the update to the user's tap. Read now, as
+      // the link arrives, not when a decode finishes.
+      const mayReload = (launch || idleRef.current) && reloadIsSafe();
 
       /**
        * `link` back in the address bar, held there for a reload to open. Put
@@ -792,11 +830,13 @@ export default function App() {
         setIncoming({ state: 'failed', message: UNLOADED_LINK });
       };
 
-      // An event's board (`#event=CODE`). Strip the fragment at arrival so a
+      // An event's board (`#event=CODE`). The fragment is stripped so a
       // reload or shared link never re-opens it — once the board's file is
-      // in, so a reload for a newer build still has it.
+      // in, so a reload for a newer build still has it. "Opening…" is up
+      // meanwhile, as for any link: Back closes it, and it is let go of.
       const event = eventFromHash(hash);
       if (event) {
+        setIncoming({ state: 'opening' });
         void loadScreen('EventBoard')
           .then(() => {
             if (stale()) return;
@@ -814,6 +854,7 @@ export default function App() {
       if (liveTarget) {
         pendingLive.current = liveTarget;
         if (!liveTarget.token) {
+          setIncoming({ state: 'opening' });
           void loadScreen('LiveViewer')
             .then(() => {
               if (stale()) return;
@@ -823,45 +864,54 @@ export default function App() {
               setIncoming(null);
               nav.goTo('live');
             })
-            .catch(unloaded(`#live=${liveTarget.code}`));
+            .catch(unloaded(`#${new URLSearchParams({ live: liveTarget.code })}`));
           return;
         }
-        // Joining opens the card on a round saved first, so a card whose file
-        // is gone reloads back onto that round (staleBuild.ts) as any does.
+        // Joining: the room is fetched, and the card's file loaded, before
+        // the link leaves the address bar and the join is saved. A card whose
+        // file is gone is then a link to reload for, and the new build joins
+        // again — nothing rests on a save that may have failed.
         setIncoming({ state: 'opening' });
-        void fetchLiveRoom(liveTarget.code).then((res) => {
-          if (stale()) return;
-          pendingLive.current = null;
-          if (res.status === 'ok') {
-            stripLocationHash();
-            const joined: Round = {
-              ...res.room.round,
-              live: {
-                code: liveTarget.code,
-                token: liveTarget.token,
-                scoreTs: res.room.scoreTs,
-                version: res.room.version,
-                ...(res.room.metaTs ? { metaTs: res.room.metaTs } : {}),
-              },
-            };
-            const ok = saveRound(joined);
-            setUnsaved(!ok);
-            setRound(joined);
-            setUnkept(false);
-            setJustFinishedId(null);
-            setIncoming(null);
-            setPlayBack('home');
-            nav.goTo('play');
-            return;
-          }
-          setIncoming({
-            state: 'failed',
-            message:
-              res.status === 'expired'
-                ? 'This live room has ended or expired (live links last 24 hours).'
-                : 'Could not reach the live room. Check your connection and try the link again.',
-          });
-        });
+        const { code, token } = liveTarget;
+        void fetchLiveRoom(code)
+          .then((res) => {
+            if (stale()) return;
+            if (res.status !== 'ok') {
+              pendingLive.current = null;
+              setIncoming({
+                state: 'failed',
+                message:
+                  res.status === 'expired'
+                    ? 'This live room has ended or expired (live links last 24 hours).'
+                    : 'Could not reach the live room. Check your connection and try the link again.',
+              });
+              return;
+            }
+            return loadScreen('Play').then(() => {
+              if (stale()) return;
+              pendingLive.current = null;
+              stripLocationHash();
+              const joined: Round = {
+                ...res.room.round,
+                live: {
+                  code,
+                  token,
+                  scoreTs: res.room.scoreTs,
+                  version: res.room.version,
+                  ...(res.room.metaTs ? { metaTs: res.room.metaTs } : {}),
+                },
+              };
+              const ok = saveRound(joined);
+              setUnsaved(!ok);
+              setRound(joined);
+              setUnkept(false);
+              setJustFinishedId(null);
+              setIncoming(null);
+              setPlayBack('home');
+              nav.goTo('play');
+            });
+          })
+          .catch(unloaded(`#${new URLSearchParams({ live: code, edit: token })}`));
         return;
       }
 

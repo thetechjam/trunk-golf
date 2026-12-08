@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  forgetReloadForTests,
   isMissingModuleError,
   reloadForNewBuild,
+  reloadIsSafe,
+  setReloadSafety,
   setResumeProvider,
   takeResumeHint,
 } from './staleBuild';
@@ -50,28 +53,39 @@ let store: Storage;
 beforeEach(() => {
   store = memoryStorage();
   vi.stubGlobal('sessionStorage', store);
+  forgetReloadForTests();
 });
 afterEach(() => {
   setResumeProvider(null);
+  setReloadSafety(null);
   vi.unstubAllGlobals();
 });
 
 describe('isMissingModuleError', () => {
-  it('recognises a failed import in Chromium, Safari and Firefox', () => {
+  it.each([
+    [
+      'Chromium',
+      'Failed to fetch dynamically imported module: https://trunk.golf/assets/Results-abc123.js',
+    ],
+    ['Safari, the file not fetched', 'Importing a module script failed.'],
+    [
+      // Caught in iOS 27.2 Safari: a missing file answered with the app's page.
+      'Safari, the app’s page served for the file',
+      "'text/html' is not a valid JavaScript MIME type for module script 'http://127.0.0.1:4610/assets/Results-DAd7HEti.js'.",
+    ],
+    [
+      'Firefox',
+      'error loading dynamically imported module: https://trunk.golf/assets/Results-abc123.js',
+    ],
+    ['Vite, the screen’s stylesheet gone', 'Unable to preload CSS for /assets/Results-abc123.css'],
+  ])('recognises a failed import: %s', (_browser, message) => {
+    expect(isMissingModuleError(new TypeError(message))).toBe(true);
+  });
+
+  it('matches whatever the case', () => {
+    expect(isMissingModuleError(new TypeError('IMPORTING A MODULE SCRIPT FAILED'))).toBe(true);
     expect(
-      isMissingModuleError(
-        new TypeError(
-          'Failed to fetch dynamically imported module: https://trunk.golf/assets/Results-abc123.js'
-        )
-      )
-    ).toBe(true);
-    expect(isMissingModuleError(new TypeError('Importing a module script failed.'))).toBe(true);
-    expect(
-      isMissingModuleError(
-        new TypeError(
-          'error loading dynamically imported module: https://trunk.golf/assets/Results-abc123.js'
-        )
-      )
+      isMissingModuleError(new TypeError("'text/html' is not a valid javascript mime type"))
     ).toBe(true);
   });
 
@@ -101,10 +115,49 @@ describe('reloadForNewBuild', () => {
   it('does not reload again within thirty seconds, and does after', () => {
     const reload = vi.fn();
     expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
+    // The next page, still within the gap.
+    forgetReloadForTests();
     expect(reloadForNewBuild({ reload, now: () => 1_029_999 })).toBe(false);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reloadForNewBuild({ reload, now: () => 1_030_000 })).toBe(true);
     expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the page is going, and reloads no more, while its reload is under way', () => {
+    const reload = vi.fn();
+    expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
+    // A second file found missing on the way out, long after the gap.
+    expect(reloadForNewBuild({ reload, now: () => 9_000_000 })).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(store.getItem(RELOAD_KEY)).toBe('1000000');
+  });
+
+  it('treats a guard that is no number as none', () => {
+    const reload = vi.fn();
+    store.setItem(RELOAD_KEY, 'not a time');
+    expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
+    forgetReloadForTests();
+    store.setItem(RELOAD_KEY, '');
+    expect(reloadForNewBuild({ reload, now: () => 2_000_000 })).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reload when App says it would lose something, and asks about the file', () => {
+    const safe = vi.fn(() => false);
+    setReloadSafety(safe);
+    const reload = vi.fn();
+    expect(reloadForNewBuild({ reload, now: () => 1_000_000, file: 'SendRound' })).toBe(false);
+    expect(safe).toHaveBeenCalledWith('SendRound');
+    expect(reload).not.toHaveBeenCalled();
+    // Refused before the guard: a reload once it is safe is not spent.
+    expect(store.getItem(RELOAD_KEY)).toBeNull();
+    expect(reloadIsSafe()).toBe(false);
+    setReloadSafety(() => true);
+    expect(reloadForNewBuild({ reload, now: () => 1_000_001 })).toBe(true);
+  });
+
+  it('counts a reload as safe when App is not there to ask', () => {
+    expect(reloadIsSafe('Results')).toBe(true);
   });
 
   it('does not count a guard from the future (a clock set back) as spent', () => {
@@ -143,6 +196,13 @@ describe('reloadForNewBuild', () => {
     setResumeProvider(() => null);
     expect(reloadForNewBuild({ reload: vi.fn(), now: () => 1_000_000 })).toBe(true);
     expect(store.getItem(RESUME_KEY)).toBeNull();
+  });
+
+  it('clears an older hint when there is no round to reopen', () => {
+    store.setItem(RESUME_KEY, JSON.stringify({ view: 'play', roundId: 'old' }));
+    setResumeProvider(() => null);
+    expect(reloadForNewBuild({ reload: vi.fn(), now: () => 1_000_000 })).toBe(true);
+    expect(takeResumeHint()).toBeNull();
   });
 
   it('writes no hint when nothing provides one', () => {

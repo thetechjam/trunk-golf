@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import type { Round } from './types';
 import { encodeRound } from './shareLink';
-import { reloadForNewBuild } from './staleBuild';
+import { forgetReloadForTests, reloadForNewBuild } from './staleBuild';
 
 /**
  * What a reload into a newer build puts back, and a link that arrives on a
@@ -18,7 +19,7 @@ import { reloadForNewBuild } from './staleBuild';
  * says it cannot open the link, never "Opening round…" for good.
  */
 
-const fail = vi.hoisted(() => ({ shareLink: false }));
+const fail = vi.hoisted(() => ({ shareLink: false, shareSheet: false }));
 
 // The real decoder, unless a test says its file is gone. The failure comes
 // out of the promise the import would have rejected: Vitest wraps an error
@@ -34,6 +35,23 @@ vi.mock('./shareLink', async (orig) => {
         );
       }
       return real.decodeRound;
+    },
+  };
+});
+
+// The share sheet, the same way, for a sheet asked for over a round that a
+// reload would lose.
+vi.mock('./components/ShareSheet', async (orig) => {
+  const real = await orig<typeof import('./components/ShareSheet')>();
+  return {
+    ...real,
+    get ShareSheet() {
+      if (fail.shareSheet) {
+        throw new TypeError(
+          'Failed to fetch dynamically imported module: https://trunk.golf/assets/ShareSheet-0ld0ld.js'
+        );
+      }
+      return real.ShareSheet;
     },
   };
 });
@@ -85,9 +103,11 @@ const BUSY =
 let reload: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  forgetReloadForTests();
   localStorage.clear();
   sessionStorage.clear();
   fail.shareLink = false;
+  fail.shareSheet = false;
   history.replaceState(null, '', '/');
   reload = vi.fn();
   Object.defineProperty(window.location, 'reload', { value: reload, configurable: true });
@@ -109,6 +129,23 @@ describe('after a reload into a newer build', () => {
     expect(storedHint()).toBeNull();
     // Opened as Home opens a round: one entry over Home, so Back goes there.
     expect(history.state).toMatchObject({ view: 'results', depth: 1 });
+  });
+
+  it('opens it once under StrictMode, which runs the effect that reads it twice', async () => {
+    seed([round()]);
+    hint({ view: 'results', roundId: 'r1' });
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeTruthy();
+    expect(storedHint()).toBeNull();
+    // One entry over Home, not two: Back goes Home.
+    expect(history.state).toMatchObject({ view: 'results', depth: 1 });
+    act(() => history.back());
+    await waitFor(() => expect(home()).toBeTruthy());
   });
 
   it('opens the card for a round still being played', async () => {
@@ -176,13 +213,32 @@ describe('the round written down for the reload', () => {
     expect(storedHint()).toBeNull();
   });
 
-  it('is nothing for a round sent by link and not kept', async () => {
+  // A round sent by link and not kept is only in memory: a reload would lose
+  // it, so there is none, and nothing written down.
+  it('is no reload at all for a round sent by link and not kept', async () => {
     history.replaceState(null, '', `/#r=${await encodeRound(sent)}`);
     render(<App />);
     expect(await screen.findByText('Sent to you')).toBeTruthy();
 
-    expect(reloadForNewBuild({ reload })).toBe(true);
+    expect(reloadForNewBuild({ reload })).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
     expect(storedHint()).toBeNull();
+  });
+
+  it('is no reload when its share sheet’s file is gone either: the sheet says so, over the round', async () => {
+    history.replaceState(null, '', `/#r=${await encodeRound(sent)}`);
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText('Sent to you')).toBeTruthy();
+
+    fail.shareSheet = true;
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    expect(await screen.findByRole('dialog', { name: 'Trunk was updated' })).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(storedHint()).toBeNull();
+    // Still the round sent, behind the sheet, and still not kept.
+    expect(screen.getByText('Someone Else’s Club', { selector: ':not(dialog *)' })).toBeTruthy();
+    expect(localStorage.getItem('press.rounds.v1')).toBeNull();
   });
 
   it('is nothing on Home', () => {
