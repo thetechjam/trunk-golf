@@ -146,6 +146,10 @@
   /* Width of each pinned scorecard total column (Tot, +/−). Fits "118" and
      "+35" at 0.85rem tabular-nums with 4px side padding. */
   --sc-total-w: 46px;
+  /* Height of a screen header once it is pinned (.bar in 04-layout.css): the
+     44px header buttons plus 6px of padding above and below. Whatever sticks
+     or lands beneath the header offsets by this, under the status bar inset. */
+  --bar-pinned-h: 56px;
   /* Scoring mix (Stats): diverging out from par, greens under and reds over.
      Lightness moves away from the grey midpoint by roughly equal steps on
      each arm (OKLab L .47/.65 · .84 · .72/.55), so the order reads without
@@ -279,6 +283,24 @@ body {
   background-size: 420px 420px;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+}
+/* A solid strip behind the iPhone status bar. The page is viewport-fit=cover
+   with a black-translucent status bar, so anything scrolled up past the clock
+   was blurred and faded there rather than hidden — the screen header most of
+   all, which read as Back and Finish dissolving into the top of the phone.
+   Zero height wherever there is no inset. One layer above the pinned header
+   (z-index 4), so nothing on the page outranks it; sheets are in the top
+   layer and still paint over it. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
+  pointer-events: none;
+  z-index: 5;
 }
 
 /* A flex column so the screen inside it can be told to fill the viewport. It
