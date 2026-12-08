@@ -1,4 +1,5 @@
-import { lazy } from 'react';
+import { lazy, type ComponentType } from 'react';
+import { isMissingModuleError, reloadForNewBuild } from './staleBuild';
 
 /**
  * Screens and heavy sheets split out of the initial Home bundle.
@@ -8,6 +9,12 @@ import { lazy } from 'react';
  * `preloadScreens` warms only the likeliest next screen once the first screen
  * is idle (`Play` when an active round exists, otherwise `Setup`), avoiding a
  * blanket 16-chunk download competing with launch and SW install.
+ *
+ * The exception is a tab left on an old build after another tab took the
+ * update: the new worker deletes the old build's files, so a screen not yet
+ * loaded is gone. Opening it reloads into the new build (see staleBuild.ts)
+ * rather than failing; the promise handed to `lazy` then never settles, and
+ * Suspense keeps its fallback until the page goes.
  */
 const loaders = {
   Setup: () => import('./screens/Setup'),
@@ -32,45 +39,48 @@ const loaders = {
   EventBoard: () => import('./screens/EventBoard'),
 };
 
-export const Setup = lazy(() => loaders.Setup().then((m) => ({ default: m.Setup })));
-export const Play = lazy(() => loaders.Play().then((m) => ({ default: m.Play })));
-export const Results = lazy(() => loaders.Results().then((m) => ({ default: m.Results })));
-export const Walkthrough = lazy(() =>
-  loaders.Walkthrough().then((m) => ({ default: m.Walkthrough }))
-);
-export const Stats = lazy(() => loaders.Stats().then((m) => ({ default: m.Stats })));
-export const History = lazy(() => loaders.History().then((m) => ({ default: m.History })));
-export const LeagueSetup = lazy(() =>
-  loaders.LeagueSetup().then((m) => ({ default: m.LeagueSetup }))
-);
-export const LeagueStandings = lazy(() =>
-  loaders.LeagueStandings().then((m) => ({ default: m.LeagueStandings }))
-);
-export const ScrambleSetup = lazy(() =>
-  loaders.ScrambleSetup().then((m) => ({ default: m.ScrambleSetup }))
-);
-export const TripScreen = lazy(() => loaders.TripScreen().then((m) => ({ default: m.TripScreen })));
-export const Arrival = lazy(() => loaders.Arrival().then((m) => ({ default: m.Arrival })));
-export const ArrivingCourse = lazy(() =>
-  loaders.ArrivingCourse().then((m) => ({ default: m.ArrivingCourse }))
-);
-export const ArrivingLeague = lazy(() =>
-  loaders.ArrivingLeague().then((m) => ({ default: m.ArrivingLeague }))
-);
-export const ShareSheet = lazy(() => loaders.ShareSheet().then((m) => ({ default: m.ShareSheet })));
-export const SendRound = lazy(() => loaders.SendRound().then((m) => ({ default: m.SendRound })));
-export const LiveRoomSheet = lazy(() =>
-  loaders.LiveRoomSheet().then((m) => ({ default: m.LiveRoomSheet }))
-);
-export const LiveViewer = lazy(() =>
-  loaders.LiveViewer().then((m) => ({ default: m.LiveViewer }))
-);
+/**
+ * A lazy screen. A file missing because a newer build took over reloads the
+ * page into it; any other failure, and a reload refused (see
+ * `reloadForNewBuild`), goes on to the error screen as before.
+ */
+function screen<M, P extends object>(
+  load: () => Promise<M>,
+  pick: (m: M) => ComponentType<P>
+) {
+  return lazy(() =>
+    load()
+      .then((m) => ({ default: pick(m) }))
+      .catch((err: unknown) => {
+        if (isMissingModuleError(err) && reloadForNewBuild()) {
+          return new Promise<never>(() => {});
+        }
+        throw err;
+      })
+  );
+}
 
-export const WrappedSheet = lazy(() =>
-  loaders.WrappedSheet().then((m) => ({ default: m.WrappedSheet }))
-);
-export const EventSetup = lazy(() => loaders.EventSetup().then((m) => ({ default: m.EventSetup })));
-export const EventBoard = lazy(() => loaders.EventBoard().then((m) => ({ default: m.EventBoard })));
+export const Setup = screen(loaders.Setup, (m) => m.Setup);
+export const Play = screen(loaders.Play, (m) => m.Play);
+export const Results = screen(loaders.Results, (m) => m.Results);
+export const Walkthrough = screen(loaders.Walkthrough, (m) => m.Walkthrough);
+export const Stats = screen(loaders.Stats, (m) => m.Stats);
+export const History = screen(loaders.History, (m) => m.History);
+export const LeagueSetup = screen(loaders.LeagueSetup, (m) => m.LeagueSetup);
+export const LeagueStandings = screen(loaders.LeagueStandings, (m) => m.LeagueStandings);
+export const ScrambleSetup = screen(loaders.ScrambleSetup, (m) => m.ScrambleSetup);
+export const TripScreen = screen(loaders.TripScreen, (m) => m.TripScreen);
+export const Arrival = screen(loaders.Arrival, (m) => m.Arrival);
+export const ArrivingCourse = screen(loaders.ArrivingCourse, (m) => m.ArrivingCourse);
+export const ArrivingLeague = screen(loaders.ArrivingLeague, (m) => m.ArrivingLeague);
+export const ShareSheet = screen(loaders.ShareSheet, (m) => m.ShareSheet);
+export const SendRound = screen(loaders.SendRound, (m) => m.SendRound);
+export const LiveRoomSheet = screen(loaders.LiveRoomSheet, (m) => m.LiveRoomSheet);
+export const LiveViewer = screen(loaders.LiveViewer, (m) => m.LiveViewer);
+
+export const WrappedSheet = screen(loaders.WrappedSheet, (m) => m.WrappedSheet);
+export const EventSetup = screen(loaders.EventSetup, (m) => m.EventSetup);
+export const EventBoard = screen(loaders.EventBoard, (m) => m.EventBoard);
 
 /**
  * Warms only the likeliest next screen (`Play` when an active round exists,

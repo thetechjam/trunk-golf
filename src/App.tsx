@@ -31,6 +31,13 @@ import {
 } from './storage';
 import { kv } from './kv';
 import { isNative } from './native';
+import {
+  isMissingModuleError,
+  reloadForNewBuild,
+  setResumeProvider,
+  takeResumeHint,
+  type Resume,
+} from './staleBuild';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -177,6 +184,9 @@ const SLOW_UPDATE = 10 * 1000;
 /** The same link arriving while a reload would cost the user something. */
 const BUSY_LINK =
   'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
+/** The part of Trunk that reads a link could not be loaded, and reloading did not help. */
+const UNLOADED_LINK =
+  'Trunk could not load what it needs to open this link. Check your connection, then open the link again.';
 
 export default function App() {
   const [view, setView] = useState<View>('home');
@@ -566,6 +576,48 @@ export default function App() {
   }, [missing, nav]);
 
   /**
+   * The round on screen, for a reload into a newer build (staleBuild.ts):
+   * a round being scored or settled up, when it is on this phone to be
+   * opened again. The sample round, and a round sent by link and not kept,
+   * are never written, so storage has neither and there is nothing to
+   * reopen. A layout effect, so it is in place before a screen just opened
+   * can ask for its file.
+   */
+  useLayoutEffect(() => {
+    setResumeProvider(() =>
+      (view === 'play' || view === 'results') && round && !round.sample && getRound(round.id)
+        ? { view, roundId: round.id }
+        : null
+    );
+    return () => setResumeProvider(null);
+  }, [view, round]);
+
+  /**
+   * Back on the round after a reload into a newer build: a screen whose file
+   * the old build could no longer load reloaded the page (lazyScreens.ts),
+   * and asked for the round it was on to be opened again — the way Home
+   * opens one, so Back goes Home. A link in the address bar, `?game=`
+   * included, is what was just opened and wins: the hint is dropped. Taken
+   * once; acted on again when StrictMode runs this a second time after
+   * `nav.start()` has reset the history, as the effect below does.
+   */
+  const resumeHint = useRef<Resume | null | undefined>(undefined);
+  useEffect(() => {
+    if (resumeHint.current === undefined) {
+      const hint = takeResumeHint();
+      resumeHint.current = linkedGame || isLinkFragment(window.location.hash) ? null : hint;
+    }
+    const hint = resumeHint.current;
+    const saved = hint ? getRound(hint.roundId) : null;
+    if (!hint || !saved) return;
+    setPlayBack('home');
+    setRound(saved);
+    setUnkept(false);
+    setJustFinishedId(null);
+    nav.goTo(hint.view);
+  }, [nav, linkedGame]);
+
+  /**
    * A rules page's "Start a Wolf game": `?game=wolf` opens New Round with Wolf
    * picked, `?game=scramble` the scramble setup.
    *
@@ -786,21 +838,48 @@ export default function App() {
        * already cleared, and heldLink makes open() pass over it — so nothing
        * in this page opens it again.
        */
-      const refused = (result: { error: string; newer?: true }) => {
-        if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
-        if (!mayReload) {
-          setCheckNow((n) => n + 1);
-          return setIncoming({ state: 'failed', message: BUSY_LINK });
-        }
-        const key =
-          shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
-        heldLink.current = `#${key}=${shared.payload}`;
+      const key =
+        shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
+      const link = `#${key}=${shared.payload}`;
+      /** The link back in the address bar, held there for a reload to open. */
+      const holdLink = () => {
+        heldLink.current = link;
         window.history.replaceState(
           window.history.state,
           '',
-          window.location.pathname + window.location.search + heldLink.current
+          window.location.pathname + window.location.search + link
         );
+      };
+      /** A link that needs a newer build arriving where a reload would cost the user something. */
+      const busy = () => {
+        setCheckNow((n) => n + 1);
+        setIncoming({ state: 'failed', message: BUSY_LINK });
+      };
+      const refused = (result: { error: string; newer?: true }) => {
+        if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
+        if (!mayReload) return busy();
+        holdLink();
         setIncoming({ state: 'updating', fallback: result.error });
+      };
+      /**
+       * The code that reads the link did not load. A file gone because a
+       * newer build took over (see staleBuild.ts) reloads into that build
+       * with the link back in the address bar, so the new build opens it —
+       * where a reload is free, as `refused` has it. A reload refused (once
+       * already, or the native shell), and any other failure, says so
+       * rather than leaving "Opening round…" up for good.
+       */
+      const unloaded = (err: unknown) => {
+        if (!live || seq !== arrivals.current) return;
+        pendingShare.current = null;
+        if (isMissingModuleError(err)) {
+          if (!mayReload) return busy();
+          holdLink();
+          if (reloadForNewBuild()) return;
+          heldLink.current = null;
+          stripLocationHash();
+        }
+        setIncoming({ state: 'failed', message: UNLOADED_LINK });
       };
 
       if (shared.kind === 'course') {
@@ -816,7 +895,7 @@ export default function App() {
               clash: mod.courseClash(result.course, listCourses()),
             });
           });
-        });
+        }).catch(unloaded);
         return;
       }
 
@@ -833,7 +912,7 @@ export default function App() {
               clash: mod.leaguePresetClash(result.preset, listLeaguePresets()),
             });
           });
-        });
+        }).catch(unloaded);
         return;
       }
 
@@ -856,7 +935,7 @@ export default function App() {
           setPlayBack('home');
           nav.goTo('results');
         })
-      );
+      ).catch(unloaded);
     };
 
     const watch = fragmentWatch(nav, isLinkFragment);

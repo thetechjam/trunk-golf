@@ -73,6 +73,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before.
 
 ### Fixed
+- **A tab left on the old version no longer hits a snag at Finish after
+  another tab updates.** Each release renames the files of the screens Trunk
+  loads on demand, and the update deletes the old ones, so in a second tab
+  still on the old version Finish (Results), Live and the other screens not
+  yet opened failed with "Trunk hit a snag", though the round was saved. Now
+  that tab reloads into the new version and reopens the round's card or
+  Results; a round, course or league link whose reader is gone reloads with
+  the link kept, so the new version opens it (over New Round or another busy
+  screen it asks for the update instead, as a link from a newer Trunk does).
+  At most one such reload per tab in thirty seconds, and none in the native
+  app: a failure the reload did not cure still gets the error screen, or
+  "Can’t open that link", never a reload loop (`src/staleBuild.ts`,
+  `src/lazyScreens.ts`).
 - **A link from a newer Trunk no longer fails on the first open after a
   release.** The app is precached and a release waits for a tap, so that open
   ran the old copy: a live or event link landed on Home, and a round with a
