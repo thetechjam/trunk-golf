@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ScrambleSetup } from './ScrambleSetup';
@@ -348,5 +348,24 @@ describe('recall chips', () => {
     expect(members(1)[1].value).toBe('');
     // Once on the card, it is not offered again.
     expect(screen.queryByRole('button', { name: 'Add Sam' })).toBeNull();
+  });
+});
+
+describe('Back confirmation', () => {
+  it('leaves in one tap when unmodified, and confirms after editing', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<ScrambleSetup onCancel={onCancel} onStart={() => {}} />);
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    await fill(user, 1, ['Jesse']);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert').textContent).toContain('Discard your changes');
+
+    await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
+    expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });

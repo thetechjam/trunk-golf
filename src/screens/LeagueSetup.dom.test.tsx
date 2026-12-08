@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LeagueSetup } from './LeagueSetup';
 import type { Round, SavedCourse } from '../types';
@@ -54,6 +54,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 describe('league handicaps', () => {
@@ -501,6 +502,64 @@ describe('league setup polish & presets', () => {
     expect(saved[0].rules).toEqual({ teamFormat: 'combined' });
 
     await user.click(screen.getByRole('button', { name: 'Delete league preset Deerfield Thursday' }));
+    expect(screen.getByRole('button', { name: 'Load league preset Deerfield Thursday' })).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Tap again to delete league preset Deerfield Thursday' })
+    );
     expect(screen.queryByRole('button', { name: 'Load league preset Deerfield Thursday' })).toBeNull();
+  });
+
+  it('auto-switches to Front 9 with a notice when course search returns only 9 holes on Back 9', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/search')
+          ? { courses: [{ id: 'c9', name: 'Nine Only GC', city: 'Bend', state: 'OR', par: 36 }] }
+          : {
+              id: 'c9',
+              name: 'Nine Only GC',
+              holes_data: holes.slice(0, 9).map((h) => ({
+                number: h.number,
+                par: h.par,
+                handicap_index: h.strokeIndex,
+              })),
+            };
+        return { ok: true, json: async () => body } as Response;
+      })
+    );
+
+    const user = userEvent.setup();
+    show([]);
+    await user.click(screen.getByRole('button', { name: 'Back 9' }));
+    const search = document.querySelector<HTMLInputElement>('.course-search input')!;
+    await user.type(search, 'Nine Only');
+    const hit = await screen.findByText('Nine Only GC', {}, { timeout: 3000 });
+    await user.click(hit);
+
+    await waitFor(() =>
+      expect(screen.getByText(/switched to Front 9/i)).toBeTruthy()
+    );
+    expect(screen.getByText('Front 9 (holes 1–9)')).toBeTruthy();
+  });
+
+  it('guards Back only after manual edits in LeagueSetup', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<LeagueSetup onCancel={onCancel} onStart={() => {}} />);
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    await user.type(nameFields()[0], 'Al');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert').textContent).toContain('Discard your changes');
+
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText(/Discard your changes/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
+    expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });

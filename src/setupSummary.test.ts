@@ -18,12 +18,12 @@ describe('courseSummary', () => {
   });
 
   it('trims before deciding whether it is set', () => {
-    expect(courseSummary('   ')).toBe('Not set');
+    expect(courseSummary('   ')).toBe('Search, nearby, or scan card');
     expect(courseSummary('  Prairie Landing ')).toBe('Prairie Landing');
   });
 
-  it('says Not set when empty', () => {
-    expect(courseSummary('')).toBe('Not set');
+  it('prompts search, nearby, and scan card when empty', () => {
+    expect(courseSummary('')).toBe('Search, nearby, or scan card');
   });
 });
 

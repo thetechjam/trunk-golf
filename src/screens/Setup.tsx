@@ -170,6 +170,19 @@ export function Setup({
     () => remembered?.netByGame ?? {}
   );
   const [showSettings, setShowSettings] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [confirmBack, setConfirmBack] = useState(false);
+  const [quickCourseNote, setQuickCourseNote] = useState<string | null>(null);
+  const quickLookupAbort = useRef<AbortController | null>(null);
+  const quickLookupSeq = useRef(0);
+
+  useEffect(() => () => quickLookupAbort.current?.abort(), []);
+
+  const cancelQuickLookup = () => {
+    quickLookupSeq.current += 1;
+    quickLookupAbort.current?.abort();
+    quickLookupAbort.current = null;
+  };
 
   // One snapshot of saved history, read once on mount. Everything derived from
   // past rounds — which rows open, the crew chip, the recent chips — reads this
@@ -247,18 +260,32 @@ export function Setup({
   } = useCourse({ openRow, setError, initial: start0.course });
   const { rated } = derived;
 
-  const updatePlayer = (id: string, patch: Partial<Player>) =>
-    setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const editCourse: typeof dispatch = (action) => {
+    if (action.type !== 'clearNote') setDirty(true);
+    dispatch(action);
+  };
 
-  const addPlayer = () => setPlayers((ps) => [...ps, { id: uid(), name: '' }]);
-  const removePlayer = (id: string) =>
+  const updatePlayer = (id: string, patch: Partial<Player>) => {
+    setDirty(true);
+    setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  };
+
+  const addPlayer = () => {
+    setDirty(true);
+    setPlayers((ps) => [...ps, { id: uid(), name: '' }]);
+  };
+  const removePlayer = (id: string) => {
+    setDirty(true);
     setPlayers((ps) => (ps.length > 1 ? ps.filter((p) => p.id !== id) : ps));
+  };
 
   const crew = lastCrew(savedRounds);
   const roster = buildRoster(savedRounds);
 
   /** Applies a parsed natural-language quick setup prompt onto the form. */
   const applyQuickSetup = (parsed: ParsedRoundSetup) => {
+    setDirty(true);
+    cancelQuickLookup();
     setError('');
     if (parsed.players.length > 0) {
       const byKey = new Map<string, RosterEntry>();
@@ -311,12 +338,26 @@ export function Setup({
 
     if (parsed.course) {
       const targetName = parsed.course;
+      const seq = ++quickLookupSeq.current;
+      const ctrl = new AbortController();
+      quickLookupAbort.current = ctrl;
       setCardFromLast(false);
       dispatch({ type: 'course', name: targetName });
+      setQuickCourseNote(`Looking up “${targetName}”…`);
       // Auto-lookup the full scorecard in the background so pars & stroke indexes fill in cleanly.
-      void resolveCourseByName(targetName).then((full) => {
-        if (full) loadFromApi(full);
+      void resolveCourseByName(targetName, ctrl.signal).then((full) => {
+        if (ctrl.signal.aborted || seq !== quickLookupSeq.current) return;
+        if (full) {
+          loadFromApi(full);
+          setQuickCourseNote(`Loaded scorecard for “${full.name}”.`);
+        } else {
+          setQuickCourseNote(
+            `Couldn’t find scorecard for “${targetName}” — search or scan under Course.`
+          );
+        }
       });
+    } else {
+      setQuickCourseNote(null);
     }
   };
 
@@ -369,9 +410,13 @@ export function Setup({
 
   const [savedCrews, setSavedCrews] = useState<SavedCrew[]>(listCrews);
 
-  const useCrew = () => setPlayers(crew.map(recalled));
+  const useCrew = () => {
+    setDirty(true);
+    setPlayers(crew.map(recalled));
+  };
 
   const loadSavedCrew = (c: SavedCrew) => {
+    setDirty(true);
     setPlayers(
       c.members.map((m) => ({
         id: uid(),
@@ -408,10 +453,15 @@ export function Setup({
     setSavedCrews(listCrews());
   };
 
-  const addFromRoster = (e: RosterEntry) => setPlayers((ps) => placePlayer(ps, recalled(e)));
+  const addFromRoster = (e: RosterEntry) => {
+    setDirty(true);
+    setPlayers((ps) => placePlayer(ps, recalled(e)));
+  };
 
-  const toggleGame = (g: GameType) =>
+  const toggleGame = (g: GameType) => {
+    setDirty(true);
     setGames((gs) => (gs.includes(g) ? gs.filter((x) => x !== g) : [...gs, g]));
+  };
 
   const namedPlayers = players.filter((p) => p.name.trim());
   // An Index with nowhere to apply it. Course search clears slope and rating,
@@ -635,7 +685,10 @@ export function Setup({
       <TripPicker
         trips={trips}
         value={trip}
-        onChange={setTrip}
+        onChange={(t) => {
+          setDirty(true);
+          setTrip(t);
+        }}
         startNaming={!trip && (trips.length === 0 || startTrip)}
       />
     </section>
@@ -657,7 +710,11 @@ export function Setup({
   return (
     <div className="screen setup">
       <header className="bar">
-        <button className="btn-ghost icon back" onClick={onCancel} aria-label="Back">
+        <button
+          className="btn-ghost icon back"
+          onClick={() => (dirty ? setConfirmBack(true) : onCancel())}
+          aria-label="Back"
+        >
           ‹
         </button>
         <h1 tabIndex={-1}>New Round</h1>
@@ -665,6 +722,20 @@ export function Setup({
           <GearIcon size={20} />
         </button>
       </header>
+
+      {confirmBack && (
+        <div className="same-person" role="alert">
+          <p>Discard your changes and leave setup?</p>
+          <div className="same-person-actions">
+            <button type="button" className="btn-secondary" onClick={onCancel}>
+              Discard &amp; leave
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(false)}>
+              Keep editing
+            </button>
+          </div>
+        </div>
+      )}
 
       {again && (
         // A hint already on screen when the page opens, not an announcement:
@@ -693,7 +764,13 @@ export function Setup({
 
       {startTrip && tripBlock}
 
-      <QuickSetupBar onApply={applyQuickSetup} />
+      <QuickSetupBar
+        onApply={applyQuickSetup}
+        courseStatus={quickCourseNote}
+        onEdit={() => {
+          if (quickCourseNote) setQuickCourseNote(null);
+        }}
+      />
 
       <PlayersSection
         players={players}
@@ -725,17 +802,31 @@ export function Setup({
         >
           <CourseSection
             course={cs.course}
-            onCourse={(name) => dispatch({ type: 'course', name })}
+            onCourse={(name) => {
+              cancelQuickLookup();
+              setQuickCourseNote(null);
+              setDirty(true);
+              dispatch({ type: 'course', name });
+            }}
             onPick={(c) => {
+              cancelQuickLookup();
+              setQuickCourseNote(null);
+              setDirty(true);
               setCardFromLast(false);
               loadFromApi(c);
             }}
             onScan={(c) => {
+              cancelQuickLookup();
+              setQuickCourseNote(null);
+              setDirty(true);
               setCardFromLast(false);
               loadFromScan(c);
             }}
             courses={courses}
             onLoad={(c) => {
+              cancelQuickLookup();
+              setQuickCourseNote(null);
+              setDirty(true);
               setCardFromLast(false);
               loadCourse(c);
             }}
@@ -744,6 +835,9 @@ export function Setup({
             note={cs.savedNote?.row === 'course' ? cs.savedNote.text : null}
             lastCourse={cardFromLast ? rememberedCourse : undefined}
             onElsewhere={() => {
+              cancelQuickLookup();
+              setQuickCourseNote(null);
+              setDirty(true);
               setCardFromLast(false);
               dispatch({ type: 'reset' });
             }}
@@ -761,6 +855,7 @@ export function Setup({
             games={games}
             onToggleGame={toggleGame}
             onApplyPack={(packGames, packStakes, packMode) => {
+              setDirty(true);
               setGames(packGames);
               setOptions((o) => ({
                 ...o,
@@ -773,18 +868,39 @@ export function Setup({
             showScoring={showScoring}
             allowanceGames={allowanceGames}
             netByGame={netByGame}
-            onNetByGame={(g, v) => setNetByGame((m) => ({ ...m, [g]: v }))}
+            onNetByGame={(g, v) => {
+              setDirty(true);
+              setNetByGame((m) => ({ ...m, [g]: v }));
+            }}
             allowanceByGame={allowanceByGame}
-            onAllowance={(g, pct) => setAllowanceByGame((m) => ({ ...m, [g]: pct }))}
+            onAllowance={(g, pct) => {
+              setDirty(true);
+              setAllowanceByGame((m) => ({ ...m, [g]: pct }));
+            }}
             match={matchPick}
-            onMatch={(patch) => setMatch((m) => ({ ...m, ...patch }))}
+            onMatch={(patch) => {
+              setDirty(true);
+              setMatch((m) => ({ ...m, ...patch }));
+            }}
             nassau={nassauPick}
-            onNassau={(patch) => setNassau((n) => ({ ...n, ...patch }))}
+            onNassau={(patch) => {
+              setDirty(true);
+              setNassau((n) => ({ ...n, ...patch }));
+            }}
             vegasAssign={vegasAssign}
-            onVegasAssign={(id, v) => setVegasAssign((a) => ({ ...a, [id]: v }))}
-            onVegasAssignAll={setVegasAssign}
+            onVegasAssign={(id, v) => {
+              setDirty(true);
+              setVegasAssign((a) => ({ ...a, [id]: v }));
+            }}
+            onVegasAssignAll={(next) => {
+              setDirty(true);
+              setVegasAssign(next);
+            }}
             options={options}
-            onOptions={setOptions}
+            onOptions={(next) => {
+              setDirty(true);
+              setOptions(next);
+            }}
           />
         </SetupRow>
 
@@ -797,7 +913,7 @@ export function Setup({
           <HolesSection
             state={cs}
             derived={derived}
-            dispatch={dispatch}
+            dispatch={editCourse}
             onSave={saveFavorite}
             indexWaiting={indexWaiting}
           />

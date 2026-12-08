@@ -14,7 +14,7 @@ import { formatMoney } from './games/settlement';
 
 export function courseSummary(course: string): string {
   const name = course.trim();
-  return name || 'Not set';
+  return name || 'Search, nearby, or scan card';
 }
 
 export function holesSummary(holes: Hole[]): string {

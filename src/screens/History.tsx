@@ -40,12 +40,10 @@ const FILTERS: { id: StatusFilter; label: string }[] = [
 ];
 
 /**
- * "Both" rather than "All", so it is not the same word twice in two rows —
- * and rather than "All rounds", which wrapped to two lines on a 360px phone
- * and made this row taller than the one above it.
+ * "All types" rather than "All", so it is not the same word twice in two rows.
  */
 const KINDS: { id: KindFilter; label: string }[] = [
-  { id: 'all', label: 'Both' },
+  { id: 'all', label: 'All types' },
   { id: 'league', label: 'League' },
   { id: 'scramble', label: 'Scramble' },
   { id: 'regular', label: 'Regular' },
@@ -101,10 +99,7 @@ export function History({ onBack, onResume, onViewResults, onTrip, onStandings }
   // somebody who has never played a scramble is not handed a fourth segment.
   const present = useMemo(() => new Set(rounds.map(kindOf)), [rounds]);
   const mixed = present.size > 1;
-  const kinds = KINDS.filter((k) => k.id === 'all' || k.id === kind || present.has(k.id)).map(
-    // "Both" is only true of two; with three kinds it is every one of them.
-    (k, _, shown) => (k.id === 'all' && shown.length > 3 ? { ...k, label: 'Any' } : k)
-  );
+  const kinds = KINDS.filter((k) => k.id === 'all' || k.id === kind || present.has(k.id));
   const groups = useMemo(() => groupByMonth(shown), [shown]);
   const finishedLeagueNights = useMemo(
     () => rounds.filter((r) => r.options.league && r.status === 'finished').length,

@@ -1,4 +1,4 @@
-import { useRef, useState, type Dispatch } from 'react';
+import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { SavedCourse } from '../../types';
 import type { FetchedCourse } from '../../courses/openGolfApi';
 import {
@@ -54,17 +54,23 @@ export function CourseSection({
   onElsewhere,
 }: CourseProps) {
   const searchInput = useRef<HTMLInputElement>(null);
+  const nearbyAbort = useRef<AbortController | null>(null);
   const [nearby, setNearby] = useState<NearbyCourseHit[]>([]);
   const [nearbyBusy, setNearbyBusy] = useState(false);
   const [pickingNearby, setPickingNearby] = useState<string | null>(null);
   const [nearbyErr, setNearbyErr] = useState<string | null>(null);
   const canGeo = supportsGeolocation();
 
+  useEffect(() => () => nearbyAbort.current?.abort(), []);
+
   const findNearby = async () => {
-    if (nearbyBusy) return;
+    nearbyAbort.current?.abort();
+    const ctrl = new AbortController();
+    nearbyAbort.current = ctrl;
     setNearbyBusy(true);
     setNearbyErr(null);
-    const res = await detectNearbyCourses();
+    const res = await detectNearbyCourses(ctrl.signal);
+    if (ctrl.signal.aborted) return;
     setNearbyBusy(false);
     if (!res.ok) {
       if (res.error) setNearbyErr(res.error);
@@ -75,9 +81,13 @@ export function CourseSection({
 
   const pickNearby = async (hit: NearbyCourseHit) => {
     if (pickingNearby) return;
+    nearbyAbort.current?.abort();
+    const ctrl = new AbortController();
+    nearbyAbort.current = ctrl;
     setPickingNearby(hit.name);
     setNearbyErr(null);
-    const full = await resolveCourseByName(hit.name);
+    const full = await resolveCourseByName(hit.name, ctrl.signal);
+    if (ctrl.signal.aborted) return;
     setPickingNearby(null);
     if (full) {
       onPick(full);
