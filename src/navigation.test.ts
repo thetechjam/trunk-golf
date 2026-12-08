@@ -290,3 +290,78 @@ describe('replace', () => {
     expect(history.goCalls).toEqual([-2]);
   });
 });
+
+describe('sheet history integration', () => {
+  it('closes the open sheet on hardware Back without leaving the underlying screen', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    let closed = 0;
+    const id = nav.pushSheet(() => {
+      closed += 1;
+    });
+    expect(history.state).toEqual({ view: 'setup', depth: 1, sheet: id });
+
+    history.go(-1);
+    history.settle();
+    expect(closed).toBe(1);
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+
+    // Cleanup popSheet after hardware Back must not trigger an extra back traversal.
+    history.goCalls.length = 0;
+    nav.popSheet(id);
+    expect(history.goCalls).toEqual([]);
+  });
+
+  it('pops the sheet entry once when dismissed via button/backdrop/Esc (no double-back)', async () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    const id = nav.pushSheet(() => {});
+
+    nav.popSheet(id);
+    await Promise.resolve();
+    expect(history.goCalls).toEqual([-1]);
+    history.settle();
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+  });
+
+  it('reuses the sheet entry with replaceState on a sheet-to-sheet swap in the same tick', async () => {
+    const { history, nav } = setup();
+    nav.goTo('setup');
+    const id1 = nav.pushSheet(() => {});
+    const depthBefore = history.entries.length;
+
+    nav.popSheet(id1);
+    const id2 = nav.pushSheet(() => {});
+    await Promise.resolve();
+
+    expect(history.goCalls).toEqual([]);
+    expect(history.entries.length).toBe(depthBefore);
+    expect(history.state).toEqual({ view: 'setup', depth: 1, sheet: id2 });
+  });
+
+  it('replaces the sheet entry when navigating forward while a sheet is open', async () => {
+    const { history, nav, view } = setup();
+    const id = nav.pushSheet(() => {});
+    nav.goTo('setup');
+    nav.popSheet(id);
+    await Promise.resolve();
+
+    expect(history.goCalls).toEqual([]);
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+  });
+
+  it('collapses both view and sheet entries when going home', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    nav.pushSheet(() => {});
+
+    nav.goTo('home');
+    expect(history.goCalls).toEqual([-2]);
+    history.settle();
+    expect(view()).toBe('home');
+    expect(history.state).toEqual({ view: 'home', depth: 0 });
+  });
+});

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { chipRange, isOverflowValue, nextValue, overflowRange } from '../scoreChips';
 import { scoreLabel } from '../scoreMark';
 
@@ -15,6 +15,9 @@ interface Props {
   pickedUp?: boolean;
   /** League only: offers an "X" (picked up) choice behind "…" and toggles it. */
   onPickup?: () => void;
+  /** Controlled overflow drawer state (lifted to HoleView so opening one closes others). */
+  showAll?: boolean;
+  onShowAllChange?: (open: boolean) => void;
 }
 
 const shortTag = (toPar: number): string => {
@@ -27,17 +30,55 @@ const shortTag = (toPar: number): string => {
   return `+${toPar}`;
 };
 
-export function ScoreChips({ name, par, value, onChange, max, pickedUp = false, onPickup }: Props) {
-  const [showAll, setShowAll] = useState(false);
+export function ScoreChips({
+  name,
+  par,
+  value,
+  onChange,
+  max,
+  pickedUp = false,
+  onPickup,
+  showAll: controlledShowAll,
+  onShowAllChange,
+}: Props) {
+  const [localShowAll, setLocalShowAll] = useState(false);
+  const showAll = onShowAllChange ? Boolean(controlledShowAll) : localShowAll;
+  const setShowAll = (next: boolean) => {
+    if (onShowAllChange) onShowAllChange(next);
+    else setLocalShowAll(next);
+  };
   const overflowId = useId();
   const chips = chipRange(par);
+  const radioRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [focusedIdx, setFocusedIdx] = useState<number | null>(null);
   // A score outside the inline range lives behind "…" — mark the chip so the
   // row doesn't read as empty when a 9 is entered on a par 4.
   const hidden = pickedUp || isOverflowValue(par, value);
 
+  const selectedIdx = !pickedUp && value != null ? chips.indexOf(value) : -1;
+  const rovingIdx =
+    focusedIdx != null && focusedIdx >= 0 && focusedIdx < chips.length
+      ? focusedIdx
+      : selectedIdx >= 0
+        ? selectedIdx
+        : 0;
+
   const pick = (n: number) => {
     onChange(nextValue(value, n));
     setShowAll(false);
+  };
+
+  const onRadioKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % chips.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      next = (idx - 1 + chips.length) % chips.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = chips.length - 1;
+    if (next == null) return;
+    e.preventDefault();
+    setFocusedIdx(next);
+    radioRefs.current[next]?.focus();
   };
 
   return (
@@ -54,16 +95,24 @@ export function ScoreChips({ name, par, value, onChange, max, pickedUp = false, 
           className="score-chip-group"
           role="radiogroup"
           aria-label={`${name}'s score, par ${par}`}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusedIdx(null);
+          }}
         >
-          {chips.map((n) => (
+          {chips.map((n, idx) => (
             <button
               key={n}
+              ref={(el) => {
+                radioRefs.current[idx] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={!pickedUp && value === n}
               aria-label={`${n}, ${scoreLabel(n - par)}`}
+              tabIndex={rovingIdx === idx ? 0 : -1}
               className={`score-chip${n === par ? ' par' : ''}`}
               onClick={() => pick(n)}
+              onKeyDown={(e) => onRadioKeyDown(e, idx)}
             >
               <span className="score-chip-num">{n}</span>
               <span className="score-chip-sub" aria-hidden="true">
@@ -76,13 +125,13 @@ export function ScoreChips({ name, par, value, onChange, max, pickedUp = false, 
           type="button"
           className={`score-chip score-more${hidden ? ' has-value' : ''}`}
           aria-expanded={showAll}
-          aria-controls={overflowId}
+          aria-controls={showAll ? overflowId : undefined}
           aria-label={
             hidden
               ? `More scores for ${name}, currently ${pickedUp ? 'picked up' : value}`
               : `More scores for ${name}`
           }
-          onClick={() => setShowAll((s) => !s)}
+          onClick={() => setShowAll(!showAll)}
         >
           {pickedUp ? 'X' : hidden ? value : '…'}
         </button>

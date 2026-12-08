@@ -1,13 +1,10 @@
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import type { GameType, Round, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
 import { eventFromHash, eventTemplate, linkRoundToEvent } from './eventSync';
 import { sampleRound } from './sampleRound';
 import { gameFromSearch, withoutGame } from './deepLink';
 import { Home } from './screens/Home';
-import { Setup } from './screens/Setup';
-import { Play } from './screens/Play';
-import { Results } from './screens/Results';
 import {
   saveRound,
   getRound,
@@ -25,17 +22,13 @@ import { kv } from './kv';
 import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { dismissSplash } from './splash';
-import { createNavigator } from './navigation';
-import { decodeRound, sharedFromHash } from './shareLink';
+import { createNavigator, NavContext, type Navigator } from './navigation';
+import { sharedFromHash, type SharedThing } from './shareHash';
 import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
-import { decodeCourse, courseClash, asSeparateCourse, type CourseClash } from './shareCourse';
-import {
-  decodeLeaguePreset,
-  leaguePresetClash,
-  asSeparateLeaguePreset,
-  type LeaguePresetClash,
-} from './shareLeague';
+import type { CourseClash } from './shareCourse';
+import type { LeaguePresetClash } from './shareLeague';
 import type { CourseChoice } from './screens/ArrivingCourse';
 import type { LeaguePresetChoice } from './screens/ArrivingLeague';
 import { compareRounds, forkRound, type Arrival as ArrivalState } from './handover';
@@ -50,7 +43,10 @@ import {
   LeagueSetup,
   LeagueStandings,
   LiveViewer,
+  Play,
+  Results,
   ScrambleSetup,
+  Setup,
   Stats,
   TripScreen,
   preloadScreens,
@@ -76,6 +72,38 @@ type View = (typeof VIEWS)[number];
 const isView = (v: unknown): v is View =>
   typeof v === 'string' && (VIEWS as readonly string[]).includes(v);
 
+const PENDING_FINISH_KEY = 'trunk.livePendingFinish';
+
+function readPendingFinishes(): string[] {
+  try {
+    const raw = window.sessionStorage?.getItem(PENDING_FINISH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingFinishes(ids: string[]): void {
+  try {
+    if (ids.length === 0) window.sessionStorage?.removeItem(PENDING_FINISH_KEY);
+    else window.sessionStorage?.setItem(PENDING_FINISH_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota/unavailable errors; in-memory set still retries.
+  }
+}
+
+function stripLocationHash(): void {
+  if (window.location.hash) {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search
+    );
+  }
+}
+
 /** What is happening with a round arriving in the address bar, if one is. */
 type Incoming =
   | { state: 'opening' }
@@ -93,6 +121,8 @@ export default function App() {
   // Which trip the Trip screen shows. Held here rather than in the view name,
   // which the history stack keeps as a fixed set of screens.
   const [tripId, setTripId] = useState<string | null>(null);
+  const [tripBack, setTripBack] = useState<'home' | 'history' | 'results'>('home');
+  const [playBack, setPlayBack] = useState<'home' | 'history' | 'trip' | 'event' | 'standings'>('home');
   const [standingsBack, setStandingsBack] = useState<'leagueSetup' | 'results' | 'history'>('leagueSetup');
   /** League preset arriving from a `#l=` link to load straight into LeagueSetup. */
   const [initialLeaguePreset, setInitialLeaguePreset] = useState<SavedLeaguePreset | null>(null);
@@ -192,7 +222,7 @@ export default function App() {
   // It runs from here rather than main.tsx so it cannot outrun React's initial
   // commit — see splash.ts.
   useEffect(dismissSplash, []);
-  useEffect(preloadScreens, []);
+  useEffect(() => preloadScreens(listRounds().some((r) => r.status === 'in_progress')), []);
 
   /**
    * Move focus to the new screen's heading on every view change.
@@ -210,8 +240,12 @@ export default function App() {
    */
   const navigated = useRef(false);
   /** A shared payload taken out of the URL but not yet opened — see below. */
-  const pendingShare = useRef<ReturnType<typeof sharedFromHash>>(null);
+  const pendingShare = useRef<SharedThing | null>(null);
   const pendingLive = useRef<LiveHashTarget | null>(null);
+  const shareCourseRef = useRef<typeof import('./shareCourse') | null>(null);
+  const shareLeagueRef = useRef<typeof import('./shareLeague') | null>(null);
+  const linkingEventRef = useRef<Promise<Round> | null>(null);
+  const pendingFinishesRef = useRef<Set<string>>(new Set(readPendingFinishes()));
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -335,13 +369,16 @@ export default function App() {
    */
   useEffect(() => {
     let live = true;
+    let reqSeq = 0;
 
     const open = () => {
-      // An event's board (`#event=CODE`). Nothing to fetch here: the board
-      // reads the event itself, and says so when it has ended.
+      const seq = ++reqSeq;
+      const stale = () => !live || seq !== reqSeq;
+
+      // An event's board (`#event=CODE`). Keep the hash until the board loads
+      // so an offline reload preserves the invite link.
       const event = eventFromHash(window.location.hash);
       if (event) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
         setEventCode(event);
         setIncoming(null);
         nav.goTo('event');
@@ -352,7 +389,6 @@ export default function App() {
       const liveTarget = liveFromHash(window.location.hash) ?? pendingLive.current;
       if (liveTarget) {
         pendingLive.current = liveTarget;
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
         if (!liveTarget.token) {
           pendingLive.current = null;
           setLiveCode(liveTarget.code);
@@ -362,9 +398,10 @@ export default function App() {
         }
         setIncoming({ state: 'opening' });
         void fetchLiveRoom(liveTarget.code).then((res) => {
-          if (!live) return;
+          if (stale()) return;
           pendingLive.current = null;
           if (res.status === 'ok') {
+            stripLocationHash();
             const joined: Round = {
               ...res.room.round,
               live: {
@@ -379,6 +416,7 @@ export default function App() {
             setUnkept(false);
             setJustFinishedId(null);
             setIncoming(null);
+            setPlayBack('home');
             nav.goTo('play');
             return;
           }
@@ -402,54 +440,67 @@ export default function App() {
       const shared = sharedFromHash(window.location.hash) ?? pendingShare.current;
       if (!shared) return;
       pendingShare.current = shared;
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search
+      );
       setIncoming({ state: 'opening' });
 
       if (shared.kind === 'course') {
-        void decodeCourse(shared.payload).then((result) => {
-          if (!live) return;
-          pendingShare.current = null;
-          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
-          setIncoming({
-            state: 'course',
-            course: result.course,
-            clash: courseClash(result.course, listCourses()),
+        void import('./shareCourse').then((mod) => {
+          shareCourseRef.current = mod;
+          return mod.decodeCourse(shared.payload).then((result) => {
+            if (stale()) return;
+            pendingShare.current = null;
+            if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+            setIncoming({
+              state: 'course',
+              course: result.course,
+              clash: mod.courseClash(result.course, listCourses()),
+            });
           });
         });
         return;
       }
 
       if (shared.kind === 'league') {
-        void decodeLeaguePreset(shared.payload).then((result) => {
-          if (!live) return;
-          pendingShare.current = null;
-          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
-          setIncoming({
-            state: 'league',
-            preset: result.preset,
-            clash: leaguePresetClash(result.preset, listLeaguePresets()),
+        void import('./shareLeague').then((mod) => {
+          shareLeagueRef.current = mod;
+          return mod.decodeLeaguePreset(shared.payload).then((result) => {
+            if (stale()) return;
+            pendingShare.current = null;
+            if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+            setIncoming({
+              state: 'league',
+              preset: result.preset,
+              clash: mod.leaguePresetClash(result.preset, listLeaguePresets()),
+            });
           });
         });
         return;
       }
 
-      void decodeRound(shared.payload).then((result) => {
-        if (!live) return;
-        pendingShare.current = null;
-        if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+      void import('./shareLink').then(({ decodeRound }) =>
+        decodeRound(shared.payload).then((result) => {
+          if (stale()) return;
+          pendingShare.current = null;
+          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
 
-        // A round this device has never seen is simply shown, unkept. One it
-        // already has is a question about the user's own data, and gets asked
-        // before anything is written — see handover.ts.
-        const arrival = compareRounds(result.round, getRound(result.round.id));
-        if (arrival.kind !== 'new') {
-          return setIncoming({ state: 'deciding', round: result.round, arrival });
-        }
-        setRound(result.round);
-        setUnkept(true);
-        setIncoming(null);
-        nav.goTo('results');
-      });
+          // A round this device has never seen is simply shown, unkept. One it
+          // already has is a question about the user's own data, and gets asked
+          // before anything is written — see handover.ts.
+          const arrival = compareRounds(result.round, getRound(result.round.id));
+          if (arrival.kind !== 'new') {
+            return setIncoming({ state: 'deciding', round: result.round, arrival });
+          }
+          setRound(result.round);
+          setUnkept(true);
+          setIncoming(null);
+          setPlayBack('home');
+          nav.goTo('results');
+        })
+      );
     };
 
     open();
@@ -460,8 +511,70 @@ export default function App() {
     };
   }, [nav]);
 
+  // Strip #event= / #live= only once the board/viewer has successfully fetched
+  // and mounted its live view, so an offline reload does not lose the link.
+  useEffect(() => {
+    if (view !== 'event' && view !== 'live') return;
+    if (!eventFromHash(window.location.hash) && !liveFromHash(window.location.hash)) return;
+    const loadedSelector = view === 'event' ? '.event-leaders' : '.live-viewer-banner';
+    if (document.querySelector(loadedSelector)) {
+      stripLocationHash();
+      return;
+    }
+    const watch = new MutationObserver(() => {
+      if (document.querySelector(loadedSelector)) {
+        stripLocationHash();
+        watch.disconnect();
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [view]);
+
+  // Flush any finished live round whose final push missed due to unmount or
+  // offline status, retrying on reconnect or foreground restore.
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const flushPending = async () => {
+      const ids = [...pendingFinishesRef.current];
+      if (ids.length === 0) return;
+      let anyOffline = false;
+      for (const id of ids) {
+        const target = getRound(id);
+        if (!target || target.status !== 'finished' || !target.live?.code || !target.live.token) {
+          pendingFinishesRef.current.delete(id);
+          continue;
+        }
+        const res = await pushLiveRoom(target);
+        if (!alive) return;
+        if (res.status === 'ok' || res.status === 'expired') {
+          pendingFinishesRef.current.delete(id);
+        } else {
+          anyOffline = true;
+        }
+      }
+      writePendingFinishes([...pendingFinishesRef.current]);
+      if (anyOffline && pendingFinishesRef.current.size > 0) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => void flushPending(), 4000);
+      }
+    };
+    void flushPending();
+    const onReconnect = () => void flushPending();
+    window.addEventListener('online', onReconnect);
+    document.addEventListener('visibilitychange', onReconnect);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', onReconnect);
+      document.removeEventListener('visibilitychange', onReconnect);
+    };
+  }, [round?.id, round?.status]);
+
   const goTo = (next: View) => nav.goTo(next);
-  const openTrip = (id: string) => {
+  const openTrip = (id: string, from: 'home' | 'history' | 'results' = 'home') => {
+    setTripBack(from);
     setTripId(id);
     goTo('trip');
   };
@@ -549,10 +662,21 @@ export default function App() {
   const finish = () => {
     if (!round) return;
     // Finish is only offered on the card, so it keeps a sent round too.
-    const finished: Round = { ...round, status: 'finished' };
+    const finished: Round = {
+      ...round,
+      status: 'finished',
+      updatedAt: Math.max(Date.now(), (round.updatedAt ?? 0) + 1),
+    };
     updateFromCard(finished);
     if (finished.live?.code && finished.live.token) {
-      void pushLiveRoom(finished);
+      pendingFinishesRef.current.add(finished.id);
+      writePendingFinishes([...pendingFinishesRef.current]);
+      void pushLiveRoom(finished).then((res) => {
+        if (res.status === 'ok' || res.status === 'expired') {
+          pendingFinishesRef.current.delete(finished.id);
+          writePendingFinishes([...pendingFinishesRef.current]);
+        }
+      });
     }
     // A sample round has nothing to back up and no storage to ask for.
     if (finished.sample) return nav.replace('results');
@@ -581,14 +705,23 @@ export default function App() {
    * laid over the round as storage holds it then, not as it was when this
    * began — a score entered meanwhile must not be undone by the answer.
    */
-  const linkEvent = async (started: Round): Promise<Round> => {
-    const res = await linkRoundToEvent(started);
-    const latest = getRound(started.id) ?? started;
-    const linked: Round = { ...latest, ...res.link };
-    setUnsaved(!saveRound(linked));
-    setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
-    setEventError(res.ok ? null : res.error);
-    return linked;
+  const linkEvent = (started: Round): Promise<Round> => {
+    if (linkingEventRef.current) return linkingEventRef.current;
+    const promise = (async () => {
+      try {
+        const res = await linkRoundToEvent(started);
+        const latest = getRound(started.id) ?? started;
+        const linked: Round = { ...latest, ...res.link };
+        setUnsaved(!saveRound(linked));
+        setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
+        setEventError(res.ok ? null : res.error);
+        return linked;
+      } finally {
+        linkingEventRef.current = null;
+      }
+    })();
+    linkingEventRef.current = promise;
+    return promise;
   };
 
   const openEvent = (code: string) => {
@@ -600,6 +733,7 @@ export default function App() {
   const eventFromCard = () => {
     if (!round?.event) return;
     if (round.event.code && round.live?.code) return openEvent(round.event.code);
+    if (linkingEventRef.current) return;
     void linkEvent(round).then((linked) => {
       if (linked.event?.code && linked.live?.code) openEvent(linked.event.code);
     });
@@ -646,7 +780,7 @@ export default function App() {
       choice === 'replace' && existing
         ? { ...course, id: existing.id }
         : choice === 'both'
-          ? asSeparateCourse(course, mine)
+          ? (shareCourseRef.current?.asSeparateCourse(course, mine) ?? course)
           : course;
     // Stay on the card when the write fails. The payload has already been
     // taken out of the address bar, so leaving this screen would drop the
@@ -661,10 +795,13 @@ export default function App() {
 
   // This phone's own round in the event on screen, so the board can offer the
   // way back to it rather than a second "Score my group".
-  const myEventRound =
-    view === 'event' && eventCode
-      ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
-      : null;
+  const myEventRound = useMemo(
+    () =>
+      view === 'event' && eventCode
+        ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
+        : null,
+    [view, eventCode, round]
+  );
 
   /** Applies what the user chose about a league preset that arrived by link. */
   const resolveLeaguePreset = (preset: SavedLeaguePreset, choice: LeaguePresetChoice) => {
@@ -683,7 +820,7 @@ export default function App() {
         choice === 'replace' && existing
           ? { ...preset, id: existing.id }
           : choice === 'both'
-            ? asSeparateLeaguePreset(preset, mine)
+            ? (shareLeagueRef.current?.asSeparateLeaguePreset(preset, mine) ?? preset)
             : preset;
       if (!saveLeaguePreset(active)) {
         setCourseUnsaved(true);
@@ -707,48 +844,68 @@ export default function App() {
     nav.goTo('leagueSetup');
   };
 
+  const resetToHome = () => {
+    setIncoming(null);
+    setEventError(null);
+    stripLocationHash();
+    setView('home');
+    nav.goTo('home');
+  };
+
   if (incoming?.state === 'league') {
     return (
-      <div className="app">
-        {courseUnsaved && <NotSavedBanner what="league" />}
-        <Suspense fallback={null}>
-          <ArrivingLeague
-            preset={incoming.preset}
-            clash={incoming.clash}
-            onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
-          />
-        </Suspense>
-      </div>
+      <NavContext.Provider value={nav as Navigator<string>}>
+        <ErrorBoundary onResetHome={resetToHome}>
+          <div className="app">
+            {courseUnsaved && <NotSavedBanner what="league" />}
+            <Suspense fallback={null}>
+              <ArrivingLeague
+                preset={incoming.preset}
+                clash={incoming.clash}
+                onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
+              />
+            </Suspense>
+          </div>
+        </ErrorBoundary>
+      </NavContext.Provider>
     );
   }
 
   if (incoming?.state === 'course') {
     return (
-      <div className="app">
-        {courseUnsaved && <NotSavedBanner what="course" />}
-        <Suspense fallback={null}>
-          <ArrivingCourse
-            course={incoming.course}
-            clash={incoming.clash}
-            onChoose={(choice) => resolveCourse(incoming.course, choice)}
-          />
-        </Suspense>
-      </div>
+      <NavContext.Provider value={nav as Navigator<string>}>
+        <ErrorBoundary onResetHome={resetToHome}>
+          <div className="app">
+            {courseUnsaved && <NotSavedBanner what="course" />}
+            <Suspense fallback={null}>
+              <ArrivingCourse
+                course={incoming.course}
+                clash={incoming.clash}
+                onChoose={(choice) => resolveCourse(incoming.course, choice)}
+              />
+            </Suspense>
+          </div>
+        </ErrorBoundary>
+      </NavContext.Provider>
     );
   }
 
   if (incoming?.state === 'deciding') {
     return (
-      <div className="app">
-        {unsaved && <NotSavedBanner />}
-        <Suspense fallback={null}>
-          <Arrival
-            incoming={incoming.round}
-            arrival={incoming.arrival}
-            onResolve={(resolution) => resolve(incoming.round, resolution)}
-          />
-        </Suspense>
-      </div>
+      <NavContext.Provider value={nav as Navigator<string>}>
+        <ErrorBoundary onResetHome={resetToHome}>
+          <div className="app">
+            {unsaved && <NotSavedBanner />}
+            <Suspense fallback={null}>
+              <Arrival
+                incoming={incoming.round}
+                arrival={incoming.arrival}
+                onResolve={(resolution) => resolve(incoming.round, resolution)}
+              />
+            </Suspense>
+          </div>
+        </ErrorBoundary>
+      </NavContext.Provider>
     );
   }
 
@@ -760,7 +917,13 @@ export default function App() {
           {incoming.state === 'failed' && (
             <>
               <p className="arriving-note">{incoming.message}</p>
-              <button className="btn-primary big" onClick={() => setIncoming(null)}>
+              <button
+                className="btn-primary big"
+                onClick={() => {
+                  stripLocationHash();
+                  setIncoming(null);
+                }}
+              >
                 Go to Trunk
               </button>
             </>
@@ -770,46 +933,56 @@ export default function App() {
     );
   }
 
+  const suppressUpdate =
+    view === 'play' ||
+    view === 'setup' ||
+    view === 'leagueSetup' ||
+    view === 'scrambleSetup' ||
+    view === 'eventSetup';
+
   return (
-    <div className="app">
-      {/* Mounted on every view so the service worker registers on every load;
-          the prompt itself stays hidden while a round is being scored. */}
-      <UpdatePrompt suppressed={view === 'play'} />
+    <NavContext.Provider value={nav as Navigator<string>}>
+      <div className="app">
+        {/* Mounted on web views so the service worker registers on every load;
+            suppressed while scoring or setting up a round, and never mounted in native. */}
+        {!isNative() && <UpdatePrompt suppressed={suppressUpdate} />}
 
-      {unsaved && <NotSavedBanner />}
+        {unsaved && <NotSavedBanner />}
 
-      {eventError && view === 'play' && round?.event && (
-        <div className="unsaved event-unlinked" role="alert">
-          <strong>Not on the event board yet.</strong> {eventError} Your scores are safe on this
-          phone. Tap Event at the top to try again.
-        </div>
-      )}
+        {eventError && view === 'play' && round?.event && (
+          <div className="unsaved event-unlinked" role="alert">
+            <strong>Not on the event board yet.</strong> {eventError} Your scores are safe on this
+            phone. Tap Event at the top to try again.
+          </div>
+        )}
 
-      {round?.sample && (view === 'play' || view === 'results') && (
-        <div className="sample-banner" role="status">
-          <span>
-            <strong>Sample round.</strong>{' '}
-            {view === 'results'
-              ? 'This is the settle-up every round ends on.'
-              : 'Tap in the last three holes, then Finish.'}{' '}
-            Nothing here is saved.
-          </span>
-          <button type="button" className="btn-secondary" onClick={() => startNew()}>
-            Start a real round
-          </button>
-        </div>
-      )}
+        {round?.sample && (view === 'play' || view === 'results') && (
+          <div className="sample-banner" role="status">
+            <span>
+              <strong>Sample round.</strong>{' '}
+              {view === 'results'
+                ? 'This is the settle-up every round ends on.'
+                : 'Tap in the last three holes, then Finish.'}{' '}
+              Nothing here is saved.
+            </span>
+            <button type="button" className="btn-secondary" onClick={() => startNew()}>
+              Start a real round
+            </button>
+          </div>
+        )}
 
-      {/* No fallback: the chunks are preloaded at idle, so the wait is a frame
-          or two at most, and a spinner flashing for that long is worse than
-          nothing. */}
-      <Suspense fallback={null}>
+        {/* No fallback: the chunks are preloaded at idle, so the wait is a frame
+            or two at most, and a spinner flashing for that long is worse than
+            nothing. */}
+        <ErrorBoundary key={view} onResetHome={resetToHome}>
+          <Suspense fallback={null}>
 
       {view === 'home' && (
         <Home
           onNew={() => startNew()}
           onNewEvent={() => goTo('eventSetup')}
           onSample={() => {
+            setPlayBack('home');
             load(sampleRound());
             goTo('play');
           }}
@@ -847,16 +1020,18 @@ export default function App() {
             goTo('scrambleSetup');
           }}
           onResume={(r) => {
+            setPlayBack('home');
             load(r);
             goTo('play');
           }}
           onViewResults={(r) => {
+            setPlayBack('home');
             load(r);
             goTo('results');
           }}
           onStats={() => goTo('stats')}
           onHistory={() => goTo('history')}
-          onTrip={openTrip}
+          onTrip={(id) => openTrip(id, 'home')}
         />
       )}
 
@@ -866,14 +1041,16 @@ export default function App() {
         <History
           onBack={() => goTo('home')}
           onResume={(r) => {
+            setPlayBack('history');
             load(r);
             goTo('play');
           }}
           onViewResults={(r) => {
+            setPlayBack('history');
             load(r);
             goTo('results');
           }}
-          onTrip={openTrip}
+          onTrip={(id) => openTrip(id, 'history')}
           onStandings={() => {
             setStandingsBack('history');
             goTo('standings');
@@ -885,6 +1062,7 @@ export default function App() {
         <LeagueStandings
           onBack={() => goTo(standingsBack === 'results' && !round ? 'home' : standingsBack)}
           onViewResults={(r) => {
+            setPlayBack('standings');
             load(r);
             goTo('results');
           }}
@@ -894,8 +1072,9 @@ export default function App() {
       {view === 'trip' && tripId && (
         <TripScreen
           tripId={tripId}
-          onBack={() => goTo('home')}
+          onBack={() => goTo(tripBack === 'results' && !round ? 'home' : tripBack)}
           onOpenRound={(r) => {
+            setPlayBack('trip');
             load(r);
             goTo(r.status === 'finished' ? 'results' : 'play');
           }}
@@ -920,6 +1099,7 @@ export default function App() {
           game={setupGame}
           onCancel={() => goTo('home')}
           onStart={(r) => {
+            setPlayBack('home');
             load(r);
             persistRound(r);
             setSetupEvent(null);
@@ -949,6 +1129,7 @@ export default function App() {
           }}
           onStart={(r) => {
             setInitialLeaguePreset(null);
+            setPlayBack('home');
             load(r);
             persistRound(r);
             nav.replace('play');
@@ -960,6 +1141,7 @@ export default function App() {
         <ScrambleSetup
           onCancel={() => goTo('home')}
           onStart={(r) => {
+            setPlayBack('home');
             load(r);
             persistRound(r);
             nav.replace('play');
@@ -972,7 +1154,13 @@ export default function App() {
           round={round}
           onChange={updateFromCard}
           onFinish={finish}
-          onExit={() => goTo('home')}
+          onExit={() =>
+            goTo(
+              (playBack === 'trip' && !tripId) || (playBack === 'event' && !eventCode)
+                ? 'home'
+                : playBack
+            )
+          }
           onEvent={eventFromCard}
         />
       )}
@@ -988,10 +1176,14 @@ export default function App() {
       {view === 'event' && eventCode && (
         <EventBoard
           code={eventCode}
-          onExit={() => goTo('home')}
+          onExit={() => {
+            stripLocationHash();
+            goTo('home');
+          }}
           mine={myEventRound}
           onOpenMine={() => {
             if (!myEventRound) return;
+            setPlayBack('event');
             load(myEventRound);
             goTo(myEventRound.status === 'finished' ? 'results' : 'play');
           }}
@@ -1013,11 +1205,15 @@ export default function App() {
       {view === 'live' && liveCode && (
         <LiveViewer
           code={liveCode}
-          onExit={() => goTo('home')}
+          onExit={() => {
+            stripLocationHash();
+            goTo('home');
+          }}
           onStartOwn={() => startNew()}
           onKeepCopy={(r) => {
             const copy: Round = { ...r, updatedAt: Date.now() };
             persistRound(copy);
+            setPlayBack('home');
             load(copy);
             nav.replace(copy.status === 'finished' ? 'results' : 'play');
           }}
@@ -1035,7 +1231,7 @@ export default function App() {
           onBackToPlay={() => nav.replace('play')}
           unkept={unkept}
           onKeep={keep}
-          onTrip={openTrip}
+          onTrip={(id) => openTrip(id, 'results')}
           onStandings={() => {
             setStandingsBack('results');
             goTo('standings');
@@ -1045,8 +1241,10 @@ export default function App() {
           onEvent={() => round.event?.code && openEvent(round.event.code)}
         />
       )}
-      </Suspense>
-    </div>
+          </Suspense>
+        </ErrorBoundary>
+      </div>
+    </NavContext.Provider>
   );
 }
 

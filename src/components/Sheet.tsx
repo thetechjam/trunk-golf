@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { XIcon } from '../icons';
+import { useNav } from '../navigation';
 
 interface Props {
   title: string;
@@ -66,6 +67,63 @@ const VELOCITY_WINDOW = 100;
 let scrollLocks = 0;
 
 /**
+ * Fallback sheet-history controller used when <Sheet> renders outside <App>
+ * (e.g. standalone component tests without NavContext). Mirrors navigation.ts's
+ * microtask-coalesced pop so sheet-to-sheet swaps reuse the entry via
+ * replaceState without firing a stray history.back().
+ */
+let standaloneNextId = 1;
+let standaloneActive: { id: number; onClose: () => void } | null = null;
+let standalonePendingPop: number | null = null;
+let standaloneListening = false;
+
+function ensureStandaloneListener() {
+  if (standaloneListening || typeof window === 'undefined') return;
+  standaloneListening = true;
+  window.addEventListener('popstate', (e: PopStateEvent) => {
+    const s = e.state as { __sheet?: number } | null;
+    if (standaloneActive && s?.__sheet !== standaloneActive.id) {
+      const cur = standaloneActive;
+      standaloneActive = null;
+      standalonePendingPop = null;
+      cur.onClose();
+    }
+  });
+}
+
+function pushStandaloneSheet(onClose: () => void): number {
+  ensureStandaloneListener();
+  const id = standaloneNextId++;
+  const base =
+    window.history.state && typeof window.history.state === 'object'
+      ? (window.history.state as Record<string, unknown>)
+      : {};
+  if (standalonePendingPop !== null && standaloneActive?.id === standalonePendingPop) {
+    standalonePendingPop = null;
+    standaloneActive = { id, onClose };
+    window.history.replaceState({ ...base, __sheet: id }, '');
+    return id;
+  }
+  standaloneActive = { id, onClose };
+  window.history.pushState({ ...base, __sheet: id }, '');
+  return id;
+}
+
+function popStandaloneSheet(id: number) {
+  if (standaloneActive?.id !== id || standalonePendingPop === id) return;
+  standalonePendingPop = id;
+  queueMicrotask(() => {
+    if (standalonePendingPop !== id) return;
+    standalonePendingPop = null;
+    if (standaloneActive?.id === id) {
+      standaloneActive = null;
+      const st = window.history.state as { __sheet?: number } | null;
+      if (st?.__sheet === id) window.history.back();
+    }
+  });
+}
+
+/**
  * Bottom sheet: scrim, Escape to dismiss, focus moved in on open.
  *
  * It is a real `<dialog>` opened with showModal(), which is what makes its
@@ -84,10 +142,12 @@ let scrollLocks = 0;
  * the X, Escape — goes through `close()` so none of them can skip the exit.
  */
 export function Sheet({ title, onClose, children, locked = false }: Props) {
+  const nav = useNav();
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const exitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sheetIdRef = useRef<number | null>(null);
   // A ref, not the state, guards re-entry: a second tap during the exit lands
   // before the re-render, and scheduling the timer inside a state updater would
   // fire it twice under StrictMode's double-invoke.
@@ -99,12 +159,38 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
     lockedRef.current = locked;
   }, [locked]);
 
+  const dismissHistory = useCallback(() => {
+    const id = sheetIdRef.current;
+    if (id == null) return;
+    sheetIdRef.current = null;
+    if (nav) nav.popSheet(id);
+    else popStandaloneSheet(id);
+  }, [nav]);
+
   const close = useCallback(() => {
     if (closingRef.current || lockedRef.current) return;
     closingRef.current = true;
+    dismissHistory();
     setClosing(true);
     exitTimer.current = setTimeout(onClose, EXIT_MS);
-  }, [onClose]);
+  }, [dismissHistory, onClose]);
+
+  const closeRef = useRef(close);
+  useLayoutEffect(() => {
+    closeRef.current = close;
+  }, [close]);
+
+  const closeFromBack = useCallback(() => {
+    if (lockedRef.current) {
+      // Back popped the sheet's entry while locked; re-push it so a later Back
+      // once unlocked still dismisses the sheet instead of exiting the screen.
+      const id = nav ? nav.pushSheet(closeFromBack) : pushStandaloneSheet(closeFromBack);
+      sheetIdRef.current = id;
+      return;
+    }
+    sheetIdRef.current = null;
+    closeRef.current();
+  }, [nav]);
 
   useLayoutEffect(() => {
     const d = dialog.current;
@@ -116,12 +202,19 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
     // and a short sheet over a long Setup screen chains its scroll straight
     // through to the page: the sheet holds still while the world moves under it.
     if (scrollLocks++ === 0) document.documentElement.classList.add('sheet-open');
+    const id = nav ? nav.pushSheet(closeFromBack) : pushStandaloneSheet(closeFromBack);
+    sheetIdRef.current = id;
     return () => {
       if (--scrollLocks === 0) document.documentElement.classList.remove('sheet-open');
       clearTimeout(exitTimer.current);
+      if (sheetIdRef.current === id) {
+        sheetIdRef.current = null;
+        if (nav) nav.popSheet(id);
+        else popStandaloneSheet(id);
+      }
       if (d.open) d.close();
     };
-  }, []);
+  }, [nav, closeFromBack]);
 
   /**
    * Put focus at the top of the panel, on open and again whenever the sheet
@@ -144,7 +237,10 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
     // only thing a fixed, top-layer panel can be revealed by is scrolling the
     // page underneath it — which is the page this sheet has just locked in
     // place. Nothing to gain from the default here, and a scroll position to lose.
-    if (!closingRef.current) panel.current?.focus({ preventScroll: true });
+    if (!closingRef.current) {
+      if (panel.current) panel.current.scrollTop = 0;
+      panel.current?.focus({ preventScroll: true });
+    }
   }, [title]);
 
   /**

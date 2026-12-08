@@ -272,24 +272,32 @@ describe('editing a cell', () => {
     expect(scores).toEqual([[1, 'p1', null]]);
   });
 
-  it('opens nothing on a card that cannot be edited', () => {
+  it('renders non-interactive spans and opens nothing on a card that cannot be edited', () => {
     render(<Scorecard round={plain()} />);
-    open(/^Bo, hole 1, 4/);
+    expect(screen.queryByRole('button', { name: /^Bo, hole 1, 4/ })).toBeNull();
+    const cellSpan = screen.getByLabelText(/^Bo, hole 1, 4/);
+    expect(cellSpan.tagName).toBe('SPAN');
+    fireEvent.click(cellSpan);
     expect(sheet()).toBeNull();
+  });
+
+  it('nests a button inside th.sc-hole instead of role="button" on th', () => {
+    render(<Scorecard round={plain()} onJumpToHole={() => {}} />);
+    const th = document.querySelector('th.sc-hole')!;
+    expect(th.getAttribute('role')).toBeNull();
+    const btn = th.querySelector('button');
+    expect(btn).toBeTruthy();
+    expect(btn?.getAttribute('aria-label')).toBe('Go to hole 1');
   });
 });
 
 describe('the edit hint', () => {
-  it('says the cells can be tapped, between the grid and the key', () => {
+  it('says the cells can be tapped near the top when editable', () => {
     const round = makeRound({ players: four, holes: holes18(), games: ['junk'], junk: claims });
     render(<Scorecard round={round} onScore={() => {}} />);
     const hint = screen.getByText('Tap a score to edit');
     const card = document.querySelector('.card-scroll')!;
-    const junk = document.querySelector('.sc-junk')!;
-    const key = document.querySelector('.sc-legend')!;
-    expect(card.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(hint.compareDocumentPosition(junk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(hint.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hint.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('is not there when the card cannot be edited', () => {

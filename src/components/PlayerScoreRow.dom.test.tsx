@@ -54,4 +54,22 @@ describe('PlayerScoreRow tag', () => {
     expect(r.num).toBe('X');
     expect(r.tag).toBe('picked up');
   });
+
+  it('provides a visible cue and title legend for League matchStrokes pills', () => {
+    const { container } = render(
+      <PlayerScoreRow
+        name="Al"
+        color="#2a7"
+        par={4}
+        value={null}
+        matchStrokes={['A', 'T']}
+        onChange={() => {}}
+      />
+    );
+    const chips = container.querySelector('.lg-chips')!;
+    expect(chips.getAttribute('title')).toContain('A = A match');
+    expect(chips.textContent).toContain('+1');
+    expect(chips.textContent).toContain('A');
+    expect(chips.textContent).toContain('T');
+  });
 });

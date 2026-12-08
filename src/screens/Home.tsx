@@ -21,14 +21,12 @@ import {
   ModeTripArt,
   TrophyIcon,
 } from '../icons';
-import { SettingsSheet } from '../components/SettingsSheet';
-import { Walkthrough } from '../components/Walkthrough';
 import { KeepRoundsPrompt, keepRoundsPromptDue } from '../components/KeepRoundsPrompt';
 import { MovedNotice } from '../components/MovedNotice';
 import { BringRoundsOver } from '../components/BringRoundsOver';
 import { countsForStats } from '../stats';
 import { computeWrapped, wrappedYearDue } from '../wrapped';
-import { WrappedSheet } from '../lazyScreens';
+import { SettingsSheet, Walkthrough, WrappedSheet } from '../lazyScreens';
 import { formatMoney } from '../games/settlement';
 
 /**
@@ -182,19 +180,6 @@ export function Home({
           frequent tap, and "Or start something else" reads right after both. */}
       {again && onPlayAgain && <PlayAgainCard round={again} onPlay={() => onPlayAgain(again)} />}
 
-      <StartSomethingElse
-        live={!!live}
-        onNewTrip={onNewTrip}
-        onNewScramble={onNewScramble}
-        onNewLeague={onNewLeague}
-        onNewEvent={onNewEvent}
-      />
-
-      <InstallPrompt />
-
-      {/* Home already offers Install above. The prompt's own button would be a second one. */}
-      {surface === 'backup' && <KeepRoundsPrompt key={nudgeKey} offerInstall={false} />}
-
       {rounds.length === 0 && (
         <div className="empty-state">
           <div className="empty-icon">
@@ -216,6 +201,19 @@ export function Home({
           <BringRoundsOver onRestored={() => setRounds(listRounds())} />
         </div>
       )}
+
+      <StartSomethingElse
+        live={!!live}
+        onNewTrip={onNewTrip}
+        onNewScramble={onNewScramble}
+        onNewLeague={onNewLeague}
+        onNewEvent={onNewEvent}
+      />
+
+      <InstallPrompt />
+
+      {/* Home already offers Install above. The prompt's own button would be a second one. */}
+      {surface === 'backup' && <KeepRoundsPrompt key={nudgeKey} offerInstall={false} />}
 
       {rest.length > 0 && (
         <section className="saved">
@@ -253,17 +251,19 @@ export function Home({
       {surface === 'tip' && <HomeScreenTip />}
 
       {showWalk && (
-        <Walkthrough
-          onClose={() => setShowWalk(false)}
-          onStart={() => {
-            setShowWalk(false);
-            onNew();
-          }}
-          onRules={() => {
-            setShowWalk(false);
-            openHelp();
-          }}
-        />
+        <Suspense fallback={null}>
+          <Walkthrough
+            onClose={() => setShowWalk(false)}
+            onStart={() => {
+              setShowWalk(false);
+              onNew();
+            }}
+            onRules={() => {
+              setShowWalk(false);
+              openHelp();
+            }}
+          />
+        </Suspense>
       )}
 
       {showWrapped && wrapped && (
@@ -273,18 +273,20 @@ export function Home({
       )}
 
       {showSettings && (
-        <SettingsSheet
-          onClose={() => setShowSettings(false)}
-          screen="home"
-          initialView={settingsView}
-          // A restore from this sheet used to leave "No rounds yet" on the
-          // screen behind it until the next navigation.
-          onDataChanged={() => {
-            setRounds(listRounds());
-            setNudgeKey((k) => k + 1);
-            setSurface(pickSurface());
-          }}
-        />
+        <Suspense fallback={null}>
+          <SettingsSheet
+            onClose={() => setShowSettings(false)}
+            screen="home"
+            initialView={settingsView}
+            // A restore from this sheet used to leave "No rounds yet" on the
+            // screen behind it until the next navigation.
+            onDataChanged={() => {
+              setRounds(listRounds());
+              setNudgeKey((k) => k + 1);
+              setSurface(pickSurface());
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

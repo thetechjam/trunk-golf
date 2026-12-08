@@ -34,6 +34,8 @@ interface Props {
   /** Some scores in, not everyone's. */
   holePartial?: boolean[];
   onGo: (index: number) => void;
+  /** Validated advance (› and swipe-next); falls back to onGo(idx + 1) when absent. */
+  onNext?: () => void;
   onScore: (playerId: string, value: number | null) => void;
   /** League only: toggle a pick-up ("X") for a player on this hole. */
   onPickup: (playerId: string) => void;
@@ -53,7 +55,7 @@ interface Props {
 const PARS = [3, 4, 5, 6];
 
 export function HoleView({
-  round, hole, idx, dir, swing, highlightId, holeComplete, holePartial, onGo, onScore, onPickup, onWolf,
+  round, hole, idx, dir, swing, highlightId, holeComplete, holePartial, onGo, onNext, onScore, onPickup, onWolf,
   onPresses, onJunk, onBbb, onPar, onShot, onOpenBoard,
 }: Props) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -61,9 +63,11 @@ export function HoleView({
   // body but not this, so it is closed on every hole change below.
   const [pickingPar, setPickingPar] = useState(false);
   const [showStrokes, setShowStrokes] = useState(false);
+  const [openOverflowPlayerId, setOpenOverflowPlayerId] = useState<string | null>(null);
   useEffect(() => {
     setPickingPar(false);
     setShowStrokes(false);
+    setOpenOverflowPlayerId(null);
   }, [hole.number]);
   useEffect(() => {
     if (!pickingPar && !showStrokes) return;
@@ -110,6 +114,12 @@ export function HoleView({
       return;
     }
     const t = e.changedTouches[0];
+    const edgeInset = 24;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (t.clientX <= edgeInset || (vw > 0 && t.clientX >= vw - edgeInset)) {
+      touchStart.current = null;
+      return;
+    }
     touchStart.current = { x: t.clientX, y: t.clientY };
   };
   const onTouchEnd = (e: React.TouchEvent) => {
@@ -119,7 +129,11 @@ export function HoleView({
     const dy = t.clientY - touchStart.current.y;
     // Only decisively horizontal swipes navigate — a diagonal scroll must not flip holes.
     if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
-      onGo(idx + (dx < 0 ? 1 : -1));
+      if (dx < 0) {
+        if (!last) (onNext ? onNext() : onGo(idx + 1));
+      } else if (idx > 0) {
+        onGo(idx - 1);
+      }
     }
     touchStart.current = null;
   };
@@ -166,11 +180,13 @@ export function HoleView({
                 }}
               >
                 Par {hole.par}
+                <span className="hole-par-cue" aria-hidden="true"> ▾</span>
                 {si}
               </button>
             ) : (
               <div className="hole-par">
                 Par {hole.par}
+                <span className="hole-par-cue" aria-hidden="true"> ▾</span>
                 {si}
               </div>
             );
@@ -195,7 +211,7 @@ export function HoleView({
             );
           })()}
         </div>
-        <button className="nav-arrow" onClick={() => onGo(idx + 1)} disabled={last} aria-label="Next hole">›</button>
+        <button className="nav-arrow" onClick={() => (onNext ? onNext() : onGo(idx + 1))} disabled={last} aria-label="Next hole">›</button>
       </div>
 
       {pickingPar && onPar && (
@@ -280,12 +296,6 @@ export function HoleView({
             <span className="collapsed-hint">{riding - 1} carried</span>
           </div>
         )}
-        {round.games.includes('junk') && (
-          <JunkControls round={round} hole={hole} onChange={onJunk} />
-        )}
-        {round.games.includes('bbb') && onBbb && (
-          <BbbControls round={round} hole={hole} onChange={onBbb} />
-        )}
         <section className="steppers">
           {round.players.map((p, i) => (
             <PlayerScoreRow
@@ -316,6 +326,8 @@ export function HoleView({
               max={leagueMaxScoreFor(round)}
               pickedUp={!isScramble(round) && pickedUp(round, hole.number, p.id)}
               onPickup={!isScramble(round) ? () => onPickup(p.id) : undefined}
+              overflowOpen={openOverflowPlayerId === p.id}
+              onOverflowChange={(open) => setOpenOverflowPlayerId(open ? p.id : null)}
             >
               {scramble && (
                 <ScrambleShots
@@ -328,6 +340,12 @@ export function HoleView({
             </PlayerScoreRow>
           ))}
         </section>
+        {round.games.includes('junk') && (
+          <JunkControls round={round} hole={hole} onChange={onJunk} />
+        )}
+        {round.games.includes('bbb') && onBbb && (
+          <BbbControls round={round} hole={hole} onChange={onBbb} />
+        )}
         {!round.options.league &&
           Object.values(round.options.stakes ?? {}).some((s) => (s ?? 0) > 0) && (
             <div className="swing-slot">

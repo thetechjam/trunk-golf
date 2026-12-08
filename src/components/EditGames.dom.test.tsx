@@ -138,6 +138,26 @@ describe('EditGames sheet', () => {
     expect(saved.options.skinsParOrBetter).toBe(true);
     expect(saved.options.autoPress).toBe(true);
   });
+
+  it('preserves default-on vegasFlip when round.options.vegasFlip is undefined', async () => {
+    const user = userEvent.setup();
+    const r = makeRound({
+      players: FOUR,
+      games: ['vegas'],
+      options: {
+        useNet: false,
+        vegas: { mode: '2v2', teamA: ['p1', 'p2'], teamB: ['p3', 'p4'] },
+      },
+    });
+    const onChange = vi.fn<(next: Round) => void>();
+    render(<EditGames round={r} onChange={onChange} onClose={() => {}} />);
+
+    const flipSwitch = screen.getByLabelText(/Vegas birdie flip/i) as HTMLInputElement;
+    expect(flipSwitch.checked).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Save games' }));
+    expect(onChange.mock.calls[0][0].options.vegasFlip).toBe(true);
+  });
 });
 
 describe('Edit games mount points', () => {

@@ -445,3 +445,92 @@ describe('fixing a score on the Card', () => {
     expect(play.finished()).toBe(1);
   });
 });
+
+describe('Play Hole-tab Undo, › validation, expired live pill, and unified Board edits', () => {
+  const two = [player('p1', 'Al'), player('p2', 'Bo')];
+
+  it('offers 1-step Undo on Hole tab overwrites and clears, but not blank entries', async () => {
+    const user = userEvent.setup();
+    const r = makeRound({ players: two, holes: nine });
+    const play = show(r);
+
+    const alGroup = screen.getByRole('radiogroup', { name: "Al's score, par 4" });
+    await user.click(within(alGroup).getByRole('radio', { name: '4, Par' }));
+    expect(document.querySelector('.play-foot .edit-toast')).toBeNull();
+
+    // Overwrite 4 -> 5 shows Undo.
+    await user.click(within(alGroup).getByRole('radio', { name: '5, Bogey' }));
+    expect(play.latest().scores[1].p1).toBe(5);
+    expect(document.querySelector('.play-foot .edit-toast')?.textContent).toContain('Al, hole 1: 4 → 5');
+
+    await user.click(screen.getByRole('button', { name: 'Undo: put Al, hole 1 back to 4' }));
+    expect(play.latest().scores[1].p1).toBe(4);
+    expect(document.querySelector('.play-foot .edit-toast')?.textContent).toBe('Al, hole 1 is back to 4.');
+
+    // Clear 4 -> null shows Undo and restores 4.
+    await user.click(within(alGroup).getByRole('radio', { name: '4, Par' }));
+    expect(play.latest().scores[1].p1).toBeNull();
+    expect(document.querySelector('.play-foot .edit-toast')?.textContent).toContain('Al, hole 1: 4 → –');
+    await user.click(screen.getByRole('button', { name: 'Undo: put Al, hole 1 back to 4' }));
+    expect(play.latest().scores[1].p1).toBe(4);
+  });
+
+  it('routes › arrow through tryNext() when the hole is incomplete', async () => {
+    const user = userEvent.setup();
+    show(makeRound({ players: two, holes: nine, scores: { 1: { p1: 4 } } }));
+    await user.click(screen.getByRole('button', { name: 'Next hole' }));
+    expect(banner().textContent).toContain('No score yet for Bo. Move to the next hole anyway?');
+  });
+
+  it('shows a distinct expired state in the header Live pill when the live room has expired', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'gone' }), { status: 404 }))
+    );
+    const r: Round = {
+      ...makeRound({ players: two, holes: nine }),
+      live: { code: 'ROOMAAAA', token: 'tok', scoreTs: {} },
+    };
+    show(r);
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => {
+      const pill = screen.getByRole('button', { name: 'Live link expired' });
+      expect(pill.className).toContain('expired');
+      expect(pill.className).not.toContain('active');
+      expect(pill.textContent).toContain('Expired');
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('places Edit handicaps in MoneyBoard and LeagueBoard headers on Board tab', async () => {
+    const user = userEvent.setup();
+    const regular = makeRound({ players: two, holes: nine, games: ['skins'] });
+    const { unmount } = render(
+      <Play round={regular} onChange={() => {}} onFinish={() => {}} onExit={() => {}} />
+    );
+    await user.click(screen.getByRole('button', { name: 'Board' }));
+    const moneyHead = document.querySelector('#board-money .board-head')! as HTMLElement;
+    expect(within(moneyHead).getByRole('button', { name: 'Edit handicaps' })).toBeTruthy();
+    expect(within(moneyHead).getByRole('button', { name: 'Add stakes' })).toBeTruthy();
+    unmount();
+
+    const league = makeRound({
+      players: [player('p1', 'Al', 4), player('p2', 'Bo', 8), player('p3', 'Cy', 6), player('p4', 'Di', 10)],
+      holes: nine,
+      games: [],
+      options: {
+        league: {
+          pointsPerMatch: 1,
+          teams: [
+            { aId: 'p1', bId: 'p2' },
+            { aId: 'p3', bId: 'p4' },
+          ],
+        },
+      },
+    });
+    render(<Play round={league} onChange={() => {}} onFinish={() => {}} onExit={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Board' }));
+    const leagueHead = document.querySelector('.league-board .board-head')! as HTMLElement;
+    expect(within(leagueHead).getByRole('button', { name: 'Edit handicaps' })).toBeTruthy();
+  });
+});

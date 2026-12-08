@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
-import { MoneyTicker } from './MoneyTicker';
+import { render, cleanup, screen } from '@testing-library/react';
+import { HoleTicker, MoneyTicker } from './MoneyTicker';
 import { makeRound, player, holes, scoresFrom } from '../games/testFixtures';
 
 afterEach(cleanup);
@@ -94,5 +94,19 @@ describe('the money line flip', () => {
     expect(flipped()).toBe(0);
     rerender(<MoneyTicker round={round([4, 3], [4, 4])} />);
     expect(flipped()).toBe(2);
+  });
+});
+
+describe('HoleTicker accessibility and cue', () => {
+  it('shows a chevron cue and preserves live player totals in its accessible name', () => {
+    render(<HoleTicker round={round([3], [4])} hole={hs[0]} swing={null} onOpenMoney={() => {}} />);
+    const btn = screen.getByRole('button');
+    expect(btn.textContent).toContain('›');
+    expect(btn.textContent).toContain('Al');
+    expect(btn.textContent).toContain('+$5');
+    expect(btn.textContent).toContain('Bo');
+    expect(btn.textContent).toContain('−$5');
+    expect(btn.textContent).toContain('Open breakdown on Board');
+    expect(btn.getAttribute('aria-label')).toBeNull();
   });
 });

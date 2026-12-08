@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 const toggle = () =>
-  screen.getByRole('checkbox', { name: /Backup reminders/ }) as HTMLInputElement;
+  screen.getByRole('switch', { name: /Backup reminders/ }) as HTMLInputElement;
 
 describe('Backup reminders switch', () => {
   it('shows on for a phone that never turned reminders off', () => {

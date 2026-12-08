@@ -68,4 +68,36 @@ describe('ErrorBoundary', () => {
     const left = document.getElementById('splash');
     expect(left === null || left.classList.contains('done')).toBe(true);
   });
+
+  it('offers Return to Home when onResetHome is provided and recovers cleanly', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    let shouldThrow = true;
+    function Recoverable() {
+      if (shouldThrow) throw new Error('boom');
+      return <p>Recovered home</p>;
+    }
+    const reset = vi.fn(() => {
+      shouldThrow = false;
+    });
+    render(
+      <ErrorBoundary onReload={() => {}} onResetHome={reset}>
+        <Recoverable />
+      </ErrorBoundary>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Return to Home' }));
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Recovered home')).toBeTruthy();
+  });
+
+  it('omits Return to Home when onResetHome is absent', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ErrorBoundary onReload={() => {}}>
+        <Broken when={true} />
+      </ErrorBoundary>
+    );
+    expect(screen.queryByRole('button', { name: 'Return to Home' })).toBeNull();
+  });
 });

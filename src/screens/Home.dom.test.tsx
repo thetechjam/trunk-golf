@@ -46,22 +46,25 @@ const TRIP_SUB = 'Several rounds this weekend. Keep score each day, settle the m
 const follows = (a: Element, b: Element) =>
   !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 const NEW_HERE = 'New here? See how it works ›';
-const openWalk = () => fireEvent.click(screen.getByRole('button', { name: NEW_HERE }));
+const openWalk = async () => {
+  fireEvent.click(screen.getByRole('button', { name: NEW_HERE }));
+  await screen.findByRole('dialog', { name: 'How Trunk works' });
+};
 const describedBy = (el: HTMLElement) =>
   document.getElementById(el.getAttribute('aria-describedby')!)?.textContent;
 
 describe('Home: New here?', () => {
-  it('opens How Trunk works, not How to Play', () => {
+  it('opens How Trunk works, not How to Play', async () => {
     setup();
-    openWalk();
+    await openWalk();
     expect(screen.getByRole('dialog', { name: 'How Trunk works' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'How to Play' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Add the group' })).toBeTruthy();
   });
 
-  it('"Start a round" on the last card starts a new round', () => {
+  it('"Start a round" on the last card starts a new round', async () => {
     const { onNew } = setup();
-    openWalk();
+    await openWalk();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     clock += 400;
@@ -70,11 +73,11 @@ describe('Home: New here?', () => {
     expect(screen.queryByRole('dialog', { name: 'How Trunk works' })).toBeNull();
   });
 
-  it('"Full rules" swaps to How to Play', () => {
+  it('"Full rules" swaps to How to Play', async () => {
     setup();
-    openWalk();
+    await openWalk();
     fireEvent.click(screen.getByRole('button', { name: 'Full rules ›' }));
-    expect(screen.getByRole('dialog', { name: 'How to Play' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'How to Play' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'How Trunk works' })).toBeNull();
   });
 
@@ -137,10 +140,13 @@ describe('Home: Or start something else', () => {
     expect(document.querySelector('.home-more-toggle')).toBeNull();
   });
 
-  it('keeps "New here?" in the empty state, after the list', () => {
+  it('renders the empty state directly under Start New Round, above the other modes', () => {
     const { container } = setup();
-    const help = screen.getByRole('button', { name: NEW_HERE });
-    expect(follows(container.querySelector('.home-more')!, help)).toBe(true);
+    const start = screen.getByRole('button', { name: 'Start New Round' });
+    const empty = container.querySelector('.empty-state')!;
+    const more = container.querySelector('.home-more')!;
+    expect(follows(start, empty)).toBe(true);
+    expect(follows(empty, more)).toBe(true);
   });
 });
 

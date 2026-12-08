@@ -30,7 +30,7 @@ interface Props {
 export function Settlement({ round, onChange, onEditHandicaps }: Props) {
   const settlement = computeSettlement(round);
   const mode = round.options.stakeMode ?? 'cash';
-  const [editing, setEditing] = useState(!settlement.active);
+  const [editing, setEditing] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
 
   const colors = colorMap(round);
@@ -61,7 +61,7 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
           )}
           {onChange && (
             <button className="link-btn" onClick={() => setEditing((e) => !e)}>
-              {editing ? 'Done' : 'Edit stakes'}
+              {editing ? 'Done' : settlement.active ? 'Edit stakes' : 'Add stakes'}
             </button>
           )}
         </span>

@@ -1,20 +1,21 @@
 import { lazy } from 'react';
 
 /**
- * The screens a round can be scored without, split out of the first download.
- *
- * Home → Setup → Play → Results is the path every visit takes and stays in the
- * main bundle. Everything here is visited occasionally — Stats, the league,
- * trips, scramble setup, history, the arrival screens behind a shared link, and the share and
- * hand-over sheets with their QR encoder and canvas renderers — and was being
- * parsed on every launch to draw a Home screen that uses none of it.
+ * Screens and heavy sheets split out of the initial Home bundle.
  *
  * Offline is unaffected: the service worker precaches every chunk, so a lazy
  * screen loads from the cache with no signal exactly as the main bundle does.
- * `preloadScreens` fetches them all once the first screen is up, so by the
- * time anyone taps through to one it is already in memory.
+ * `preloadScreens` warms only the likeliest next screen once the first screen
+ * is idle (`Play` when an active round exists, otherwise `Setup`), avoiding a
+ * blanket 16-chunk download competing with launch and SW install.
  */
 const loaders = {
+  Setup: () => import('./screens/Setup'),
+  Play: () => import('./screens/Play'),
+  Results: () => import('./screens/Results'),
+  SettingsSheet: () => import('./components/SettingsSheet'),
+  Walkthrough: () => import('./components/Walkthrough'),
+  ScanCard: () => import('./components/ScanCard'),
   Stats: () => import('./screens/Stats'),
   History: () => import('./screens/History'),
   LeagueSetup: () => import('./screens/LeagueSetup'),
@@ -33,6 +34,16 @@ const loaders = {
   EventBoard: () => import('./screens/EventBoard'),
 };
 
+export const Setup = lazy(() => loaders.Setup().then((m) => ({ default: m.Setup })));
+export const Play = lazy(() => loaders.Play().then((m) => ({ default: m.Play })));
+export const Results = lazy(() => loaders.Results().then((m) => ({ default: m.Results })));
+export const SettingsSheet = lazy(() =>
+  loaders.SettingsSheet().then((m) => ({ default: m.SettingsSheet }))
+);
+export const Walkthrough = lazy(() =>
+  loaders.Walkthrough().then((m) => ({ default: m.Walkthrough }))
+);
+export const ScanCard = lazy(() => loaders.ScanCard().then((m) => ({ default: m.ScanCard })));
 export const Stats = lazy(() => loaders.Stats().then((m) => ({ default: m.Stats })));
 export const History = lazy(() => loaders.History().then((m) => ({ default: m.History })));
 export const LeagueSetup = lazy(() =>
@@ -68,13 +79,15 @@ export const EventSetup = lazy(() => loaders.EventSetup().then((m) => ({ default
 export const EventBoard = lazy(() => loaders.EventBoard().then((m) => ({ default: m.EventBoard })));
 
 /**
- * Warms every lazy chunk once the browser is idle. A failure is ignored: the
- * same import runs again when the screen is opened, and that is the one whose
+ * Warms only the likeliest next screen (`Play` when an active round exists,
+ * otherwise `Setup`) once the browser is idle. A failure is ignored: the same
+ * import runs again when the screen is opened, and that is the one whose
  * failure matters.
  */
-export function preloadScreens(): () => void {
+export function preloadScreens(hasActiveRound = false): () => void {
   const run = () => {
-    for (const load of Object.values(loaders)) load().catch(() => {});
+    const load = hasActiveRound ? loaders.Play : loaders.Setup;
+    load().catch(() => {});
   };
   if (typeof window.requestIdleCallback === 'function') {
     const id = window.requestIdleCallback(run, { timeout: 2000 });

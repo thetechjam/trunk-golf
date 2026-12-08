@@ -1,4 +1,4 @@
-import { useState, Suspense } from 'react';
+import { useId, useMemo, useRef, useState, Suspense } from 'react';
 import type { Round } from '../types';
 import { Leaderboard } from '../components/Leaderboard';
 import { Settlement } from '../components/Settlement';
@@ -144,20 +144,27 @@ export function Results({
   const [showHcp, setShowHcp] = useState(false);
   const [showGames, setShowGames] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [tab, setTab] = useState<ResultsTab>('settle');
-  const results = activeResults(round).map((r) => asScrambleResult(round, r));
-  const hero = round.options.league ? null : winnerHero(round);
-  const colors = colorMap(round);
+  const settlement = useMemo(() => computeSettlement(round), [round]);
+  const [tab, setTab] = useState<ResultsTab>(() => (settlement.active ? 'settle' : 'boards'));
+  const tabsId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const results = useMemo(
+    () => activeResults(round).map((r) => asScrambleResult(round, r)),
+    [round]
+  );
+  const hero = useMemo(() => (round.options.league ? null : winnerHero(round)), [round]);
+  const colors = useMemo(() => colorMap(round), [round]);
   const scramble = isScramble(round);
   const mode = round.options.stakeMode ?? 'cash';
-  const awardsCount = round.options.league ? 0 : computeAwards(round).length;
-  const hasSwing =
-    !round.options.league &&
-    round.status === 'finished' &&
-    (() => {
-      const t = moneyTrajectory(round);
-      return t.points.length >= 2 && t.maxAbs > 0;
-    })();
+  const awardsCount = useMemo(
+    () => (round.options.league ? 0 : computeAwards(round).length),
+    [round]
+  );
+  const hasSwing = useMemo(() => {
+    if (round.options.league || round.status !== 'finished') return false;
+    const t = moneyTrajectory(round);
+    return t.points.length >= 2 && t.maxAbs > 0;
+  }, [round]);
   // The course handicap, not the stored stroke count: an Index player's
   // badge read "0" while they were getting strokes.
   const hcpOf = (id: string) => {
@@ -187,7 +194,25 @@ export function Results({
         ...(awardsCount > 0 ? [{ id: 'awards' as const, label: 'Awards', count: awardsCount }] : []),
       ]
     : [];
-  const activeTab: ResultsTab = tabs.some((t) => t.id === tab) ? tab : 'settle';
+  const activeTab: ResultsTab = tabs.some((t) => t.id === tab)
+    ? tab
+    : settlement.active
+      ? 'settle'
+      : 'boards';
+
+  const onTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (tabs.length === 0) return;
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next == null) return;
+    e.preventDefault();
+    setTab(tabs[next].id);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <div className="screen results">
@@ -280,14 +305,21 @@ export function Results({
           {settles ? (
             <>
               <div className="seg results-tabs" role="tablist" aria-label="Results sections">
-                {tabs.map((t) => (
+                {tabs.map((t, idx) => (
                   <button
                     key={t.id}
+                    ref={(el) => {
+                      tabRefs.current[idx] = el;
+                    }}
+                    id={`${tabsId}-tab-${t.id}`}
                     type="button"
                     role="tab"
                     aria-selected={activeTab === t.id}
+                    aria-controls={`${tabsId}-panel-${t.id}`}
+                    tabIndex={activeTab === t.id ? 0 : -1}
                     className={`seg-btn${activeTab === t.id ? ' active' : ''}`}
                     onClick={() => setTab(t.id)}
+                    onKeyDown={(e) => onTabKeyDown(e, idx)}
                   >
                     <span>{t.label}</span>
                     {t.count != null && <span className="results-tab-count">{t.count}</span>}
@@ -295,44 +327,53 @@ export function Results({
                 ))}
               </div>
 
-              {activeTab === 'settle' && (
-                <>
-                  <Settlement
-                    round={round}
-                    onChange={onChange}
-                    onEditHandicaps={() => setShowHcp(true)}
-                  />
-                  {/* On a trip, this round's payments are not the ones to make: the
-                      trip settles once, across every round. Said right under them. */}
-                  {round.trip && onTrip && !unkept && (
-                    <button className="trip-link" onClick={() => onTrip(round.trip!.id)}>
-                      <span>
-                        Part of <strong>{round.trip.name}</strong> — settle up across the trip
-                      </span>
-                      <span aria-hidden="true">›</span>
-                    </button>
-                  )}
-                  {keepPrompt}
-                </>
-              )}
-
-              {activeTab === 'boards' && (
-                <section className="boards">
-                  {results.map((r) => (
-                    <Leaderboard
-                      key={r.gameType}
-                      result={r}
-                      colorOf={(id) => colors[id]}
-                      hcpOf={hcpOf}
+              <div
+                role="tabpanel"
+                id={`${tabsId}-panel-${activeTab}`}
+                aria-labelledby={`${tabsId}-tab-${activeTab}`}
+              >
+                {activeTab === 'settle' && (
+                  <>
+                    <Settlement
+                      round={round}
+                      onChange={onChange}
+                      onEditHandicaps={() => setShowHcp(true)}
                     />
-                  ))}
-                  {scramble && <ScrambleBoard round={round} />}
-                </section>
-              )}
+                    {/* On a trip, this round's payments are not the ones to make: the
+                        trip settles once, across every round. Said right under them. */}
+                    {round.trip && onTrip && !unkept && (
+                      <button className="trip-link" onClick={() => onTrip(round.trip!.id)}>
+                        <span>
+                          Part of <strong>{round.trip.name}</strong> — settle up across the trip
+                        </span>
+                        <span aria-hidden="true">›</span>
+                      </button>
+                    )}
+                    {keepPrompt}
+                  </>
+                )}
 
-              {activeTab === 'swing' && <MoneySwingChart round={round} />}
+                {activeTab === 'boards' && (
+                  <>
+                    <section className="boards">
+                      {results.map((r) => (
+                        <Leaderboard
+                          key={r.gameType}
+                          result={r}
+                          colorOf={(id) => colors[id]}
+                          hcpOf={hcpOf}
+                        />
+                      ))}
+                      {scramble && <ScrambleBoard round={round} />}
+                    </section>
+                    {!settlement.active && keepPrompt}
+                  </>
+                )}
 
-              {activeTab === 'awards' && <Awards round={round} />}
+                {activeTab === 'swing' && <MoneySwingChart round={round} />}
+
+                {activeTab === 'awards' && <Awards round={round} />}
+              </div>
             </>
           ) : (
             <>

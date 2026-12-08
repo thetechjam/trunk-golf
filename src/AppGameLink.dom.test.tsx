@@ -59,7 +59,7 @@ describe('App — a ?game= link from a rules page', () => {
   it('opens New Round with exactly that game picked, and takes the parameter out of the address', async () => {
     window.history.replaceState(null, '', '/?game=wolf');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     expect(picked()).toEqual(['Wolf']);
     expect(screen.getByText('Wolf is picked. Add the players, then start.')).toBeTruthy();
     expect(window.location.search).toBe('');
@@ -71,7 +71,7 @@ describe('App — a ?game= link from a rules page', () => {
     expect(deepLink('bbb')).toBe('/?game=bbb');
     window.history.replaceState(null, '', '/?game=bbb');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     expect(picked()).toEqual(['Bingo Bango Bongo']);
     expect(GAME_PAGES.map((p) => p.id)).toContain('bbb');
   });
@@ -81,7 +81,7 @@ describe('App — a ?game= link from a rules page', () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', '/?game=wolf');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     expect(picked()).toEqual(['Wolf']);
 
     await name(user, ['Al', 'Bo', 'Cy']);
@@ -99,11 +99,11 @@ describe('App — a ?game= link from a rules page', () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', '/?game=wolf');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     expect(picked()).toEqual(['Wolf']);
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(await screen.findByRole('button', { name: /Start New Round/i }));
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     await waitFor(() => expect(document.querySelector('.setup-row-summary')).toBeTruthy());
     const summaries = [...document.querySelectorAll('.setup-row-summary')].map((e) => e.textContent);
     expect(summaries).toContain('Nassau, Skins · $5 / $2');
@@ -118,7 +118,7 @@ describe('App — a ?game= link from a rules page', () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', '/?game=wolf');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     expect(picked()).toEqual(['Wolf']);
     await name(user, ['Al', 'Bo', 'Cy']);
     await user.click(screen.getByRole('button', { name: /Start Round/ }));
@@ -147,7 +147,7 @@ describe('App — a ?game= link from a rules page', () => {
   it('keeps any other parameter', async () => {
     window.history.replaceState(null, '', '/?utm_source=rules&game=skins');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
     expect(picked()).toEqual(['Skins']);
     expect(window.location.search).toBe('?utm_source=rules');
   });
@@ -156,7 +156,7 @@ describe('App — a ?game= link from a rules page', () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', '/?game=wolf');
     const first = render(<App />);
-    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'New Round' }, { timeout: 4000 })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('button', { name: /Start New Round/i })).toBeTruthy();

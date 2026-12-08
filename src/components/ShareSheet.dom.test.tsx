@@ -136,4 +136,36 @@ describe('ShareSheet navigator.share payloads', () => {
     await user.click(screen.getByRole('button', { name: 'Share Receipt' }));
     expect(renderShareCard).toHaveBeenCalledWith(expect.anything(), 'receipt');
   });
+
+  it('supports keyboard tab navigation with tabpanel/aria-controls and reports clipboard errors', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+
+    render(
+      <ShareSheet
+        round={{ ...makeRound(), course: 'Pebble Beach', status: 'finished' }}
+        summary="Al won"
+        onClose={() => {}}
+      />
+    );
+
+    const recapTab = screen.getByRole('tab', { name: 'Image & Text' });
+    const linkTab = screen.getByRole('tab', { name: 'Send Round' });
+    expect(recapTab.getAttribute('aria-controls')).toBe(
+      screen.getByRole('tabpanel').getAttribute('id')
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Copy text summary' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t copy to clipboard/);
+
+    recapTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(linkTab);
+    expect(linkTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(linkTab.id);
+  });
 });

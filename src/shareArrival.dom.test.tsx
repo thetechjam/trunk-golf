@@ -179,7 +179,7 @@ describe('a round that is still being played', () => {
     await waitFor(() => expect(stored()).toHaveLength(1));
     // Scoring, not filing: the next thing that happens is somebody hitting a
     // shot, so the card is where taking one on has to land.
-    expect(screen.getByRole('button', { name: /Finish round|Next hole/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Finish round|Next hole/ })).toBeTruthy();
   });
 
   it('scores onto the copy now on this device, not into the void', async () => {

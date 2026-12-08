@@ -9,6 +9,7 @@ import { setBackend, snapshotBackend } from './kv';
 import { getSettings, saveSettings, skipKeepPromptIfRoundsExist } from './storage';
 import { buildBackup } from './backup';
 import * as platform from './platform';
+import * as native from './native';
 import { releaseHomeScreenCard } from './homeScreenHold';
 
 /**
@@ -546,6 +547,7 @@ describe('the prompt after the first finished round', () => {
   const finished = () =>
     round({
       status: 'in_progress',
+      options: { ...round().options, stakes: { skins: 5 } },
       scores: Object.fromEntries(hs.map((h) => [h.number, { p1: 4, p2: 5 }])),
     });
   const card = () => screen.queryByRole('heading', { name: 'Keep your rounds safe' });
@@ -715,7 +717,7 @@ describe('the prompt after the first finished round', () => {
       expect(reminder()).toBeTruthy();
 
       await user.click(screen.getByRole('button', { name: 'Settings' }));
-      await user.click(screen.getByRole('button', { name: /Back up your rounds/i }));
+      await user.click(await screen.findByRole('button', { name: /Back up your rounds/i }));
       expect(await screen.findByText('Backed up 3 rounds and 0 courses.')).toBeTruthy();
 
       expect(getSettings().lastBackupAt).toBeGreaterThan(0);
@@ -730,6 +732,7 @@ describe('the prompt after the first finished round', () => {
       expect(reminder()).toBeTruthy();
 
       await user.click(screen.getByRole('button', { name: 'Settings' }));
+      await screen.findByRole('dialog', { name: 'Settings' });
       const file = buildBackup(
         ['a', 'b', 'c'].map((id) => round({ id, status: 'finished', updatedAt: 5 })),
         [],
@@ -865,5 +868,145 @@ describe('Home in a Safari tab', () => {
     expect(homeCard()).toBeNull();
     expect(backupCard()).toBeNull();
     expect(tip()).toBeNull();
+  });
+});
+
+describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platform guards', () => {
+  it('returns from TripScreen to Results when opened from Results, and from Play to History when opened from History', async () => {
+    seed([
+      round({
+        id: 'r-trip',
+        status: 'finished',
+        trip: { id: 't1', name: 'Bandon' },
+        options: { ...round().options, stakes: { skins: 5 } },
+      }),
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Open finished round -> Results -> TripScreen -> UI Back returns to Results.
+    await user.click(screen.getByText('Test Links'));
+    await user.click(await screen.findByRole('button', { name: /Part of Bandon/ }));
+    expect(await screen.findByRole('heading', { name: 'Bandon' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeTruthy();
+
+    // Go Home -> History -> open round -> View scorecard (Play) -> Back to rounds returns to History.
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+    await user.click(await screen.findByRole('button', { name: /All 1 round/i }));
+    await user.click(await screen.findByText('Test Links'));
+    await user.click(await screen.findByRole('button', { name: 'View scorecard' }));
+    await user.click(await screen.findByRole('button', { name: 'Back to rounds' }));
+    expect(await screen.findByRole('heading', { name: 'Rounds' })).toBeTruthy();
+  });
+
+  it('closes an open Sheet on hardware Back without exiting the underlying screen, with no double-back on X close', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Start New Round' }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+
+    // Open SettingsSheet on Setup, then press hardware Back -> closes sheet, stays on Setup.
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    await goBack();
+    await waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+    expect(screen.getByRole('heading', { name: 'New Round' })).toBeTruthy();
+
+    // Open SettingsSheet again, close via X button -> one hardware Back exits Setup to Home (no double-back).
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+    await goBack();
+    expect(onHome()).toBe(true);
+  });
+
+  it('keeps #live=CODE&edit=TOKEN in URL when offline so reload can retry, and guards overlapping hashchange', async () => {
+    let resolveFirst!: (res: Response) => void;
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<Response>((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'offline' }), { status: 503 })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      window.history.replaceState(null, '', '/#live=ROOM1111&edit=tok1');
+      render(<App />);
+      expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+
+      // Overlapping hashchange supersedes the first request.
+      window.history.replaceState(null, '', '/#live=ROOM2222&edit=tok2');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+      // Offline failure keeps the hash intact so reload doesn't lose the link.
+      await screen.findByRole('heading', { name: 'Can’t open that link' });
+      expect(window.location.hash).toBe('#live=ROOM2222&edit=tok2');
+
+      // Resolving the stale first request does nothing.
+      resolveFirst(
+        new Response(
+          JSON.stringify({
+            code: 'ROOM1111',
+            version: 1,
+            updatedAt: 1,
+            expiresAt: 9e15,
+            round: round(),
+            scoreTs: {},
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByRole('heading', { name: 'Can’t open that link' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('guards eventFromCard against double-tap duplicate room/event creation', async () => {
+    seed([
+      round({
+        status: 'in_progress',
+        event: { name: 'Club Champ', pots: { skins: 5 } },
+      }),
+    ]);
+    let resolveRoom!: (res: Response) => void;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        calls.push(`${init?.method ?? 'GET'} ${url}`);
+        if (url === '/api/live-room') {
+          return new Promise<Response>((r) => (resolveRoom = r));
+        }
+        return Promise.resolve(new Response(JSON.stringify({ error: 'unexpected' }), { status: 500 }));
+      })
+    );
+    try {
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByText('Test Links'));
+      const eventBtn = await screen.findByRole('button', { name: /Club Champ/ });
+      doubleTap(eventBtn);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls).toEqual(['POST /api/live-room']);
+      resolveRoom(new Response(JSON.stringify({ error: 'offline' }), { status: 503 }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('omits UpdatePrompt when isNative() is true', () => {
+    const spy = vi.spyOn(native, 'isNative').mockReturnValue(true);
+    try {
+      const { container } = render(<App />);
+      expect(container.querySelector('.update-live')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

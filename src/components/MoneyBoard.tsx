@@ -9,15 +9,16 @@ import { CoinIcon } from '../icons';
 interface Props {
   round: Round;
   onChange: (round: Round) => void;
+  onEditHandicaps?: () => void;
 }
 
 const tone = (n: number) => (n > 0 ? ' up' : n < 0 ? ' down' : '');
 
 /** Live money for the Board tab: net per player, then the per-game breakdown. */
-export function MoneyBoard({ round, onChange }: Props) {
+export function MoneyBoard({ round, onChange, onEditHandicaps }: Props) {
   const settlement = computeSettlement(round);
   const mode = round.options.stakeMode ?? 'cash';
-  const [editing, setEditing] = useState(!settlement.active);
+  const [editing, setEditing] = useState(false);
   const colors = colorMap(round);
 
   const netSorted = round.players
@@ -30,9 +31,16 @@ export function MoneyBoard({ round, onChange }: Props) {
         <span className="board-title">
           <CoinIcon size={16} /> {mode === 'cash' ? 'Money' : mode === 'points' ? 'Points' : 'Drinks'}
         </span>
-        <button className="link-btn" onClick={() => setEditing((e) => !e)}>
-          {editing ? 'Done' : 'Edit stakes'}
-        </button>
+        <span className="board-edits">
+          {onEditHandicaps && (
+            <button className="link-btn" onClick={onEditHandicaps}>
+              Edit handicaps
+            </button>
+          )}
+          <button className="link-btn" onClick={() => setEditing((e) => !e)}>
+            {editing ? 'Done' : settlement.active ? 'Edit stakes' : 'Add stakes'}
+          </button>
+        </span>
       </div>
 
       {editing && (

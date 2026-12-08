@@ -6,6 +6,8 @@ interface Props {
   children: ReactNode;
   /** Reloads the page. Injectable so a test can see it called. */
   onReload?: () => void;
+  /** Returns to Home without a full reload when the error was in a secondary screen. */
+  onResetHome?: () => void;
 }
 
 interface State {
@@ -22,10 +24,10 @@ interface State {
  * the phone are behind it.
  *
  * So this shows what went wrong, in words a bug report can carry, offers a
- * reload, and — the part that matters — renders the backup rows directly.
- * They read storage and write a file, nothing more, so they work when the
- * rest of the app does not, and the one thing a broken app must never cost
- * is the rounds already saved on it.
+ * reload (and Return to Home when wired from App), and — the part that matters —
+ * renders the backup rows directly. They read storage and write a file, nothing
+ * more, so they work when the rest of the app does not, and the one thing a
+ * broken app must never cost is the rounds already saved on it.
  *
  * React logs the caught error itself (the default `onCaughtError`), so there
  * is nothing to log here.
@@ -46,6 +48,12 @@ export class ErrorBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     const reload = this.props.onReload ?? (() => window.location.reload());
+    const resetHome = this.props.onResetHome
+      ? () => {
+          this.props.onResetHome!();
+          this.setState({ error: null });
+        }
+      : null;
     const message = error.message || String(error);
 
     return (
@@ -62,6 +70,11 @@ export class ErrorBoundary extends Component<Props, State> {
           <button type="button" className="btn-primary big" onClick={reload}>
             Reload Trunk
           </button>
+          {resetHome && (
+            <button type="button" className="btn-secondary big" onClick={resetHome}>
+              Return to Home
+            </button>
+          )}
           <section className="set-group" aria-label="Backup">
             <BackupRows />
           </section>
