@@ -9,6 +9,7 @@ import {
   GOLD,
   BRIGHT,
   RED,
+  HEADER_HEIGHT,
   disp,
   mono,
   setLS,
@@ -37,21 +38,26 @@ export async function renderTripCard(
   const W = 1080;
   const PAD = 72;
   const MAXW = W - PAD * 2;
-  const estHeight = Math.max(
-    2600,
-    900 +
-      ledger.players.length * 74 +
-      ledger.transactions.length * 74 +
-      trip.rounds.length * 64
-  );
+  const top = ledger.players[0];
+  const hasWinner = Boolean(top && top.total > 0);
+  const height =
+    PAD +
+    36 +
+    HEADER_HEIGHT +
+    (hasWinner ? 126 : 0) +
+    62 +
+    (ledger.transactions.length === 0 ? 70 : ledger.transactions.length * 66) +
+    (ledger.players.length > 0 ? 114 + ledger.players.length * 64 : 0) +
+    (trip.rounds.length > 0 ? 110 + trip.rounds.length * 54 : 0) +
+    (30 + 56 + (PAD - 20));
 
   const work = document.createElement('canvas');
   work.width = W;
-  work.height = estHeight;
+  work.height = height;
   const ctx = work.getContext('2d')!;
 
   ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, W, estHeight);
+  ctx.fillRect(0, 0, W, height);
 
   const metaParts = [dateLabel, count(trip.rounds.length, 'round')];
   if (ledger.unfinished > 0) metaParts.push(`${ledger.unfinished} in play`);
@@ -66,8 +72,7 @@ export async function renderTripCard(
   });
 
   // Top winner highlight band when money moved.
-  const top = ledger.players[0];
-  if (top && top.total > 0) {
+  if (hasWinner) {
     const winners = ledger.players.filter((p) => p.total === top.total);
     const label =
       winners.length === 1

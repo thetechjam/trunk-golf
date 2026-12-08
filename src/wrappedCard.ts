@@ -9,6 +9,7 @@ import {
   GOLD,
   BRIGHT,
   RED,
+  HEADER_HEIGHT,
   disp,
   setLS,
   up,
@@ -90,14 +91,21 @@ export async function renderWrappedCard(w: Wrapped): Promise<Blob> {
   const PAD = 72;
   const MAXW = W - PAD * 2;
   const rows = wrappedRows(w);
-  const estHeight = 1100 + rows.length * 150;
+  const height =
+    PAD +
+    36 +
+    HEADER_HEIGHT +
+    34 +
+    176 +
+    (rows.length > 0 ? rows.length * 150 : 90) +
+    (10 + 56 + (PAD - 20));
 
   const work = document.createElement('canvas');
   work.width = W;
-  work.height = estHeight;
+  work.height = height;
   const ctx = work.getContext('2d')!;
   ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, W, estHeight);
+  ctx.fillRect(0, 0, W, height);
 
   const meta = [
     w.homeCourse ? `Home course: ${w.homeCourse.name}` : w.courses > 1 ? count(w.courses, 'course') : '',

@@ -6,7 +6,7 @@ import { formatRoundDateAbsolute } from './roundDate';
 import { count } from './plural';
 import { computeAwards } from './games/awards';
 import {
-  CREAM, MUTED, GOLD, BRIGHT, BG,
+  CREAM, MUTED, GOLD, BRIGHT, BG, HEADER_HEIGHT,
   disp, mono, setLS, up, fit, dashedRule,
   loadDisplayFonts, drawHeader, finishCard,
 } from './shareCanvas';
@@ -15,7 +15,8 @@ import { winnerHero } from './winnerHero';
 
 /**
  * Renders round results as a clubhouse-scoreboard PNG for sharing.
- * Draws on an oversized canvas while tracking y, then crops to fit.
+ * Computes the exact canvas height before allocation so no oversized scratch
+ * buffer is needed.
  */
 
 const W = 1080;
@@ -46,11 +47,17 @@ function receiptRule(ctx: CanvasRenderingContext2D, y: number, x0: number, x1: n
 }
 
 function finishReceiptCard(work: HTMLCanvasElement, width: number, height: number): Promise<Blob> {
-  const out = document.createElement('canvas');
-  out.width = width;
-  out.height = height;
-  const octx = out.getContext('2d')!;
-  octx.drawImage(work, 0, 0);
+  let target = work;
+  if (work.width !== width || work.height !== height) {
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    out.getContext('2d')!.drawImage(work, 0, 0);
+    work.width = 0;
+    work.height = 0;
+    target = out;
+  }
+  const octx = target.getContext('2d')!;
 
   // Subtle thermal-paper serrated edge marks top and bottom.
   octx.fillStyle = 'rgba(19, 32, 26, 0.08)';
@@ -72,7 +79,7 @@ function finishReceiptCard(work: HTMLCanvasElement, width: number, height: numbe
   }
 
   return new Promise<Blob>((resolve, reject) => {
-    out.toBlob(
+    target.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error('canvas toBlob failed'))),
       'image/png'
     );
@@ -82,9 +89,36 @@ function finishReceiptCard(work: HTMLCanvasElement, width: number, height: numbe
 async function renderReceiptCard(round: Round): Promise<Blob> {
   await loadDisplayFonts();
 
+  const awards = computeAwards(round);
+  const league = round.options.league ? computeLeague(round) : null;
+  const hero = league ? null : winnerHero(round);
+  const settlement = league ? null : computeSettlement(round);
+  const results = league ? [] : activeResults(round);
+  const mode = round.options.stakeMode ?? 'cash';
+
+  let height = PAD + 36 + 224;
+  if (league) {
+    height += league.teams.length * 58 + 52 + league.matches.length * 90;
+  } else {
+    if (hero) height += 76;
+    if (settlement?.active) {
+      height += 44 + round.players.length * 52;
+      if (mode !== 'points') {
+        height += 102 + (settlement.transactions.length === 0 ? 54 : settlement.transactions.length * 56);
+      }
+      height += 8;
+    }
+    if (results.length) {
+      height += 42;
+      for (const r of results) height += 44 + r.standings.length * 44 + 22;
+    }
+  }
+  if (awards.length) height += 88 + awards.length * 88;
+  height += 14 + 52 + (PAD - 16);
+
   const work = document.createElement('canvas');
   work.width = W;
-  work.height = 3600;
+  work.height = height;
   const ctx = work.getContext('2d')!;
   ctx.fillStyle = RECEIPT_BG;
   ctx.fillRect(0, 0, work.width, work.height);
@@ -131,8 +165,7 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
   receiptRule(ctx, y, PAD, W - PAD);
   y += 46;
 
-  if (round.options.league) {
-    const league = computeLeague(round);
+  if (league) {
     for (const t of league.teams) {
       ctx.font = mono(34);
       ctx.fillStyle = RECEIPT_INK;
@@ -158,7 +191,6 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
       y += 52;
     }
   } else {
-    const hero = winnerHero(round);
     if (hero) {
       ctx.fillStyle = 'rgba(15, 92, 67, 0.08)';
       ctx.beginPath();
@@ -175,9 +207,7 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
       y += 76;
     }
 
-    const settlement = computeSettlement(round);
-    const mode = round.options.stakeMode ?? 'cash';
-    if (settlement.active) {
+    if (settlement?.active) {
       ctx.font = mono(26);
       ctx.fillStyle = RECEIPT_MUTED;
       ctx.fillText(mode === 'points' ? 'POINTS' : 'LEDGER', PAD, y);
@@ -235,7 +265,6 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
       y += 8;
     }
 
-    const results = activeResults(round);
     if (results.length) {
       receiptRule(ctx, y, PAD, W - PAD);
       y += 42;
@@ -269,7 +298,6 @@ async function renderReceiptCard(round: Round): Promise<Blob> {
     }
   }
 
-  const awards = computeAwards(round);
   if (awards.length) {
     receiptRule(ctx, y, PAD, W - PAD);
     y += 44;
@@ -315,11 +343,34 @@ export async function renderShareCard(
   if (style === 'receipt') return renderReceiptCard(round);
   await loadDisplayFonts();
 
+  const awards = computeAwards(round);
+  const league = round.options.league ? computeLeague(round) : null;
+  const hero = league ? null : winnerHero(round);
+  const settlement = league ? null : computeSettlement(round);
+  const results = league ? [] : activeResults(round);
+  const mode = round.options.stakeMode ?? 'cash';
+
+  let height = PAD + 36 + HEADER_HEIGHT;
+  if (league) {
+    height += league.teams.length * 102 + 48 + league.matches.length * 116;
+  } else {
+    if (hero) height += 122;
+    if (settlement?.active) {
+      height += 62;
+      if (mode === 'points') height += round.players.length * 66;
+      else if (settlement.transactions.length === 0) height += 70;
+      else height += settlement.transactions.length * 66;
+      height += 16;
+    }
+    if ((hero || settlement?.active) && results.length) height += 16;
+    for (const r of results) height += 66 + r.standings.length * 66 + 26;
+  }
+  if (awards.length) height += 108 + awards.length * 100;
+  height += 30 + 56 + (PAD - 20);
+
   const work = document.createElement('canvas');
   work.width = W;
-  // Tall enough for every board, the money and the awards of a big round;
-  // finishCard crops it to what was drawn.
-  work.height = 3600;
+  work.height = height;
   const ctx = work.getContext('2d')!;
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, work.width, work.height);
@@ -334,8 +385,7 @@ export async function renderShareCard(
     y: PAD + 36,
   });
 
-  if (round.options.league) {
-    const league = computeLeague(round);
+  if (league) {
     const [a, b] = league.teams;
     const lead = a.points === b.points ? -1 : a.points > b.points ? 0 : 1;
 
@@ -391,7 +441,6 @@ export async function renderShareCard(
     // The money first: a chat preview crops a tall image from the top, and
     // who won and who pays whom is what the group opens it for. The boards
     // that explain it follow, then the awards.
-    const hero = winnerHero(round);
     if (hero) {
       const rowTop = y;
       const rowH = 104;
@@ -418,9 +467,7 @@ export async function renderShareCard(
       y += rowH + 18;
     }
 
-    const settlement = computeSettlement(round);
-    if (settlement.active) {
-      const mode = round.options.stakeMode ?? 'cash';
+    if (settlement?.active) {
       ctx.font = disp(500, 32);
       ctx.fillStyle = GOLD;
       setLS(ctx, 5);
@@ -484,8 +531,7 @@ export async function renderShareCard(
       y += 16;
     }
 
-    const results = activeResults(round);
-    if ((hero || settlement.active) && results.length) {
+    if ((hero || settlement?.active) && results.length) {
       dashedRule(ctx, y, PAD, W - PAD);
       y += 16;
     }
@@ -526,7 +572,6 @@ export async function renderShareCard(
   }
 
   // Awards — the round's superlatives, drawn for league nights too.
-  const awards = computeAwards(round);
   if (awards.length) {
     dashedRule(ctx, y, PAD, W - PAD);
     y += 32;

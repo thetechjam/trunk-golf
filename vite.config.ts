@@ -141,6 +141,10 @@ export default defineConfig({
         // 96-byte runtime helper out of the React chunk into one of its own.
         // Both are modulepreloaded beside the rest and precached, so a launch
         // is two more tiny parallel requests and no more waiting.
+        //
+        // `app` requires the `$initial` tag so modules shared only between
+        // lazy screens (e.g. qr.ts, shareCanvas.ts) stay in async shared
+        // chunks instead of being hoisted into the eager launch bundle.
         codeSplitting: {
           groups: [
             {
@@ -148,7 +152,7 @@ export default defineConfig({
               test: /[\\/]src[\\/]games[\\/]payments\.ts$|modulepreload-polyfill/,
             },
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: 'app', test: /[\\/]src[\\/]/, minShareCount: 2 },
+            { name: 'app', test: /[\\/]src[\\/]/, tags: ['$initial'], minShareCount: 2 },
           ],
         },
       },
@@ -188,10 +192,14 @@ export default defineConfig({
       // Leaving this at its 'auto' default would ALSO emit registerSW.js and
       // register a second time.
       injectRegister: null,
+      // Install-only icons stay out of the precache; runtime art (.webp) and
+      // favicon.svg are picked up once via workbox.globPatterns below.
+      includeManifestIcons: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        // A build artifact for Netlify's form scanner, and the link-unfurl card,
-        // which only crawlers fetch: neither is an app asset.
+        globPatterns: ['**/*.{js,css,html,svg,webp,woff2}'],
+        // A build artifact for Netlify's form scanner, the link-unfurl card
+        // (which only crawlers fetch), and install-only home-screen icons:
+        // none are runtime app assets.
         //
         // The landing page (public/welcome/) is for people who have not opened
         // the app yet, so it stays out of every install's precache — and
@@ -209,6 +217,12 @@ export default defineConfig({
         globIgnores: [
           '**/__forms.html',
           '**/og.png',
+          '**/icon-192.png',
+          '**/icon-512.png',
+          '**/icon-maskable-192.png',
+          '**/icon-maskable-512.png',
+          '**/apple-touch-icon.png',
+          '**/app-icon.svg',
           '**/welcome/**',
           '**/games/**',
           '**/calculator/**',
@@ -236,7 +250,6 @@ export default defineConfig({
           },
         ],
       },
-      includeAssets: ['app-icon.svg', 'favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Trunk — Golf Side Games',
         short_name: 'Trunk',

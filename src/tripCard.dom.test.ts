@@ -7,13 +7,20 @@ import { renderTripCard } from './tripCard';
 import { makeRound, player, holes, scoresFrom } from './games/testFixtures';
 
 let drawn: string[] = [];
+let canvases: { width: number; height: number }[] = [];
+let framedHeights: number[] = [];
 
 beforeEach(() => {
   drawn = [];
+  canvases = [];
+  framedHeights = [];
   const ctx = new Proxy(
     {
       fillText: (t: string) => void drawn.push(t),
       measureText: (t: string) => ({ width: t.length * 20 }),
+      strokeRect: (_x: number, _y: number, _w: number, h: number) => {
+        framedHeights.push(h);
+      },
     } as Record<string, unknown>,
     {
       get: (target, key) => (key in target ? target[key as string] : () => {}),
@@ -23,12 +30,14 @@ beforeEach(() => {
   const real = document.createElement.bind(document);
   vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
     if (tag !== 'canvas') return real(tag);
-    return {
+    const canvas = {
       width: 0,
       height: 0,
       getContext: () => ctx,
       toBlob: (cb: (b: Blob) => void) => cb(new Blob(['png'])),
     };
+    canvases.push(canvas);
+    return canvas;
   }) as typeof document.createElement);
   Object.defineProperty(document, 'fonts', {
     configurable: true,
@@ -94,5 +103,8 @@ describe('the trip settle-up image', () => {
     expect(roundsHead).toBeLessThan(course);
     expect(course).toBeLessThan(signOff);
     expect(signOff).toBe(drawn.length - 1);
+    expect(canvases).toHaveLength(1);
+    expect(canvases[0].height).toBeLessThan(1600);
+    expect(framedHeights[0]).toBe(canvases[0].height - 52);
   });
 });
