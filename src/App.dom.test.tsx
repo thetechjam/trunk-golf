@@ -93,15 +93,31 @@ async function countingPops(body: () => Promise<void> | void): Promise<number> {
   return pops;
 }
 
+const origAnchorClick = HTMLAnchorElement.prototype.click;
+let anchorClickSpy: { mockRestore(): void } | null = null;
+
 beforeEach(() => {
   localStorage.clear();
   // Each test starts from a clean entry so depth counting starts at zero.
   history.replaceState(null, '', '/');
   // Each test is a fresh app session: nothing held from the one before.
   releaseHomeScreenCard();
+  // happy-dom ignores `download` on `<a href="blob:..." download>` and navigates
+  // `window.location` to `blob:nodedata:...`, which falls back to `about:blank`
+  // on `history.replaceState(null, '', '/')` and breaks relative hash URLs on Node 24.22+.
+  anchorClickSpy = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      if (this.hasAttribute('download')) return;
+      origAnchorClick.call(this);
+    });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  anchorClickSpy?.mockRestore();
+  anchorClickSpy = null;
+});
 
 describe('App navigation', () => {
   it('opens on Home', () => {
@@ -934,6 +950,7 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
     vi.stubGlobal('fetch', fetchMock);
     try {
       window.history.replaceState(null, '', '/#live=ROOM1111&edit=tok1');
+      expect(window.location.hash).toBe('#live=ROOM1111&edit=tok1');
       render(<App />);
       expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
 
@@ -1035,6 +1052,7 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
     vi.stubGlobal('fetch', fetchMock);
     try {
       window.history.replaceState(null, '', '/#live=CART2222&edit=tok-cart2');
+      expect(window.location.hash).toBe('#live=CART2222&edit=tok-cart2');
       render(<App />);
       expect(await screen.findByRole('button', { name: 'Finish' })).toBeTruthy();
       const saved = JSON.parse(localStorage.getItem('press.rounds.v1') ?? '[]') as Round[];
