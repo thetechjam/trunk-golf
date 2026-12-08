@@ -275,11 +275,13 @@ describe('a fragment no build reads', () => {
     expect(await screen.findByText(UNCHECKED)).toBeTruthy();
   });
 
-  it('opens an event link written in capitals, without waiting on an update', () => {
+  it('opens an event link written in capitals, without waiting on an update', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     launchWith('#EVENT=ABCD2345');
     expect(updating()).toBeNull();
-    expect(window.location.hash).toBe('');
+    // Out of the address bar once the board's file is in.
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    expect(updating()).toBeNull();
   });
 });
 
@@ -524,8 +526,8 @@ describe('a live link written another way', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     launchWith('#Live=ROOMAAAA');
     expect(updating()).toBeNull();
-    expect(window.location.hash).toBe('');
     expect(await screen.findByRole('heading', { name: 'Live Round' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
   });
 });
 
