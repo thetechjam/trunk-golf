@@ -278,7 +278,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   const [courseDetailOpen, setCourseDetailOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [confirmBack, setConfirmBack] = useState(false);
+  // How many times Back has asked to leave with unsaved edits; 0 = the prompt is shut.
+  // Keyed on the count, so another tap remounts the prompt and brings it back into
+  // view (and focus) if it has been scrolled away under the pinned header.
+  const [confirmBack, setConfirmBack] = useState(0);
   const [sendingCourse, setSendingCourse] = useState<SavedCourse | null>(null);
   /** Brand-new players whose handicap tonight's score will set (by player id). */
   const [firstNight, setFirstNight] = useState<string[]>([]);
@@ -737,7 +740,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       <header className="bar">
         <button
           className="btn-ghost icon back"
-          onClick={() => (dirty ? setConfirmBack(true) : onCancel())}
+          onClick={() => (dirty ? setConfirmBack((n) => n + 1) : onCancel())}
           aria-label="Back"
         >
           ‹
@@ -748,14 +751,14 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
         </button>
       </header>
 
-      {confirmBack && (
-        <div className="same-person" role="alert" ref={revealDiscardPrompt}>
+      {confirmBack > 0 && (
+        <div key={confirmBack} className="same-person" role="alert" ref={revealDiscardPrompt}>
           <p>Discard your changes and leave league setup?</p>
           <div className="same-person-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Discard &amp; leave
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(false)}>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(0)}>
               Keep editing
             </button>
           </div>
