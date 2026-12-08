@@ -137,6 +137,7 @@ describe('the backup card on a one-team scramble', () => {
         { name: 'Fore Play', members: ['Al', 'Bo'] },
       ],
       holes: nine,
+      stake: 5,
       scores: Object.fromEntries(nine.map((h) => [h.number, { t1: 4, t2: 5 }])),
       status: 'finished',
     });

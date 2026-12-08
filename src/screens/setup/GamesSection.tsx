@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { GameOptions, GameType, Player, StakeMode } from '../../types';
-import { GAMES, gameMeta } from '../../games';
+import { GAMES, gameMeta, type GameMeta } from '../../games';
 import { GAME_RULES } from '../../games/rules';
 import { recommendGamesForSpread } from '../../games/recommendations';
 import { canScoreNet } from '../../games/scoring';
@@ -48,6 +48,8 @@ interface Props {
   onVegasAssignAll?: (next: Assign) => void;
   options: GameOptions;
   onOptions: (next: GameOptions) => void;
+  /** True when setting up a foursome inside a multi-group Event. */
+  isEvent?: boolean;
 }
 
 /**
@@ -103,6 +105,34 @@ const GAME_PACKS: {
   },
 ];
 
+function playerCountHint(
+  meta: GameMeta,
+  count: number
+): { reason: string; locked: boolean } | null {
+  if (count === 0) {
+    if (meta.minPlayers >= 3) {
+      return {
+        reason:
+          meta.maxPlayers != null && meta.minPlayers === meta.maxPlayers
+            ? `${meta.minPlayers}-player game.`
+            : `Needs ${meta.minPlayers}+ players.`,
+        locked: false,
+      };
+    }
+    return null;
+  }
+  if (meta.maxPlayers != null && meta.minPlayers === meta.maxPlayers && count !== meta.minPlayers) {
+    return { reason: `${meta.label} is a ${meta.minPlayers}-player game.`, locked: true };
+  }
+  if (count < meta.minPlayers) {
+    return { reason: `${meta.label} needs at least ${meta.minPlayers} players.`, locked: true };
+  }
+  if (meta.maxPlayers != null && count > meta.maxPlayers) {
+    return { reason: `${meta.label} is for up to ${meta.maxPlayers} players.`, locked: true };
+  }
+  return null;
+}
+
 export function GamesSection({
   games,
   onToggleGame,
@@ -124,6 +154,7 @@ export function GamesSection({
   onVegasAssignAll,
   options,
   onOptions,
+  isEvent = false,
 }: Props) {
   const [expandedGame, setExpandedGame] = useState<GameType | null>(null);
   const { ref: packsRef, edge: packsEdge } = useEdgeFade<HTMLDivElement>();
@@ -185,6 +216,11 @@ export function GamesSection({
   return (
     <>
       <section className="card">
+        {isEvent && (
+          <p className="hint">
+            Optional side games just within your foursome — separate from the event pots.
+          </p>
+        )}
         {onApplyPack && (
           <div className="game-packs-wrap">
             <span className="game-packs-label">Quick picks</span>
@@ -197,13 +233,20 @@ export function GamesSection({
             >
               {GAME_PACKS.map((pk) => {
                 const active = isPackActive(pk.games);
+                const blocker =
+                  namedPlayers.length > 0
+                    ? pk.games
+                        .map((id) => playerCountHint(gameMeta(id), namedPlayers.length))
+                        .find((h) => h?.locked)?.reason ?? null
+                    : null;
                 return (
                   <button
                     key={pk.id}
                     type="button"
                     className={`pack-chip${active ? ' active' : ''}`}
                     aria-pressed={active}
-                    title={pk.title}
+                    disabled={blocker !== null && !active}
+                    title={blocker ? `${pk.title} (${blocker})` : pk.title}
                     onClick={() => onApplyPack(pk.games, pk.stakes, pk.stakeMode)}
                   >
                     {pk.label}
@@ -229,79 +272,86 @@ export function GamesSection({
           </div>
         )}
         <div className="game-list">
-          {GAMES.map((g) => (
-            <div
-              key={g.id}
-              className={`game-card${games.includes(g.id) ? ' active' : ''}${expandedGame === g.id ? ' expanded' : ''}`}
-            >
-              {/* Two buttons side by side, not one inside the other: the
-                  card used to be a role="button" wrapping the real ⓘ
-                  button, a control nested in a control, which assistive
-                  tech exposes unreliably. The card itself is now only a
-                  box; the pick and the rules are each a button. */}
-              <div className="game-card-row">
-                <button
-                  type="button"
-                  className="game-card-btn"
-                  aria-pressed={games.includes(g.id)}
-                  onClick={() => onToggleGame(g.id)}
-                >
-                  <span className="game-check" aria-hidden="true">
-                    {games.includes(g.id) ? '✓' : ''}
-                  </span>
-                  <span className="game-text">
-                    <strong>{g.label}</strong>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="game-info-btn"
-                  aria-label={`${g.label} rules`}
-                  aria-expanded={expandedGame === g.id}
-                  onClick={() => setExpandedGame((cur) => (cur === g.id ? null : g.id))}
-                >
-                  ⓘ
-                </button>
-              </div>
-              {/* The stake sits on the tile it belongs to, under the name,
-                  so picking a game and pricing it are one place. A sibling
-                  of the row, never inside the pick button, and above the
-                  rules so opening ⓘ does not move it. */}
-              {games.includes(g.id) && (
-                <label className="game-stake">
-                  {stakeMode === 'cash' && (
-                    <span className="dollar" aria-hidden="true">
-                      $
+          {GAMES.map((g) => {
+            const active = games.includes(g.id);
+            const hint = playerCountHint(g, namedPlayers.length);
+            const locked = hint?.locked ?? false;
+            return (
+              <div
+                key={g.id}
+                className={`game-card${active ? ' active' : ''}${locked ? ' locked' : ''}${expandedGame === g.id ? ' expanded' : ''}`}
+              >
+                {/* Two buttons side by side, not one inside the other: the
+                    card used to be a role="button" wrapping the real ⓘ
+                    button, a control nested in a control, which assistive
+                    tech exposes unreliably. The card itself is now only a
+                    box; the pick and the rules are each a button. */}
+                <div className="game-card-row">
+                  <button
+                    type="button"
+                    className="game-card-btn"
+                    aria-pressed={active}
+                    disabled={locked && !active}
+                    onClick={() => onToggleGame(g.id)}
+                  >
+                    <span className="game-check" aria-hidden="true">
+                      {active ? '✓' : ''}
                     </span>
-                  )}
-                  <StakeInput
-                    value={options.stakes[g.id]}
-                    onCommit={(v) =>
-                      onOptions({ ...options, stakes: { ...options.stakes, [g.id]: v } })
-                    }
-                    aria-label={
-                      stakeMode === 'cash'
-                        ? `${g.label} stake, $ per ${STAKE_UNIT[g.id]}`
-                        : `${g.label} stake, ${stakeMode} per ${STAKE_UNIT[g.id]}`
-                    }
-                  />
-                  <span className="per">
-                    {stakeMode === 'cash'
-                      ? `per ${STAKE_UNIT[g.id]}`
-                      : `${stakeMode === 'points' ? 'pts' : 'drinks'} / ${STAKE_UNIT[g.id]}`}
-                  </span>
-                </label>
-              )}
-              {/* The blurb lives behind the ⓘ with the rules: nine cards
-                  each carrying a sentence made this row the longest part
-                  of setup, and the name is what a regular picks by. */}
-              {expandedGame === g.id && (
-                <p className="game-info-text">
-                  <strong>{g.blurb}</strong> {GAME_RULES[g.id]}
-                </p>
-              )}
-            </div>
-          ))}
+                    <span className="game-text">
+                      <strong>{g.label}</strong>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="game-info-btn"
+                    aria-label={`${g.label} rules`}
+                    aria-expanded={expandedGame === g.id}
+                    onClick={() => setExpandedGame((cur) => (cur === g.id ? null : g.id))}
+                  >
+                    ⓘ
+                  </button>
+                </div>
+                {hint && <p className="game-lock-reason">{hint.reason}</p>}
+                {/* The stake sits on the tile it belongs to, under the name,
+                    so picking a game and pricing it are one place. A sibling
+                    of the row, never inside the pick button, and above the
+                    rules so opening ⓘ does not move it. */}
+                {active && (
+                  <label className="game-stake">
+                    {stakeMode === 'cash' && (
+                      <span className="dollar" aria-hidden="true">
+                        $
+                      </span>
+                    )}
+                    <StakeInput
+                      value={options.stakes[g.id]}
+                      onCommit={(v) =>
+                        onOptions({ ...options, stakes: { ...options.stakes, [g.id]: v } })
+                      }
+                      aria-label={
+                        stakeMode === 'cash'
+                          ? `${g.label} stake, $ per ${STAKE_UNIT[g.id]}`
+                          : `${g.label} stake, ${stakeMode} per ${STAKE_UNIT[g.id]}`
+                      }
+                    />
+                    <span className="per">
+                      {stakeMode === 'cash'
+                        ? `per ${STAKE_UNIT[g.id]}`
+                        : `${stakeMode === 'points' ? 'pts' : 'drinks'} / ${STAKE_UNIT[g.id]}`}
+                    </span>
+                  </label>
+                )}
+                {/* The blurb lives behind the ⓘ with the rules: nine cards
+                    each carrying a sentence made this row the longest part
+                    of setup, and the name is what a regular picks by. */}
+                {expandedGame === g.id && (
+                  <p className="game-info-text">
+                    <strong>{g.blurb}</strong> {GAME_RULES[g.id]}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
         {games.length > 0 && (
           <div className="stake-mode-bar" role="group" aria-label="Stakes unit">

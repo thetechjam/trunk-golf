@@ -1,7 +1,7 @@
 import type { LeagueTeam, Round } from '../types';
 import { leagueMaxScoreFor, computeLeague, pickedUp } from './league';
 import { netDoubleBogey } from './handicap';
-import { leagueHistory } from './leagueHandicap';
+import { leagueHistories } from './leagueHandicap';
 import { nameKey } from '../people';
 
 /**
@@ -121,7 +121,13 @@ export function leagueSeason(rounds: Round[], year: number): LeagueSeason {
     .map((round) => ({ round, result: computeLeague(round) }))
     .filter((n) => n.result.complete)
     // Oldest first while adding up, so "most recent" names and teams win.
-    .sort((a, b) => a.round.date.localeCompare(b.round.date) || a.round.updatedAt - b.round.updatedAt);
+    .sort((a, b) =>
+      a.round.date < b.round.date
+        ? -1
+        : a.round.date > b.round.date
+          ? 1
+          : a.round.updatedAt - b.round.updatedAt
+    );
 
   // A team missing a player with no name given for them is one name short of
   // its usual key. Fold it into the one full team that player is on, if there
@@ -225,13 +231,14 @@ export function leagueSeason(rounds: Round[], year: number): LeagueSeason {
   const teamRows = [...teams.values()].sort(
     (a, b) => b.points - a.points || b.won - a.won || a.name.localeCompare(b.name)
   );
-  const playerRows: PlayerStanding[] = [...players.values()]
-    .map(({ overs, ...p }) => ({
+  const histories = leagueHistories(rounds, new Set(players.keys()));
+  const playerRows: PlayerStanding[] = [...players.entries()]
+    .map(([k, { overs, ...p }]) => ({
       ...p,
       avgOverPar: overs.length ? overs.reduce((s, n) => s + n, 0) / overs.length : null,
       // Over every league night on the phone, not just this season's: the
       // league's average runs across seasons, five matches back.
-      playsTo: leagueHistory(rounds, p.name)?.handicap ?? null,
+      playsTo: histories.get(k)?.handicap ?? null,
     }))
     .sort(
       (a, b) =>

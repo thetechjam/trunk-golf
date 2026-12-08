@@ -399,3 +399,35 @@ describe('per-player head-to-head ledger', () => {
     expect(screen.getByText('Cumulative money')).toBeTruthy();
   });
 });
+
+describe('running tab settlement confirmation', () => {
+  it('requires two taps before marking the running tab settled', async () => {
+    const user = userEvent.setup();
+    const moneyRound = round({
+      id: 'tab-1',
+      players: [
+        { id: 'p1', name: 'Alex' },
+        { id: 'p2', name: 'Casey' },
+      ],
+      games: ['strokePlay'],
+      options: {
+        useNet: false,
+        stablefordMode: 'standard',
+        loneWolfMultiplier: 2,
+        blindWolfMultiplier: 3,
+        stakes: { strokePlay: 10 },
+      },
+      scores: Object.fromEntries(holes.map((h, i) => [h.number, { p1: i === 0 ? 3 : 4, p2: 4 }])),
+    });
+    show([moneyRound]);
+
+    const settleBtn = screen.getByRole('button', { name: 'Mark tab settled' });
+    await user.click(settleBtn);
+    expect(screen.getByRole('region', { name: 'Running tab' })).toBeTruthy();
+    const confirmBtn = screen.getByRole('button', {
+      name: 'Tap again to mark running tab settled',
+    });
+    await user.click(confirmBtn);
+    expect(screen.queryByRole('region', { name: 'Running tab' })).toBeNull();
+  });
+});

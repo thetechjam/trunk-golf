@@ -361,10 +361,10 @@ describe('App — events', () => {
     await user.click(screen.getByRole('button', { name: /Next: your group/ }));
 
     expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
-    // Event creation opens Course so the organizer confirms it, and starts Games clean on Stroke Play.
+    // Event creation opens Course so the organizer confirms it, and separates optional group side games cleanly.
     expect(screen.getByRole('button', { name: /Course/ }).getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('button', { name: /Games/ }).textContent).toContain('Stroke Play');
-    expect(screen.getByRole('button', { name: /Games/ }).textContent).not.toContain('$20');
+    expect(screen.getByRole('button', { name: /Group side games/ }).textContent).toContain('None (optional)');
+    expect(screen.getByRole('button', { name: /Group side games/ }).textContent).not.toContain('$20');
 
     // Back returns to EventSetup with the draft intact.
     await user.click(screen.getByRole('button', { name: 'Back' }));

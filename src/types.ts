@@ -338,6 +338,17 @@ export interface TripCup {
   points?: Record<string, { a: number; b: number }>;
 }
 
+/** Per-section / per-cell LWW timestamps for non-score live-sync fields. */
+export interface SectionTimestamps {
+  wolf?: Record<number, number>;
+  junk?: Record<number, Record<string, number>>;
+  bbb?: Record<number, Record<string, number>>;
+  shots?: Record<number, Record<string, number>>;
+  presses?: number;
+  status?: number;
+  meta?: number;
+}
+
 /** Ephemeral 24-hour live room attached to a round while broadcasting or co-scoring. */
 export interface RoundLiveRoom {
   code: string;
@@ -345,6 +356,10 @@ export interface RoundLiveRoom {
   token?: string;
   /** Per-cell LWW timestamps (holeNumber -> playerId -> ms) for conflict-free multi-cart sync. */
   scoreTs?: Record<number, Record<string, number>>;
+  /** Last observed server room version, used to seed conditional polling on join. */
+  version?: number;
+  /** Last observed server section LWW timestamps, used to seed side-game/press merges on join. */
+  metaTs?: SectionTimestamps;
 }
 
 /**

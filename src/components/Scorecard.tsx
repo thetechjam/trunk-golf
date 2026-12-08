@@ -66,29 +66,8 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
   const editCell = editRow && editRow.cells.find((c) => c.holeNumber === editing.holeNumber);
   const editHole = editCell && model.holes.find((h) => h.number === editCell.holeNumber);
 
-  /**
-   * Turns a hole's column header into a control that jumps to it.
-   *
-   * The label is the point: the cell's text is the hole number alone, so a
-   * screen reader announced eighteen buttons called "1" through "18" with
-   * nothing to say what pressing one did. The number is on screen for sighted
-   * users and the sentence is for everyone else.
-   */
-  const jumpProps = (i: number, holeNumber: number, pressStart?: boolean) =>
-    onJumpToHole
-      ? {
-          role: 'button' as const,
-          tabIndex: 0,
-          'aria-label': `Go to hole ${holeNumber}${pressStart ? ', press starts' : ''}`,
-          onClick: () => onJumpToHole(i),
-          onKeyDown: (e: React.KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onJumpToHole(i);
-            }
-          },
-        }
-      : {};
+  const holeLabel = (holeNumber: number, pressStart?: boolean) =>
+    `Go to hole ${holeNumber}${pressStart ? ', press starts' : ''}`;
 
   return (
     <>
@@ -112,6 +91,8 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
         ))}
       </div>
     )}
+    {/* Placed near the top so players know cells can be tapped before scrolling. */}
+    {onScore && <p className="sc-hint">Tap a score to edit</p>}
     <div className="card-scroll">
       <table className={`scorecard${compact ? ' compact' : ''}`}>
         <thead>
@@ -121,13 +102,31 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
               <Fragment key={h.number}>
                 <th
                   className={`sc-hole${h.number === currentHole ? ' current' : ''}${h.pressStart ? ' press-start' : ''}`}
-                  {...jumpProps(i, h.number, h.pressStart)}
+                  aria-label={onJumpToHole ? holeLabel(h.number, h.pressStart) : undefined}
                 >
-                  {h.number}
-                  {h.pressStart && (
-                    <span className="sc-press" aria-hidden="true" title="Press starts here">
-                      P
-                    </span>
+                  {onJumpToHole ? (
+                    <button
+                      type="button"
+                      className="sc-hole-btn"
+                      aria-label={holeLabel(h.number, h.pressStart)}
+                      onClick={() => onJumpToHole(i)}
+                    >
+                      {h.number}
+                      {h.pressStart && (
+                        <span className="sc-press" aria-hidden="true" title="Press starts here">
+                          P
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <>
+                      {h.number}
+                      {h.pressStart && (
+                        <span className="sc-press" aria-hidden="true" title="Press starts here">
+                          P
+                        </span>
+                      )}
+                    </>
                   )}
                 </th>
                 {nineAfter(i) && <th className="sc-nine">{nineAfter(i)!.label}</th>}
@@ -216,15 +215,8 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
                   <td
                     className={`sc-cell${tone}${cell.holeNumber === currentHole ? ' current' : ''}`}
                   >
-                    {/* Always a button, even while its sheet is open, so the
-                        dialog has something to hand focus back to. */}
-                    <button
-                      className="sc-cell-btn"
-                      onClick={() =>
-                        onScore &&
-                        setEditing({ playerId: row.playerId, holeNumber: cell.holeNumber })
-                      }
-                      aria-label={`${row.name}, hole ${cell.holeNumber}${
+                    {(() => {
+                      const cellAriaLabel = `${row.name}, hole ${cell.holeNumber}${
                         x ? ', picked up' : cell.score != null ? `, ${cell.score}` : ', no score'
                       }${
                         cell.dots > 0
@@ -240,34 +232,57 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
                         cell.skinsWon
                           ? `, won ${cell.skinsWon} ${cell.skinsWon === 1 ? 'skin' : 'skins'}`
                           : ''
-                      }`}
-                    >
-                      {cell.skinsWon && (
-                        <span className="sc-skin" aria-hidden="true">
-                          ★{cell.skinsWon > 1 ? cell.skinsWon : ''}
-                        </span>
-                      )}
-                      {x ? (
-                        <span className="sc-x">X</span>
-                      ) : (
-                        cell.score != null && <span className={cell.markClass}>{cell.score}</span>
-                      )}
-                      {/* A plus player's stroke given back is a hollow dot. */}
-                      {cell.dots !== 0 && (
-                        <span className="sc-dots" aria-hidden="true">
-                          {(cell.dots > 0 ? '•' : '◦').repeat(Math.abs(cell.dots))}
-                        </span>
-                      )}
-                      {cell.chips.length > 0 && (
-                        <span className="sc-chips" aria-hidden="true">
-                          {cell.chips.map((k) => (
-                            <span key={k} className="sc-chip">
-                              {k}
+                      }`;
+                      const cellContent = (
+                        <>
+                          {cell.skinsWon && (
+                            <span className="sc-skin" aria-hidden="true">
+                              ★{cell.skinsWon > 1 ? cell.skinsWon : ''}
                             </span>
-                          ))}
+                          )}
+                          {x ? (
+                            <span className="sc-x">X</span>
+                          ) : (
+                            cell.score != null && <span className={cell.markClass}>{cell.score}</span>
+                          )}
+                          {/* A plus player's stroke given back is a hollow dot. */}
+                          {cell.dots !== 0 && (
+                            <span className="sc-dots" aria-hidden="true">
+                              {(cell.dots > 0 ? '•' : '◦').repeat(Math.abs(cell.dots))}
+                            </span>
+                          )}
+                          {cell.chips.length > 0 && (
+                            <span className="sc-chips" aria-hidden="true">
+                              {cell.chips.map((k) => (
+                                <span key={k} className="sc-chip">
+                                  {k}
+                                </span>
+                              ))}
+                            </span>
+                          )}
+                        </>
+                      );
+                      return onScore ? (
+                        <button
+                          type="button"
+                          className="sc-cell-btn"
+                          onClick={() =>
+                            setEditing({ playerId: row.playerId, holeNumber: cell.holeNumber })
+                          }
+                          aria-label={cellAriaLabel}
+                        >
+                          {cellContent}
+                        </button>
+                      ) : (
+                        <span
+                          className="sc-cell-btn"
+                          style={{ display: 'block', cursor: 'default' }}
+                        >
+                          <span className="sr-only">{cellAriaLabel}</span>
+                          <span aria-hidden="true">{cellContent}</span>
                         </span>
-                      )}
-                    </button>
+                      );
+                    })()}
                   </td>
                   {nine && (
                     <td className="sc-nine">{nineTotal ?? ''}</td>
@@ -316,8 +331,6 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
         </tbody>
       </table>
     </div>
-    {/* Nothing on the grid says its cells can be tapped. */}
-    {onScore && <p className="sc-hint">Tap a score to edit</p>}
     {model.junk.length > 0 && (
       <section className="sc-junk">
         <h2>Junk</h2>

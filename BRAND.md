@@ -122,9 +122,9 @@ Unchanged from Press. Defined as CSS custom properties in
 | Token | Hex | Role |
 |---|---|---|
 | `--green-900` | `#0b3d2e` | Deep felt — ink, splash, share-card and OG ground, manifest background. Icon tiles use the take-A felt `#023d33` instead (see the mark). |
-| `--green-700` | `#14694e` | Brand green — theme colour, splash gradient top |
+| `--green-700` | `#0f5c43` | Brand green — theme colour, splash gradient top |
 | `--fairway` | `#2fbf86` | Bright green — dark-mode accent and focus |
-| `--cream` | `#f4f7f2` | Ball white — mark body, light text |
+| `--cream` | `#faf8f2` | Ball white — mark body, light text |
 | `--gold` | `#e7b53c` | Money gold — the flag, trim, share-card wordmark and sign-off |
 | `--over` | `#d2483b` | Over par; also the mark's taillights (fixed in every cut) |
 

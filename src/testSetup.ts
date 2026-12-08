@@ -18,6 +18,8 @@
  * it.
  */
 if (typeof document !== 'undefined') {
+  const { configure } = await import('@testing-library/react');
+  configure({ asyncUtilTimeout: 4000 });
   const g = globalThis as unknown as Record<string, unknown>;
   const Storage = g.Storage as (new () => globalThis.Storage) | undefined;
   for (const key of ['localStorage', 'sessionStorage'] as const) {

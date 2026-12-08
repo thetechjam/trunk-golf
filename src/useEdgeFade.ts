@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 export type FadeEdge = 'none' | 'left' | 'right' | 'both';
+
+export type EdgeFadeRef<T extends HTMLElement> = ((node: T | null) => void) & {
+  readonly current: T | null;
+};
 
 /**
  * Reports which edges of a horizontal scroller still hide content, so CSS can
@@ -12,41 +16,68 @@ export type FadeEdge = 'none' | 'left' | 'right' | 'both';
  * strips fit, and an unconditional fade would dim a fully-visible last dot for
  * no reason. This measures instead of guessing.
  *
- * Recomputed on scroll, on resize of the element, and on child mutations — the
- * ticker's content changes as money moves, which can flip a strip that fits
- * into one that doesn't without any resize or scroll event firing.
+ * Uses a callback ref so conditional mounts (such as MoneyTicker appearing when
+ * stakes become active) attach listeners and observers immediately, and
+ * coalesces measurements in a canceled-on-cleanup requestAnimationFrame.
  */
 export function useEdgeFade<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  const [el, setEl] = useState<T | null>(null);
   const [edge, setEdge] = useState<FadeEdge>('none');
 
-  const measure = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    // Sub-pixel layout leaves ~1px of phantom overflow on strips that visually
-    // fit; 2px of slack keeps those reporting 'none'.
-    const max = el.scrollWidth - el.clientWidth;
-    if (max <= 2) return setEdge('none');
-    const atStart = el.scrollLeft <= 2;
-    const atEnd = el.scrollLeft >= max - 2;
-    setEdge(atStart ? 'right' : atEnd ? 'left' : 'both');
+  const ref = useMemo<EdgeFadeRef<T>>(() => {
+    const box: { node: T | null } = { node: null };
+    const callback = (node: T | null) => {
+      if (node === box.node) return;
+      box.node = node;
+      setEl(node);
+    };
+    Object.defineProperty(callback, 'current', {
+      get: () => box.node,
+    });
+    return callback as EdgeFadeRef<T>;
   }, []);
 
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
-    measure();
-    el.addEventListener('scroll', measure, { passive: true });
-    const ro = new ResizeObserver(measure);
+    let active = true;
+    let rafId: number | null = null;
+
+    const measure = () => {
+      rafId = null;
+      if (!active) return;
+      // Sub-pixel layout leaves ~1px of phantom overflow on strips that visually
+      // fit; 2px of slack keeps those reporting 'none'.
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 2) {
+        setEdge((prev) => (prev === 'none' ? prev : 'none'));
+        return;
+      }
+      const atStart = el.scrollLeft <= 2;
+      const atEnd = el.scrollLeft >= max - 2;
+      const next: FadeEdge = atStart ? 'right' : atEnd ? 'left' : 'both';
+      setEdge((prev) => (prev === next ? prev : next));
+    };
+
+    const schedule = () => {
+      if (!active || rafId != null) return;
+      rafId = requestAnimationFrame(measure);
+    };
+
+    schedule();
+    el.addEventListener('scroll', schedule, { passive: true });
+    const ro = new ResizeObserver(schedule);
     ro.observe(el);
-    const mo = new MutationObserver(measure);
+    const mo = new MutationObserver(schedule);
     mo.observe(el, { childList: true, subtree: true, characterData: true });
+
     return () => {
-      el.removeEventListener('scroll', measure);
+      active = false;
+      if (rafId != null) cancelAnimationFrame(rafId);
+      el.removeEventListener('scroll', schedule);
       ro.disconnect();
       mo.disconnect();
     };
-  }, [measure]);
+  }, [el]);
 
-  return { ref, edge };
+  return { ref, edge: el ? edge : 'none' };
 }

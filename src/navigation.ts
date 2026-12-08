@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+
 /**
  * Screen navigation over the browser history stack.
  *
@@ -43,6 +45,8 @@ export interface NavEntry {
    * above the screen's own entry (see `stay`). Absent on every other entry.
    */
   links?: number;
+  /** Set on a synthetic entry pushed for an open modal `<Sheet>`. */
+  sheet?: number;
 }
 
 export interface NavigatorOptions<V extends string> {
@@ -101,6 +105,10 @@ export interface Navigator<V extends string> {
    * back/forward cache. Gives it up now rather than after the wait.
    */
   resync(): void;
+  /** Registers an open `<Sheet>` on top of the current entry; returns its sheet id. */
+  pushSheet(onClose: () => void): number;
+  /** Pops an open `<Sheet>` entry if it wasn't already dismissed by popstate. */
+  popSheet(id: number): void;
   /** For tests: where the navigator thinks it is. */
   peek(): { view: V; depth: number; links: number; jump: boolean; held: number };
 }
@@ -169,8 +177,8 @@ export function createNavigator<V extends string>({
 
   const write = (push: boolean) => {
     const entry: NavEntry = links > 0 ? { view, depth, links } : { view, depth };
-    if (push) history.pushState(entry, '');
-    else history.replaceState(entry, '');
+    if (push) emitPush(entry);
+    else emitReplace(entry);
   };
 
   const endJump = () => {
@@ -211,15 +219,83 @@ export function createNavigator<V extends string>({
     flush();
   };
 
-  const leap = (kind: Jump['kind'], n: number) => {
+  const leap = (kind: Jump['kind'], n: number, target = depth - n) => {
     endJump();
-    jump = { kind, target: depth - n, sure: true };
+    jump = { kind, target, sure: true };
     cancelWait = after(LANDING_WAIT, giveUp);
-    history.go(-n);
+    emitGo(-n);
   };
 
   const hold = (step: () => void) => {
     held.push(step);
+  };
+
+  type DeferredHistoryOp =
+    | { kind: 'push'; entry: NavEntry }
+    | { kind: 'replace'; entry: NavEntry }
+    | { kind: 'go'; delta: number };
+
+  let nextSheetId = 1;
+  let activeSheet: { id: number; onClose: () => void } | null = null;
+  let pendingSheetPop: number | null = null;
+  // True while flushSheetPop()'s history.go(-1) is in flight and its popstate
+  // has not landed yet. Navigation mutations arriving in that window (such as
+  // tapping a button on the underlying screen during a sheet's 200ms exit
+  // slide) are queued and flushed once the sheet pop settles so the stale
+  // popstate can never bounce the user back or collide with pushState/replaceState.
+  let sheetPopPending = false;
+  let deferredHistoryOps: DeferredHistoryOp[] = [];
+
+  const emitPush = (entry: NavEntry) => {
+    if (sheetPopPending) {
+      deferredHistoryOps.push({ kind: 'push', entry });
+    } else {
+      history.pushState(entry, '');
+    }
+  };
+
+  const emitReplace = (entry: NavEntry) => {
+    if (sheetPopPending) {
+      const last = deferredHistoryOps[deferredHistoryOps.length - 1];
+      if (last && (last.kind === 'push' || last.kind === 'replace')) {
+        last.entry = entry;
+      } else {
+        deferredHistoryOps.push({ kind: 'replace', entry });
+      }
+    } else {
+      history.replaceState(entry, '');
+    }
+  };
+
+  const emitGo = (delta: number) => {
+    if (sheetPopPending) {
+      deferredHistoryOps.push({ kind: 'go', delta });
+    } else {
+      history.go(delta);
+    }
+  };
+
+  const flushSheetPop = () => {
+    if (pendingSheetPop === null) return;
+    const id = pendingSheetPop;
+    pendingSheetPop = null;
+    if (activeSheet?.id === id) {
+      activeSheet = null;
+      if (sheetPopPending) {
+        const last = deferredHistoryOps[deferredHistoryOps.length - 1];
+        if (last?.kind === 'push' && last.entry.sheet === id) {
+          deferredHistoryOps.pop();
+        } else {
+          deferredHistoryOps.push({ kind: 'go', delta: -1 });
+        }
+        return;
+      }
+      const st = history.state as Partial<NavEntry> | null;
+      if (st?.sheet === id) {
+        sheetPopPending = true;
+        history.go(-1);
+      }
+    }
   };
 
   const start = () => {
@@ -228,11 +304,51 @@ export function createNavigator<V extends string>({
     view = home;
     depth = 0;
     links = 0;
+    activeSheet = null;
+    pendingSheetPop = null;
+    sheetPopPending = false;
+    deferredHistoryOps = [];
     history.replaceState({ view: home, depth: 0 } satisfies NavEntry, '');
   };
 
   const handlePop = (state: unknown) => {
+    if (sheetPopPending) {
+      sheetPopPending = false;
+      if (deferredHistoryOps.length > 0) {
+        const ops = deferredHistoryOps;
+        deferredHistoryOps = [];
+        for (const op of ops) {
+          if (op.kind === 'push') history.pushState(op.entry, '');
+          else if (op.kind === 'replace') history.replaceState(op.entry, '');
+          else history.go(op.delta);
+        }
+        return false;
+      }
+      const here = read(state);
+      view = here.view;
+      depth = here.depth;
+      links = here.links;
+      onView(view);
+      flush();
+      return false;
+    }
+
+    const rawEntry = state as Partial<NavEntry> | null;
+    const entrySheet = typeof rawEntry?.sheet === 'number' ? rawEntry.sheet : undefined;
     const here = read(state);
+    const ownJumpLanding = jump !== null && (jump.sure || here.depth === jump.target);
+    if (activeSheet && !ownJumpLanding && entrySheet !== activeSheet.id) {
+      const sheet = activeSheet;
+      activeSheet = null;
+      pendingSheetPop = null;
+      sheet.onClose();
+      if (here.view === view && here.depth === depth && !jump) {
+        links = here.links;
+        flush();
+        return true;
+      }
+    }
+
     // A popstate onto the entry the navigator is on, as it wrote it: no move
     // at all (a browser firing a link's popstate after its hashchange,
     // which marked the entry already).
@@ -321,7 +437,7 @@ export function createNavigator<V extends string>({
     // Guard against a double-push (or double-pop) on a repeated transition to
     // the same view — a fast double-tap firing the handler twice. A link
     // accepted onto the screen already showing leaves it as it was.
-    if (next === view) return dropLinks();
+    if (next === view && !(next === home && activeSheet)) return dropLinks();
 
     // A link accepted onto another screen: that screen takes the link's
     // entry, rather than stacking on it. The screen under the link keeps its
@@ -329,6 +445,8 @@ export function createNavigator<V extends string>({
     // round started from it), lands there — New Round, say, as it was left —
     // not where Back from that screen would have gone.
     if (links > 0 && next !== home) {
+      activeSheet = null;
+      pendingSheetPop = null;
       links = 0;
       view = next;
       onView(next);
@@ -337,13 +455,16 @@ export function createNavigator<V extends string>({
     }
 
     if (next === home) {
-      if (depth > 0) {
+      const total = depth + (activeSheet ? 1 : 0);
+      activeSheet = null;
+      pendingSheetPop = null;
+      if (total > 0) {
         // Deliberately not setting the view here: let the pop handler land us
         // on the seeded bottom entry and change the screen from there. Setting
         // it directly leaves the view and history.state disagreeing, which is
         // exactly what let a stale entry be resurrected by the back button.
         links = 0;
-        leap('home', depth);
+        leap('home', total, 0);
       } else {
         // Nothing pushed above us, or the state was corrupted — already home.
         // Resync directly so nothing is left stale.
@@ -352,6 +473,20 @@ export function createNavigator<V extends string>({
         write(false);
         onView(home);
       }
+      return;
+    }
+
+    if (activeSheet) {
+      // Navigating away while a sheet is open (e.g. Walkthrough -> Setup):
+      // replace the sheet's entry with the new screen rather than stacking or
+      // issuing an async history.back() that would race with pushState.
+      activeSheet = null;
+      pendingSheetPop = null;
+      links = 0;
+      view = next;
+      depth += 1;
+      onView(next);
+      write(false);
       return;
     }
 
@@ -367,11 +502,46 @@ export function createNavigator<V extends string>({
     // Home is the seeded bottom entry; replacing the current one with it
     // would leave the real bottom underneath. Collapse instead. And the
     // bottom entry is Home's: another screen goes on top of it.
-    if (next === home || depth === 0) return goTo(next);
+    if (next === home || (depth === 0 && !activeSheet)) return goTo(next);
+    if (activeSheet) {
+      // Replacing while a sheet is open reuses the sheet's extra history entry
+      // above `depth`, so advance depth to track all entries above home.
+      depth += 1;
+    }
+    activeSheet = null;
+    pendingSheetPop = null;
     links = 0;
     view = next;
     onView(next);
     write(false);
+  };
+
+  const pushSheet = (onClose: () => void): number => {
+    const id = nextSheetId++;
+    if (pendingSheetPop !== null && activeSheet?.id === pendingSheetPop) {
+      // Sheet-to-sheet swap in the same commit (e.g. Walkthrough -> How to Play):
+      // reuse the existing sheet history entry instead of popping and pushing.
+      pendingSheetPop = null;
+      activeSheet = { id, onClose };
+      emitReplace({ view, depth, sheet: id } satisfies NavEntry);
+      return id;
+    }
+    if (jump) {
+      activeSheet = { id, onClose };
+      hold(() => {
+        if (activeSheet?.id === id) emitPush({ view, depth, sheet: id } satisfies NavEntry);
+      });
+      return id;
+    }
+    activeSheet = { id, onClose };
+    emitPush({ view, depth, sheet: id } satisfies NavEntry);
+    return id;
+  };
+
+  const popSheet = (id: number) => {
+    if (activeSheet?.id !== id || pendingSheetPop === id) return;
+    pendingSheetPop = id;
+    queueMicrotask(flushSheetPop);
   };
 
   const jumping = () => jump !== null && jump.sure;
@@ -382,7 +552,13 @@ export function createNavigator<V extends string>({
 
   const peek = () => ({ view, depth, links, jump: jump !== null, held: held.length });
 
-  return { start, goTo, replace, handlePop, stay, dropLinks, jumping, resync, peek };
+  return { start, goTo, replace, handlePop, stay, dropLinks, jumping, resync, pushSheet, popSheet, peek };
+}
+
+export const NavContext = createContext<Navigator<string> | null>(null);
+
+export function useNav(): Navigator<string> | null {
+  return useContext(NavContext);
 }
 
 /**

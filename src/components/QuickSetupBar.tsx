@@ -36,6 +36,9 @@ function speechCtor(): SpeechCtor | null {
 
 interface Props {
   onApply: (parsed: ParsedRoundSetup) => void;
+  /** Async course lookup status after applying Quick Setup, if a course was named. */
+  courseStatus?: string | null;
+  onEdit?: () => void;
 }
 
 /**
@@ -43,7 +46,7 @@ interface Props {
  * at the top of New Round. Parses players, course, holes, games, and stakes
  * locally with zero network calls and previews pills before applying.
  */
-export function QuickSetupBar({ onApply }: Props) {
+export function QuickSetupBar({ onApply, courseStatus, onEdit }: Props) {
   const [text, setText] = useState('');
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
@@ -216,6 +219,7 @@ export function QuickSetupBar({ onApply }: Props) {
           onChange={(e) => {
             setText(e.target.value);
             if (statusNote) setStatusNote(null);
+            onEdit?.();
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && ready) {
@@ -276,9 +280,9 @@ export function QuickSetupBar({ onApply }: Props) {
         </div>
       )}
 
-      {!ready && !listening && statusNote && (
+      {!ready && !listening && (statusNote || courseStatus) && (
         <p className="quick-setup-note" role="status">
-          {statusNote}
+          {[statusNote, courseStatus].filter(Boolean).join(' · ')}
         </p>
       )}
     </div>

@@ -166,4 +166,37 @@ describe('TripScreen payment actions', () => {
     expect(screen.getAllByText('$30 to tab')).toHaveLength(2);
     expect(screen.getByText(/Tab covers all bets/)).toBeTruthy();
   });
+
+  it('supports keyboard navigation on tabs and payment rail radiogroup, and shows clipboard errors', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+
+    const round = moneyRound();
+    render(<Settlement round={round} onChange={() => {}} />);
+
+    const directTab = screen.getByRole('tab', { name: 'Direct Pay' });
+    const barTab = screen.getByRole('tab', { name: 'Bar Tab' });
+    expect(directTab.getAttribute('aria-controls')).toBe(
+      screen.getByRole('tabpanel').getAttribute('id')
+    );
+
+    const venmoRadio = screen.getByRole('radio', { name: 'Venmo' });
+    const zelleRadio = screen.getByRole('radio', { name: 'Zelle' });
+    venmoRadio.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(zelleRadio);
+    expect(zelleRadio.getAttribute('aria-checked')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: /Copy Bo pays Al \$10/i }));
+    expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t copy to clipboard/);
+
+    directTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(barTab);
+    expect(barTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(barTab.id);
+  });
 });

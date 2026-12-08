@@ -169,4 +169,50 @@ describe('Scan the card', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(applied).toHaveLength(0);
   });
+
+  it('exposes a Cancel button while scanning and aborts the in-flight scan', async () => {
+    let aborted = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              aborted = true;
+              reject(new DOMException('Aborted', 'AbortError'));
+            });
+          })
+      )
+    );
+    const user = userEvent.setup();
+    const { container } = render(<ScanCard courseName="" onApply={() => {}} />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await user.upload(input, photo());
+
+    const cancelBtn = await screen.findByRole('button', { name: 'Cancel' });
+    await user.click(cancelBtn);
+    expect(aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('offers 1-tap Retry on failure keeping the prepared photo Blob', async () => {
+    let calls = 0;
+    const { scan, user, applied } = show(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response('<html>504</html>', { status: 504, headers: { 'Content-Type': 'text/html' } });
+      }
+      return reply(rawScan([rawRowSet()]));
+    });
+    await scan();
+
+    const retryBtn = await screen.findByRole('button', { name: /Retry/i });
+    expect(screen.getByRole('status').textContent).toContain('took too long');
+
+    await user.click(retryBtn);
+    expect(await screen.findByText('Read the card. Check it against the photo.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Use these pars' }));
+    expect(applied).toHaveLength(1);
+    expect(calls).toBe(2);
+  });
 });

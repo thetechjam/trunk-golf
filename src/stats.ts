@@ -1,7 +1,7 @@
 import type { Round } from './types';
 import { computeSettlement, isCashRound } from './games/settlement';
 import { computeSkins } from './games/skins';
-import { holeScore } from './games/handicap';
+import { courseHandicapFor, strokeIndexMap, strokesReceivedOnHole } from './games/handicap';
 import { nameKey } from './people';
 import { isScramble } from './games/scramble';
 
@@ -210,6 +210,9 @@ export function computeStats(rounds: Round[]): Stats {
       );
     }
 
+    const siMap = strokeIndexMap(round);
+    const totalHoles = round.holes.length;
+
     const scoredHere: {
       key: string;
       full: boolean;
@@ -227,6 +230,7 @@ export function computeStats(rounds: Round[]): Stats {
       // listed in a round they never actually scored in — a no-show still on
       // the card — does not become an all-zero row on the Stats screen.
       const tallyHere = emptyTally();
+      const hcp = courseHandicapFor(round, p);
       let holesHere = 0;
       let toParHere = 0;
       let netToParHere = 0;
@@ -252,11 +256,11 @@ export function computeStats(rounds: Round[]): Stats {
           n5 += 1;
         }
         tallyHere[bucket(gross, h.par)] += 1;
-        // Net is read through the engine rather than recomputed, so a stroke
-        // lands on the same hole here as it does on the scorecard. `true`
-        // rather than `round.options.useNet`: a player with no handicap gets
-        // no strokes anyway, and a league round scores net with useNet false.
-        netToParHere += (holeScore(round, p.id, h, true) ?? gross) - h.par;
+        // Net is computed with the same rules as `holeScore(round, p.id, h, true)`
+        // (hoisting strokeIndexMap and courseHandicapFor per round/player).
+        const net =
+          hcp === 0 ? gross : gross - strokesReceivedOnHole(hcp, siMap[h.number], totalHoles);
+        netToParHere += net - h.par;
       }
       if (holesHere === 0) continue;
 
@@ -384,7 +388,7 @@ export function computeStats(rounds: Round[]): Stats {
   const players = [...byKey.values()];
   for (const ps of players) {
     // Rounds arrive newest-updated first; a trend reads left to right in time.
-    ps.history.sort((a, b) => a.date.localeCompare(b.date));
+    ps.history.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     ps.avgToPar = ps.holes ? (ps.toPar / ps.holes) * 18 : null;
     ps.netAvgToPar = ps.holes ? (ps.netToPar / ps.holes) * 18 : null;
     const pa = parAcc.get(ps.key);
@@ -397,7 +401,9 @@ export function computeStats(rounds: Round[]): Stats {
     }
     const entries = moneyEntries.get(ps.key);
     if (entries && entries.length > 0) {
-      entries.sort((a, b) => a.date.localeCompare(b.date) || a.updatedAt - b.updatedAt);
+      entries.sort((a, b) =>
+        a.date < b.date ? -1 : a.date > b.date ? 1 : a.updatedAt - b.updatedAt
+      );
       let runningCents = 0;
       ps.moneyHistory = entries.map((e) => {
         runningCents += e.cents;

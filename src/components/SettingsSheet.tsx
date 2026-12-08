@@ -404,6 +404,7 @@ export function SettingsSheet({
             <input
               className="switch"
               type="checkbox"
+              role="switch"
               checked={s.glare}
               onChange={(e) => set({ glare: e.target.checked })}
             />
@@ -417,6 +418,7 @@ export function SettingsSheet({
             <input
               className="switch"
               type="checkbox"
+              role="switch"
               checked={s.keepAwake}
               onChange={(e) => set({ keepAwake: e.target.checked })}
             />
@@ -430,6 +432,7 @@ export function SettingsSheet({
             <input
               className="switch"
               type="checkbox"
+              role="switch"
               checked={s.haptics}
               onChange={(e) => set({ haptics: e.target.checked })}
             />
@@ -459,6 +462,7 @@ export function SettingsSheet({
             <input
               className="switch"
               type="checkbox"
+              role="switch"
               checked={!s.backupRemindersOff}
               onChange={(e) => {
                 set({ backupRemindersOff: !e.target.checked, backupNudgeSnoozeCount: 0 });

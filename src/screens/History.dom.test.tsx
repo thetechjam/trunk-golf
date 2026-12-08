@@ -307,6 +307,24 @@ describe('league nights', () => {
     expect(titles()).not.toContain('Thursday Night League');
     expect(titles()).toHaveLength(3);
   });
+
+  it('labels the unfiltered kind option All types for both 2 and 3 round kinds', () => {
+    const scramble = round({
+      id: 'S',
+      course: 'Scramble Day',
+      options: {
+        ...ROUNDS[0].options,
+        scramble: { teams: [{ id: 't1', members: ['Alex', 'Sam'] }] },
+      },
+    });
+    show([...ROUNDS, night]);
+    let group = screen.getByRole('group', { name: 'Kind of round' });
+    expect(within(group).getByRole('button', { name: 'All types' })).toBeTruthy();
+    cleanup();
+    show([...ROUNDS, night, scramble]);
+    group = screen.getByRole('group', { name: 'Kind of round' });
+    expect(within(group).getByRole('button', { name: 'All types' })).toBeTruthy();
+  });
 });
 
 describe('a delete the phone refuses', () => {

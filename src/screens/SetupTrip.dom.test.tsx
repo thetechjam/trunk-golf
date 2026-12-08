@@ -248,7 +248,7 @@ describe('a new round on a trip that has paid marks and a cup', () => {
     // reminder switch stands in for the restore button.
     store([round('a', { trip: TRIP, updatedAt: Date.now() - 500 })]);
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(await screen.findByRole('checkbox', { name: /Backup reminders/ }));
+    await user.click(await screen.findByRole('switch', { name: /Backup reminders/ }));
     await user.click(screen.getByRole('button', { name: /Close|Done/ }));
     await name2(user);
     await user.click(screen.getByRole('button', { name: /Start Round/ }));
@@ -261,7 +261,7 @@ describe('a new round on a trip that has paid marks and a cup', () => {
     render(<Setup onCancel={() => {}} onStart={(r) => started.push(r)} startTrip />);
     await user.type(nameField()!, 'Bandon');
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(await screen.findByRole('checkbox', { name: /Backup reminders/ }));
+    await user.click(await screen.findByRole('switch', { name: /Backup reminders/ }));
     await user.click(screen.getByRole('button', { name: /Close|Done/ }));
     await name2(user);
     await user.click(screen.getByRole('button', { name: /Start Round/ }));

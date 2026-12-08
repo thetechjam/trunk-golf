@@ -30,7 +30,7 @@ describe('a Settings toggle the phone refuses', () => {
     const restore = refuseStorageKey('press.settings.v1');
     try {
       render(<SettingsSheet onClose={() => {}} screen="home" />);
-      const toggle = screen.getByRole('checkbox', { name: /Glare mode/ }) as HTMLInputElement;
+      const toggle = screen.getByRole('switch', { name: /Glare mode/ }) as HTMLInputElement;
       fireEvent.click(toggle);
       expect(toggle.checked).toBe(true);
       const alert = screen.getByRole('alert').textContent ?? '';
@@ -46,7 +46,7 @@ describe('a Settings toggle the phone refuses', () => {
     const previous = setBackend(snapshotBackend({}, () => {}, () => {}, ['press.settings.v1']));
     try {
       render(<SettingsSheet onClose={() => {}} screen="home" />);
-      fireEvent.click(screen.getByRole('checkbox', { name: /Keep screen awake/ }));
+      fireEvent.click(screen.getByRole('switch', { name: /Keep screen awake/ }));
       const alert = screen.getByRole('alert').textContent ?? '';
       expect(alert).toMatch(/couldn’t read/);
       expect(alert).not.toMatch(/storage is full/);
@@ -58,7 +58,7 @@ describe('a Settings toggle the phone refuses', () => {
 
 describe('a refused Settings change, then one that saves', () => {
   const dark = () => screen.getByRole('button', { name: 'Dark' });
-  const awake = () => screen.getByRole('checkbox', { name: /Keep screen awake/ }) as HTMLInputElement;
+  const awake = () => screen.getByRole('switch', { name: /Keep screen awake/ }) as HTMLInputElement;
 
   it('keeps the refused change on screen, and stores it with the next write that lands', () => {
     saveSettings({ theme: 'light', keepAwake: true });
@@ -184,7 +184,7 @@ describe('Haptics toggle and Venmo handles manager in Settings', () => {
     const user = userEvent.setup();
     render(<SettingsSheet onClose={() => {}} screen="home" />);
 
-    const haptics = screen.getByRole('checkbox', { name: /Haptics/i }) as HTMLInputElement;
+    const haptics = screen.getByRole('switch', { name: /Haptics/i }) as HTMLInputElement;
     expect(haptics.checked).toBe(true);
     await user.click(haptics);
     expect(getSettings().haptics).toBe(false);

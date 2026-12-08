@@ -29,7 +29,7 @@
    system. Height is unchanged: .btn-ghost already reserved var(--tap), so
    this paints the box that was always being occupied. */
 .bar .btn-ghost {
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--r-md);
   background: var(--card);
   /* 44px: a thumb's size, and the same as the icon buttons sitting next to
@@ -96,11 +96,8 @@
 }
 .hero-settings {
   background: var(--card);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--r-lg);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* ---------- Cards & fields ---------- */
@@ -134,12 +131,13 @@ select {
   font: inherit;
   color: var(--ink);
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--r-lg);
   padding: 12px;
   min-height: var(--tap);
 }
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: 2px solid var(--focus);
 }

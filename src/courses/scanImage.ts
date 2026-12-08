@@ -14,10 +14,10 @@
 export const LONG_EDGE = 1568;
 /** Refused before decoding: a file this big is not a phone photo of a card. */
 export const MAX_INPUT_BYTES = 25 * 1024 * 1024;
-const QUALITY = 0.85;
-const FALLBACK_QUALITY = 0.7;
+const QUALITY = 0.78;
+const FALLBACK_QUALITY = 0.6;
 /** Above this after the first encode, try once more at the lower quality. */
-const SOFT_LIMIT_BYTES = 1_500_000;
+const SOFT_LIMIT_BYTES = 550_000;
 
 export class ScanImageError extends Error {
   readonly code: 'too_large' | 'bad_request';

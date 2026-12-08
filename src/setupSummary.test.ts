@@ -7,6 +7,7 @@ import {
   leagueCourseSummary,
   handicapSummary,
   stakesPrompt,
+  eventPotsSummary,
   type HandicapRow,
 } from './setupSummary';
 import { holes, holes18 } from './games/testFixtures';
@@ -18,12 +19,12 @@ describe('courseSummary', () => {
   });
 
   it('trims before deciding whether it is set', () => {
-    expect(courseSummary('   ')).toBe('Not set');
+    expect(courseSummary('   ')).toBe('Search, nearby, or scan card');
     expect(courseSummary('  Prairie Landing ')).toBe('Prairie Landing');
   });
 
-  it('says Not set when empty', () => {
-    expect(courseSummary('')).toBe('Not set');
+  it('prompts search, nearby, and scan card when empty', () => {
+    expect(courseSummary('')).toBe('Search, nearby, or scan card');
   });
 });
 
@@ -218,5 +219,18 @@ describe('stakesPrompt', () => {
     expect(stakesPrompt(['skins'], { wolf: 5 })).toBe(
       'No stakes yet — add a $ amount to track who owes what.'
     );
+  });
+});
+
+describe('eventPotsSummary', () => {
+  it('formats active skins and low score pots with net/gross mode', () => {
+    expect(eventPotsSummary({ skins: 10 })).toBe('$10 skins · Gross');
+    expect(eventPotsSummary({ low: 5, net: true })).toBe('$5 low score · Net');
+    expect(eventPotsSummary({ skins: 10, low: 5, net: true })).toBe('$10 skins · $5 low score · Net');
+  });
+
+  it('handles zero or empty buy-ins as leaderboard only', () => {
+    expect(eventPotsSummary({})).toBe('Leaderboard only (no buy-in)');
+    expect(eventPotsSummary({ skins: 0, low: 0 })).toBe('Leaderboard only (no buy-in)');
   });
 });

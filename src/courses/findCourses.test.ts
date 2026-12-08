@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { findCourses, loadCourse } from './findCourses';
+import { findCourses, loadCourse, resetFindCourses } from './findCourses';
 import { resetSnapshot, SNAPSHOT_URL, type SnapshotRow } from './snapshot';
 import { SEARCH_TIMEOUT_MS, CourseTimeoutError } from './openGolfApi';
 
@@ -45,6 +45,7 @@ function stub(live: Live, list: 'ok' | 'fail' = 'ok') {
 
 afterEach(() => {
   resetSnapshot();
+  resetFindCourses();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -126,5 +127,42 @@ describe('course search with the offline fallback', () => {
     const liveCalls = stub('hits');
     await loadCourse(LIVE_HIT);
     expect(liveCalls).toEqual(['live']);
+  });
+
+  it('short-circuits live search when navigator.onLine is false', async () => {
+    const calls = stub('hits');
+    vi.stubGlobal('navigator', { onLine: false });
+    const out = await findCourses('pebble');
+    expect(out.offline).toBe(true);
+    expect(out.hits.map((h) => h.name)).toEqual(['Pebble Beach Golf Links']);
+    expect(calls).toEqual(['list']);
+  });
+
+  it('opens a 30s outage circuit-breaker after a live failure and resumes after cooldown', async () => {
+    vi.useFakeTimers();
+    const failCalls = stub('503');
+    await findCourses('pebble');
+    expect(failCalls).toEqual(['live', 'list']);
+
+    // Second search within 30s skips live entirely
+    const duringOutage = stub('hits');
+    const out = await findCourses('pebble');
+    expect(out.offline).toBe(true);
+    expect(duringOutage).toEqual([]);
+
+    // After 30s cooldown, live is queried again
+    await vi.advanceTimersByTimeAsync(30_000);
+    const recovered = await findCourses('pebble');
+    expect(recovered).toEqual({ hits: [LIVE_HIT], offline: false });
+    expect(duringOutage).toEqual(['live']);
+  });
+
+  it('caches non-empty live queries in memory', async () => {
+    const calls = stub('hits');
+    const first = await findCourses('Pebble');
+    const second = await findCourses('  pebble  ');
+    expect(first).toEqual({ hits: [LIVE_HIT], offline: false });
+    expect(second).toEqual({ hits: [LIVE_HIT], offline: false });
+    expect(calls).toEqual(['live']);
   });
 });

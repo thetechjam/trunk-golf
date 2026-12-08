@@ -85,7 +85,7 @@ export function headTags(meta: PageMeta, { stylesheet = true } = {}): string {
 export function siteHeader(): string {
   return `<header class="site-head">
   <div class="wrap">
-    <a class="lockup" href="/"><img src="/mark-3d.png" width="143" height="144" alt="">Trunk</a>
+    <a class="lockup" href="/"><img src="/mark-3d.webp" width="143" height="144" alt="">Trunk</a>
     <nav aria-label="Site">
       <a href="${GAMES_INDEX_PATH}">Rules</a>
       <a href="${CALCULATOR_PATH}">Calculator</a>

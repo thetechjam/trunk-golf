@@ -7,7 +7,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- The splash mark is a plain <img> below the inline styles; preload it
          so it is fetched on the first-paint path rather than after parsing. -->
-    <link rel="preload" as="image" href="/mark-3d.png" />
+    <link rel="preload" as="image" href="/mark-3d.webp" />
     <!-- No maximum-scale: it blocks pinch-zoom on Android (iOS has ignored it
          since iOS 10), which is a WCAG 1.4.4 failure, and nothing in the layout
          needs zoom suppressed to hold together. -->
@@ -55,8 +55,8 @@
         align-items: center;
         justify-content: center;
         gap: 10px;
-        background: linear-gradient(160deg, #14694e, #0b3d2e);
-        color: #f4f7f2;
+        background: linear-gradient(160deg, #0f5c43, #0b3d2e);
+        color: #faf8f2;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         z-index: 9999;
       }
@@ -83,7 +83,7 @@
         gap: 0.25em;
       }
       #splash .mark img {
-        /* mark-3d.png is 143×144. Oswald's cap height at 3rem is about 39px;
+        /* mark-3d.webp is 143×144. Oswald's cap height at 3rem is about 39px;
            the 3D mark carries a little shadow and padding inside its frame,
            so it is drawn at 48px to stand about 15% taller than the caps. */
         width: 47px;
@@ -123,10 +123,10 @@
     <div id="root"></div>
     <div id="splash">
       <div class="mark">
-        <!-- The Trunk mark, dimensional cut (public/mark-3d.png, the same
+        <!-- The Trunk mark, dimensional cut (public/mark-3d.webp, the same
              image as TrunkMark on Home). A plain <img> so it shows before
              any script runs. Decorative: the word beside it is the name. -->
-        <img src="/mark-3d.png" width="47" height="48" alt="" aria-hidden="true" />
+        <img src="/mark-3d.webp" width="47" height="48" alt="" aria-hidden="true" />
         <span>Trunk</span>
       </div>
       <div class="sub">Golf side games</div>

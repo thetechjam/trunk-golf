@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { todayIso } from '../roundDate';
 import { useCovered } from '../cover';
 import type {
@@ -27,7 +27,6 @@ import {
 import { nameKey, peopleOn, resolveName } from '../people';
 import { notSavedReason } from '../notSaved';
 import { CourseSearch } from '../components/CourseSearch';
-import { ScanCard } from '../components/ScanCard';
 import { SavedCourseList } from '../components/SavedCourseList';
 import { ParGrid } from '../components/ParGrid';
 import { StrokeIndexNote } from '../components/StrokeIndexNote';
@@ -42,7 +41,6 @@ import {
 import { strokeIndexProblem } from '../games/strokeIndex';
 import { courseToSave, mergeNineIntoCard } from './setup/courseState';
 import { StarIcon, GearIcon, TrophyIcon, ShareIcon } from '../icons';
-import { SettingsSheet } from '../components/SettingsSheet';
 import { SetupRow } from '../components/SetupRow';
 import { LeagueHcpHelper } from '../components/LeagueHcpHelper';
 import {
@@ -58,6 +56,9 @@ import { leagueCourseSummary } from '../setupSummary';
 import { buildRoster, type RosterEntry } from '../roster';
 import { wholeStrokes } from '../numberInput';
 import { SendRound } from '../lazyScreens';
+import { ScanCard } from '../components/ScanCard';
+import { SettingsSheet } from '../components/SettingsSheet';
+import { PillDeleteButton } from './setup/PlayersSection';
 
 interface Props {
   onCancel: () => void;
@@ -275,6 +276,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   // keeps that toggle reachable without scrolling past 200px of selects.
   const [courseDetailOpen, setCourseDetailOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [confirmBack, setConfirmBack] = useState(false);
   const [sendingCourse, setSendingCourse] = useState<SavedCourse | null>(null);
   /** Brand-new players whose handicap tonight's score will set (by player id). */
   const [firstNight, setFirstNight] = useState<string[]>([]);
@@ -283,11 +286,14 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
 
   // Nearby GPS course lookup
   const courseInputRef = useRef<HTMLInputElement>(null);
+  const nearbyAbort = useRef<AbortController | null>(null);
   const [nearby, setNearby] = useState<NearbyCourseHit[]>([]);
   const [nearbyBusy, setNearbyBusy] = useState(false);
   const [pickingNearby, setPickingNearby] = useState<string | null>(null);
   const [nearbyErr, setNearbyErr] = useState<string | null>(null);
   const canGeo = supportsGeolocation();
+
+  useEffect(() => () => nearbyAbort.current?.abort(), []);
 
   // Roster autocomplete & recent player chips
   const roster = useMemo(() => buildLeagueRoster(pastRounds), [pastRounds]);
@@ -326,6 +332,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     !teams[0].absent;
 
   const switchNine = (n: Nine) => {
+    setDirty(true);
     setNine(n);
     // Keep the same position within the nine (e.g. start hole 5 → 14).
     setStartHole((s) => (n === 'back' ? (s <= 9 ? s + 9 : s) : s > 9 ? s - 9 : s));
@@ -338,10 +345,12 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     }
   };
 
-  const updatePlayer = (ti: number, role: 'a' | 'b', patch: Partial<Player>) =>
+  const updatePlayer = (ti: number, role: 'a' | 'b', patch: Partial<Player>) => {
+    setDirty(true);
     setTeams((ts) =>
       ts.map((t, i) => (i === ti ? { ...t, [role]: { ...t[role], ...patch } } : t))
     );
+  };
 
   const addFromRoster = (ti: number, entry: RosterEntry) => {
     const slot = openSlotIn(ti);
@@ -351,6 +360,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
 
   const useLastPair = () => {
     if (!lastPair) return;
+    setDirty(true);
     setTeams((ts) =>
       ts.map((t, i) =>
         i === 0
@@ -364,12 +374,18 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     );
   };
 
-  const setPar = (n: number, par: number) =>
+  const setPar = (n: number, par: number) => {
+    setDirty(true);
     setHoles((hs) => hs.map((h) => (h.number === n ? { ...h, par } : h)));
-  const setSI = (n: number, si: number | undefined) =>
+  };
+  const setSI = (n: number, si: number | undefined) => {
+    setDirty(true);
     setHoles((hs) => hs.map((h) => (h.number === n ? { ...h, strokeIndex: si } : h)));
+  };
 
   const clearRememberedCourse = () => {
+    nearbyAbort.current?.abort();
+    setDirty(true);
     setCardFromLast(false);
     setCourse('');
     setSource(null);
@@ -385,6 +401,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   };
 
   const loadCourse = (c: SavedCourse) => {
+    nearbyAbort.current?.abort();
+    setDirty(true);
     setCardFromLast(false);
     setCourse(c.name);
     setSource(c.holes);
@@ -454,6 +472,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   };
 
   const applyPreset = (p: SavedLeaguePreset) => {
+    setDirty(true);
     setActivePresetName(p.name);
     setRules(resolveLeagueRules(p.rules));
     if (p.course && p.course.holes.length > 0) {
@@ -500,40 +519,57 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   };
 
   const loadFromApi = (c: FetchedCourse) => {
-    const need = nine === 'back' ? 18 : 9;
-    if (c.holes.length < need) {
-      setError(
-        `"${c.name}" has no ${nine === 'back' ? 'back' : 'full'} 9-hole scorecard in the database.`
-      );
+    if (c.holes.length < 9) {
+      setError(`"${c.name}" has no full 9-hole scorecard in the database.`);
       return;
     }
+    const backOnly = c.holes.length < 18 && c.holes[0]?.number === 10;
+    const switchedToFront = nine === 'back' && c.holes.length < 18 && !backOnly;
+    const targetNine: Nine = backOnly ? 'back' : switchedToFront ? 'front' : nine;
+
+    nearbyAbort.current?.abort();
+    setDirty(true);
     setCardFromLast(false);
     setCourse(c.name);
-    setSource(c.holes);
+    setSource(c.holes.length >= 18 ? c.holes : null);
+    if (switchedToFront) {
+      setNine('front');
+      setStartHole((s) => (s > 9 ? s - 9 : s));
+    } else if (backOnly && nine !== 'back') {
+      setNine('back');
+      setStartHole((s) => (s <= 9 ? s + 9 : s));
+    }
     // Search carries no slope or rating. The last saved course's, left in
     // place, would be saved onto this one along with its holes.
     setSlope(undefined);
     setRating(undefined);
     setRatingHoles(undefined);
-    const applied = sliceCourseHoles(c.holes, 9, { nine });
+    const applied = sliceCourseHoles(c.holes, 9, { nine: targetNine });
     setHoles(applied);
     setCoursePickerOpen(false);
     setError('');
-    const label = nine === 'back' ? 'back 9' : 'front 9';
+    const label = targetNine === 'back' ? 'back 9' : 'front 9';
     // The offline course list fills holes it has no entry for at par 4; name
     // the ones tonight is played on so they get checked against the card.
     const guessed = applied.filter((h) => c.estimated?.includes(h.number)).map((h) => h.number);
     const check = guessed.length
       ? ` (${guessed.length === 1 ? 'hole' : 'holes'} ${guessed.join(', ')} not in the offline list, set to par 4 — check the card)`
       : '';
+    const switchedNotice = switchedToFront
+      ? ' — only 9 holes in database, switched to Front 9'
+      : '';
     setSavedNote(
       (applied.some((h) => typeof h.strokeIndex === 'number')
         ? `Loaded ${label} of "${c.name}" — par + stroke index`
-        : `Loaded ${label} of "${c.name}" — par only`) + check
+        : `Loaded ${label} of "${c.name}" — par only`) +
+        check +
+        switchedNotice
     );
   };
 
   const loadFromScan = (c: FetchedCourse) => {
+    nearbyAbort.current?.abort();
+    setDirty(true);
     setCardFromLast(false);
     const backOnly = c.holes.length <= 9 && c.holes[0]?.number === 10;
     const nextNine: Nine = backOnly ? 'back' : c.holes.length < 18 ? 'front' : nine;
@@ -558,10 +594,13 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   };
 
   const findNearby = async () => {
-    if (nearbyBusy) return;
+    nearbyAbort.current?.abort();
+    const ctrl = new AbortController();
+    nearbyAbort.current = ctrl;
     setNearbyBusy(true);
     setNearbyErr(null);
-    const res = await detectNearbyCourses();
+    const res = await detectNearbyCourses(ctrl.signal);
+    if (ctrl.signal.aborted) return;
     setNearbyBusy(false);
     if (!res.ok) {
       if (res.error) setNearbyErr(res.error);
@@ -572,13 +611,18 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
 
   const pickNearby = async (hit: NearbyCourseHit) => {
     if (pickingNearby) return;
+    nearbyAbort.current?.abort();
+    const ctrl = new AbortController();
+    nearbyAbort.current = ctrl;
     setPickingNearby(hit.name);
     setNearbyErr(null);
-    const full = await resolveCourseByName(hit.name);
+    const full = await resolveCourseByName(hit.name, ctrl.signal);
+    if (ctrl.signal.aborted) return;
     setPickingNearby(null);
     if (full) {
       loadFromApi(full);
     } else {
+      setDirty(true);
       setCardFromLast(false);
       setCourse(hit.name);
     }
@@ -690,7 +734,11 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   return (
     <div className="screen setup">
       <header className="bar">
-        <button className="btn-ghost icon back" onClick={onCancel} aria-label="Back">
+        <button
+          className="btn-ghost icon back"
+          onClick={() => (dirty ? setConfirmBack(true) : onCancel())}
+          aria-label="Back"
+        >
           ‹
         </button>
         <h1 tabIndex={-1}>Golf League</h1>
@@ -698,6 +746,20 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
           <GearIcon size={20} />
         </button>
       </header>
+
+      {confirmBack && (
+        <div className="same-person" role="alert">
+          <p>Discard your changes and leave league setup?</p>
+          <div className="same-person-actions">
+            <button type="button" className="btn-secondary" onClick={onCancel}>
+              Discard &amp; leave
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(false)}>
+              Keep editing
+            </button>
+          </div>
+        </div>
+      )}
 
       {onStandings && leagueNights > 0 && (
         <button className="standings-link" onClick={onStandings}>
@@ -765,14 +827,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                 >
                   <ShareIcon size={13} />
                 </button>
-                <button
-                  type="button"
-                  className="saved-crew-del"
-                  aria-label={`Delete league preset ${p.name}`}
-                  onClick={() => removePreset(p.id)}
-                >
-                  ×
-                </button>
+                <PillDeleteButton
+                  label={`league preset ${p.name}`}
+                  onDelete={() => removePreset(p.id)}
+                />
               </span>
             ))}
           </div>
@@ -842,7 +900,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${rules.strokeBaseline === 'foursome' ? ' active' : ''}`}
                   aria-pressed={rules.strokeBaseline === 'foursome'}
-                  onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'foursome' }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, strokeBaseline: 'foursome' }));
+                  }}
                 >
                   Low of all 4
                 </button>
@@ -850,7 +911,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${rules.strokeBaseline === 'match' ? ' active' : ''}`}
                   aria-pressed={rules.strokeBaseline === 'match'}
-                  onClick={() => setRules((r) => ({ ...r, strokeBaseline: 'match' }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, strokeBaseline: 'match' }));
+                  }}
                 >
                   Per match
                 </button>
@@ -869,7 +933,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${rules.teamFormat === 'bestBall' ? ' active' : ''}`}
                   aria-pressed={rules.teamFormat === 'bestBall'}
-                  onClick={() => setRules((r) => ({ ...r, teamFormat: 'bestBall' }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, teamFormat: 'bestBall' }));
+                  }}
                 >
                   Better ball
                 </button>
@@ -877,7 +944,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${rules.teamFormat === 'combined' ? ' active' : ''}`}
                   aria-pressed={rules.teamFormat === 'combined'}
-                  onClick={() => setRules((r) => ({ ...r, teamFormat: 'combined' }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, teamFormat: 'combined' }));
+                  }}
                 >
                   Combined net
                 </button>
@@ -891,13 +961,14 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${cappedAtNine ? ' active' : ''}`}
                   aria-pressed={cappedAtNine}
-                  onClick={() =>
+                  onClick={() => {
+                    setDirty(true);
                     setRules((r) => ({
                       ...r,
                       maxScore: LEAGUE_MAX_SCORE,
                       maxStrokes: LEAGUE_MAX_SHOTS,
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   Cap at 9
                 </button>
@@ -905,7 +976,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${!cappedAtNine ? ' active' : ''}`}
                   aria-pressed={!cappedAtNine}
-                  onClick={() => setRules((r) => ({ ...r, maxScore: null, maxStrokes: null }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, maxScore: null, maxStrokes: null }));
+                  }}
                 >
                   No cap
                 </button>
@@ -924,7 +998,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${rules.autoOrderAB ? ' active' : ''}`}
                   aria-pressed={rules.autoOrderAB}
-                  onClick={() => setRules((r) => ({ ...r, autoOrderAB: true }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, autoOrderAB: true }));
+                  }}
                 >
                   Auto (low plays A)
                 </button>
@@ -932,7 +1009,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                   type="button"
                   className={`seg-btn${!rules.autoOrderAB ? ' active' : ''}`}
                   aria-pressed={!rules.autoOrderAB}
-                  onClick={() => setRules((r) => ({ ...r, autoOrderAB: false }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setRules((r) => ({ ...r, autoOrderAB: false }));
+                  }}
                 >
                   As entered
                 </button>
@@ -1025,7 +1105,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
 
             <CourseSearch
               value={course}
-              onChange={setCourse}
+              onChange={(name) => {
+                setDirty(true);
+                setCourse(name);
+              }}
               onPick={loadFromApi}
               inputRef={courseInputRef}
               placeholder="Course name (e.g. Deerfield)"
@@ -1124,7 +1207,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                       type="button"
                       className="first-night-tag"
                       aria-label={`${t[role].name || 'This player'}'s handicap is set from tonight's score. Tap to enter one instead.`}
-                      onClick={() => setFirstNight((f) => f.filter((id) => id !== t[role].id))}
+                      onClick={() => {
+                        setDirty(true);
+                        setFirstNight((f) => f.filter((id) => id !== t[role].id));
+                      }}
                     >
                       Tonight <span aria-hidden="true">×</span>
                     </button>
@@ -1164,6 +1250,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                         offerCalculator={blank}
                         onUse={(n) => updatePlayer(ti, role, { handicap: n })}
                         onFirstNight={() => {
+                          setDirty(true);
                           updatePlayer(ti, role, { handicap: undefined });
                           setFirstNight((f) => [...f, t[role].id]);
                         }}
@@ -1189,9 +1276,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
                     type="button"
                     className={`seg-btn${t.absent === slot ? ' active' : ''}`}
                     aria-pressed={t.absent === slot}
-                    onClick={() =>
-                      setTeams((ts) => ts.map((x, i) => (i === ti ? { ...x, absent: slot } : x)))
-                    }
+                    onClick={() => {
+                      setDirty(true);
+                      setTeams((ts) => ts.map((x, i) => (i === ti ? { ...x, absent: slot } : x)));
+                    }}
                   >
                     {slot ? `${slot.toUpperCase()} absent` : 'Both here'}
                   </button>
@@ -1240,7 +1328,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
             <button
               key={h.number}
               className={`seg-btn${startHole === h.number ? ' active' : ''}`}
-              onClick={() => setStartHole(h.number)}
+              onClick={() => {
+                setDirty(true);
+                setStartHole(h.number);
+              }}
               aria-pressed={startHole === h.number}
               aria-label={`Start on hole ${h.number}`}
             >

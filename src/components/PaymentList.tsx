@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { StakeMode } from '../types';
 import {
   allPaid,
@@ -75,10 +75,14 @@ export function PaymentList({
   const [settleView, setSettleView] = useState<'direct' | 'bartab'>('direct');
   const [rail, setRail] = useState<PayRail>(() => getSettings().payRail ?? 'venmo');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [handles, setHandles] = useState<Record<string, string>>(getVenmoHandles);
   const [cashTags, setCashTags] = useState<Record<string, string>>(getCashAppTags);
   const [editingHandles, setEditingHandles] = useState(false);
   const [barTabRaw, setBarTabRaw] = useState('');
+  const tabsId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const railRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (!copiedKey) return;
@@ -89,16 +93,50 @@ export function PaymentList({
   const selectRail = (next: PayRail) => {
     setRail(next);
     setEditingHandles(false);
+    setCopyError(null);
     saveSettings({ payRail: next });
   };
 
   const copyText = async (text: string, key: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      setCopyError(null);
       setCopiedKey(key);
     } catch {
-      // Clipboard unavailable (e.g. non-secure context or permission denied).
+      setCopyError('Couldn’t copy to clipboard — check browser permissions.');
     }
+  };
+
+  const settleTabs: { id: 'direct' | 'bartab'; label: string }[] = [
+    { id: 'direct', label: 'Direct Pay' },
+    { id: 'bartab', label: 'Bar Tab' },
+  ];
+
+  const onTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % settleTabs.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      next = (idx - 1 + settleTabs.length) % settleTabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = settleTabs.length - 1;
+    if (next == null) return;
+    e.preventDefault();
+    setCopyError(null);
+    setSettleView(settleTabs[next].id);
+    tabRefs.current[next]?.focus();
+  };
+
+  const onRailKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % RAILS.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      next = (idx - 1 + RAILS.length) % RAILS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = RAILS.length - 1;
+    if (next == null) return;
+    e.preventDefault();
+    selectRail(RAILS[next].id);
+    railRefs.current[next]?.focus();
   };
 
   const effectiveNetByName = useMemo(() => {
@@ -163,35 +201,44 @@ export function PaymentList({
       {isCash && !everyoneSettled && (
         <div className="pay-controls">
           <div className="seg pay-mode-seg" role="tablist" aria-label="Settlement mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settleView === 'direct'}
-              className={`seg-btn${settleView === 'direct' ? ' active' : ''}`}
-              onClick={() => setSettleView('direct')}
-            >
-              Direct Pay
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settleView === 'bartab'}
-              className={`seg-btn${settleView === 'bartab' ? ' active' : ''}`}
-              onClick={() => setSettleView('bartab')}
-            >
-              Bar Tab
-            </button>
+            {settleTabs.map((t, idx) => (
+              <button
+                key={t.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`${tabsId}-tab-${t.id}`}
+                type="button"
+                role="tab"
+                aria-selected={settleView === t.id}
+                aria-controls={`${tabsId}-panel-${t.id}`}
+                tabIndex={settleView === t.id ? 0 : -1}
+                className={`seg-btn${settleView === t.id ? ' active' : ''}`}
+                onClick={() => {
+                  setCopyError(null);
+                  setSettleView(t.id);
+                }}
+                onKeyDown={(e) => onTabKeyDown(e, idx)}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
           {settleView === 'direct' && (
             <div className="pay-rail-bar" role="radiogroup" aria-label="Payment method">
-              {RAILS.map((r) => (
+              {RAILS.map((r, idx) => (
                 <button
                   key={r.id}
+                  ref={(el) => {
+                    railRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="radio"
                   aria-checked={rail === r.id}
+                  tabIndex={rail === r.id ? 0 : -1}
                   className={`pay-rail-btn${rail === r.id ? ' active' : ''}`}
                   onClick={() => selectRail(r.id)}
+                  onKeyDown={(e) => onRailKeyDown(e, idx)}
                 >
                   {r.label}
                 </button>
@@ -202,7 +249,12 @@ export function PaymentList({
       )}
 
       {isCash && !everyoneSettled && settleView === 'bartab' ? (
-        <div className="bar-tab-body">
+        <div
+          className="bar-tab-body"
+          role="tabpanel"
+          id={`${tabsId}-panel-bartab`}
+          aria-labelledby={`${tabsId}-tab-bartab`}
+        >
           <p className="venmo-handle-note">
             Apply winnings straight to the 19th-hole tab instead of passing cash around.
           </p>
@@ -262,7 +314,11 @@ export function PaymentList({
           )}
         </div>
       ) : (
-        <>
+        <div
+          role={isCash && !everyoneSettled ? 'tabpanel' : undefined}
+          id={isCash && !everyoneSettled ? `${tabsId}-panel-direct` : undefined}
+          aria-labelledby={isCash && !everyoneSettled ? `${tabsId}-tab-direct` : undefined}
+        >
           <div className="payment-rows">
             {transactions.map((t) => {
               const key = paymentKey(t);
@@ -449,7 +505,13 @@ export function PaymentList({
               )}
             </div>
           )}
-        </>
+        </div>
+      )}
+
+      {copyError && (
+        <p className="warn-banner" role="alert">
+          {copyError}
+        </p>
       )}
 
       {everyoneSettled && (

@@ -1,5 +1,6 @@
 import { checkScan, type GateResult, type ScannedRowSet } from '../../../src/courses/scanGate';
 import type { ModelChoice, ReadResult, ScanFailure } from './readCard';
+import { corsPreflightResponse, isAllowedCorsOrigin, withCorsHeaders } from '../cors';
 
 /**
  * POST /api/scan-card — a photo of a printed scorecard in, the pars and
@@ -89,7 +90,7 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
   new Response(JSON.stringify(body), { status, headers: { ...HEADERS, ...extra } });
 
 const fail = (code: ScanCode) =>
-  json(STATUS[code], { ok: false, error: code }, code === 'method_not_allowed' ? { Allow: 'POST' } : {});
+  json(STATUS[code], { ok: false, error: code }, code === 'method_not_allowed' ? { Allow: 'POST, OPTIONS' } : {});
 
 /**
  * The request body, read no further than the cap. Content-Length is checked
@@ -134,6 +135,10 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
   const log = deps.log ?? ((line: string) => console.log(line));
 
   return async (req: Request): Promise<Response> => {
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      return corsPreflightResponse(req, 'POST, OPTIONS');
+    }
+
     const started = now();
     let attempts = 0;
     let model: ModelChoice | '-' = '-';
@@ -146,21 +151,24 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
       log(
         `scan-card outcome=${outcome} model=${model} attempts=${attempts} ms=${now() - started} in=${inTokens} out=${outTokens}`
       );
-      return res;
+      return withCorsHeaders(req, res);
     };
     const refuse = (code: ScanCode) => finish(fail(code), code);
 
     if (req.method !== 'POST') return refuse('method_not_allowed');
 
-    // Same-origin only. A browser always sends Origin on a cross-site POST;
-    // curl and the app's own fetch from the same host either omit it or match.
+    // Same-origin or allowed native Capacitor origins only. A browser always
+    // sends Origin on a cross-site POST; curl and the app's own fetch from the
+    // same host either omit it or match.
     const origin = req.headers.get('origin');
     if (origin) {
-      let ok = false;
-      try {
-        ok = new URL(origin).host === new URL(req.url).host;
-      } catch {
-        ok = false;
+      let ok = isAllowedCorsOrigin(origin);
+      if (!ok) {
+        try {
+          ok = new URL(origin).host === new URL(req.url).host;
+        } catch {
+          ok = false;
+        }
       }
       if (!ok) return refuse('forbidden');
     }

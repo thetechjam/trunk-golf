@@ -165,7 +165,7 @@
 .round-del,
 .saved-course-del {
   position: relative;
-  transition: transform var(--press) var(--ease-out), width var(--swap) var(--ease-in-out),
+  transition: transform var(--press) var(--ease-out),
     background-color var(--swap) ease, border-color var(--swap) ease;
 }
 /* Both faces sit on top of each other so arming can cross-fade them. Absolute,
@@ -176,7 +176,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  transition: opacity var(--swap) ease;
+  transition: opacity var(--swap) ease, transform var(--swap) var(--ease-out);
 }
 /* The word is styled here rather than on .armed, and that is what keeps the
    glyph's size out of the transition: setting font-size on the button itself
@@ -186,12 +186,15 @@
   font-weight: 700;
   white-space: nowrap;
   opacity: 0;
+  transform: scale(0.92);
 }
 .armed .del-glyph {
   opacity: 0;
+  transform: scale(0.92);
 }
 .armed .del-word {
   opacity: 1;
+  transform: scale(1);
 }
 .round-del.armed,
 .saved-course-del.armed {
@@ -235,19 +238,26 @@
   color: var(--ink);
 }
 .link-btn.hcp-hint-use {
+  position: relative;
   display: inline;
   min-height: auto;
   padding: 0;
+  margin: 0;
   font-size: inherit;
   font-weight: 700;
 }
+.link-btn.hcp-hint-use::after {
+  content: '';
+  position: absolute;
+  inset: -12px -4px;
+}
 .link-btn.hcp-help-toggle,
 .link-btn.league-short-toggle {
-  display: block;
+  display: flex;
   text-align: left;
   margin: 0;
-  padding: 0;
-  min-height: 32px;
+  padding: 10px 0;
+  min-height: 44px;
   font-size: var(--fs-sm);
 }
 .hcp-calc {
@@ -302,10 +312,6 @@
 .league-rule-item .hint-inline {
   margin-top: 2px;
 }
-.league-preset-actions {
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
 .league-preset-form {
   display: flex;
   flex-direction: column;
@@ -329,13 +335,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 7px;
-  min-height: 30px;
+  padding: 0 10px;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--green-ink);
   border-left: 1px solid var(--line);
-}
-.league-presets-card h2 {
-  margin-bottom: 8px;
 }
 .league-config-card {
   display: flex;
@@ -438,11 +442,11 @@
   letter-spacing: 0.06em;
 }
 .link-btn.hcp-first-night {
-  display: block;
+  display: flex;
   text-align: left;
   margin: 0;
-  padding: 0;
-  min-height: 32px;
+  padding: 10px 0;
+  min-height: 44px;
   font-size: var(--fs-sm);
 }
 .first-night-row + .first-night-row {
@@ -541,7 +545,7 @@
   flex: 1;
   padding: 12px;
   border-radius: var(--r-lg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--bg);
   font-family: var(--font-display);
   font-weight: 500;
@@ -646,7 +650,7 @@
 .view-tool {
   min-width: 44px;
   min-height: 44px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--r-lg);
   background: var(--bg);
   line-height: 1;
@@ -778,7 +782,7 @@
   width: 100%;
   min-height: 44px;
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-display);
@@ -811,7 +815,7 @@
   min-height: var(--tap);
   padding: 10px 12px;
   border-radius: var(--r-lg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--bg);
 }
 .game-card.active {
@@ -849,7 +853,7 @@
   width: 24px;
   height: 24px;
   border-radius: var(--r-sm);
-  border: 2px solid var(--line);
+  border: 2px solid var(--control-line);
   display: grid;
   place-items: center;
   /* The tick sits on --fairway, which is the same bright green in every theme,
@@ -874,6 +878,7 @@
   font-family: var(--font-display);
   font-weight: 500;
   font-size: var(--fs-xl);
+  line-height: 1.15;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -913,9 +918,6 @@
 .game-list .game-card.expanded .game-info-btn {
   align-self: center;
   margin: calc(var(--tap) / -2) calc(var(--tap) / -4) calc(var(--tap) / -2) 0;
-}
-.game-text strong {
-  line-height: 1.15;
 }
 .game-info-text strong {
   color: var(--ink);
@@ -995,7 +997,7 @@
   padding: 6px 12px;
   min-height: 36px;
   border-radius: var(--r-pill);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--bg);
   color: var(--ink);
   font-size: var(--fs-xs);
@@ -1064,19 +1066,6 @@
   background: color-mix(in srgb, var(--fairway) 18%, var(--card));
   color: var(--fairway);
 }
-.hcp-est-wrap {
-  margin-top: 8px;
-}
-.hcp-est-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 4px 2px;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--green-ink);
-}
 .hcp-est-body {
   margin-top: 6px;
   padding: 10px 12px;
@@ -1129,8 +1118,8 @@
 }
 .team-balance-btn {
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 5px 11px;
+  min-height: 44px;
+  padding: 8px 14px;
   border-radius: var(--r-pill);
   border: 1px solid color-mix(in srgb, var(--green-600) 45%, var(--line));
   background: color-mix(in srgb, var(--green-600) 10%, var(--card));
@@ -1191,8 +1180,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 6px 12px;
   border: none;
   background: none;
   color: var(--ink);
@@ -1209,9 +1198,9 @@
   font-weight: 700;
 }
 .saved-crew-del {
-  min-width: 28px;
-  min-height: 32px;
-  padding: 0 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
   border: none;
   border-left: 1px solid var(--line);
   background: none;
@@ -1219,9 +1208,18 @@
   font-size: var(--fs-md);
   line-height: 1;
   cursor: pointer;
+  transition: background-color var(--swap) ease, color var(--swap) ease;
 }
-.save-crew-wrap {
-  margin-top: 8px;
+.saved-crew-del.armed {
+  background: var(--over-strong);
+  border-left-color: var(--over-strong);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+:root.dark .saved-crew-del.armed {
+  color: var(--bg);
 }
 .players-head {
   display: flex;
@@ -1236,8 +1234,8 @@
 .save-crew-pill {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
-  padding: 4px 12px;
+  min-height: 44px;
+  padding: 6px 14px;
   border-radius: var(--r-pill);
   border: 1.5px solid color-mix(in srgb, var(--green-600) 45%, var(--line));
   background: color-mix(in srgb, var(--green-600) 9%, var(--card));
@@ -1259,7 +1257,7 @@
   margin-bottom: 10px;
   padding: 8px;
   border-radius: var(--r-lg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--bg);
 }
 .save-crew-input {
@@ -1268,7 +1266,7 @@
   min-height: 44px;
   padding: 8px 10px;
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--card);
   color: var(--ink);
   /* 16px prevents iOS Safari from auto-zooming the viewport on focus. */
@@ -1312,8 +1310,9 @@
 .assign-row,
 .score-mode-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
 }
 .score-mode-name {
   flex: 1;
@@ -1321,12 +1320,21 @@
   min-width: 0;
 }
 .assign-name {
-  flex: 1;
+  flex: 1 1 100px;
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .assign-row .seg {
-  flex: 0 0 auto;
+  flex: 0 1 190px;
   width: 190px;
+  margin-bottom: 0;
+}
+@media (max-width: 360px) {
+  .assign-row .seg {
+    flex: 1 1 100%;
+    width: auto;
+  }
 }
 .field.small {
   flex: 1;
@@ -1591,7 +1599,7 @@
   min-height: 44px;
   padding: 0 12px;
   border-radius: var(--r-lg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--card);
   color: var(--ink);
   /* 16px prevents iOS Safari from zooming on focus */
@@ -1609,7 +1617,7 @@
   height: 44px;
   flex-shrink: 0;
   border-radius: var(--r-lg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--card);
   color: var(--green-ink);
   cursor: pointer;
@@ -1713,7 +1721,7 @@
   min-height: 36px;
   padding: 6px 11px;
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--card);
   color: var(--ink);
   font-size: var(--fs-xs);

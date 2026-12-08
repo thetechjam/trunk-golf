@@ -104,12 +104,15 @@ export function NassauControls({ round, hole, onChange }: Props) {
         <div className="press-list">
           {allPresses.map((s) => {
             const isAuto = !presses.includes(s);
+            const pressEnd = endOfNine(round, s);
+            const pressHoles = round.holes.filter((h) => h.number >= s && h.number <= pressEnd);
+            const pressSeg = matchSegmentSides(round, pressHoles, a, b, 'nassau');
             return (
               <span
                 key={s}
                 className={`press-chip${isAuto ? ' auto' : ''}${justAdded === s ? ' just-added' : ''}`}
               >
-                Press {s}–{endOfNine(round, s)}
+                Press {s}–{pressEnd} · {pressSeg.status}
                 {isAuto ? (
                   <span className="press-auto" title="Started by the 2-down rule">
                     auto

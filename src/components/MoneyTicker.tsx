@@ -29,6 +29,7 @@ export function MoneyTicker({
   hole,
   visible = true,
   settlement: precomputed,
+  chevron = false,
 }: {
   round: Round;
   /** The hole on screen. A figure that moved since the last hole seen flips. */
@@ -36,6 +37,8 @@ export function MoneyTicker({
   visible?: boolean;
   /** Optional memoized settlement from Play to avoid recomputing on every tap. */
   settlement?: Settlement;
+  /** Shows a trailing › cue when wrapped in a clickable HoleTicker button. */
+  chevron?: boolean;
 }) {
   const { ref, edge } = useEdgeFade<HTMLDivElement>();
   const settlement = precomputed ?? computeSettlement(round);
@@ -99,7 +102,7 @@ export function MoneyTicker({
         return (
           <span key={p.id} className={`tick${net > 0 ? ' up' : net < 0 ? ' down' : ''}`}>
             <PlayerAvatar name={p.name} color={colors[p.id]} size={22} />
-            <span className="sr-only">{p.name}</span>
+            <span className="sr-only">{p.name} </span>
             <span
               key={line.gens[p.id] ?? 0}
               className={`tick-net${flip ? ' flap' : ''}`}
@@ -109,6 +112,11 @@ export function MoneyTicker({
           </span>
         );
       })}
+      {chevron && (
+        <span className="tick ticker-chev" aria-hidden="true">
+          ›
+        </span>
+      )}
     </div>
   );
 }
@@ -181,7 +189,7 @@ export function HoleTicker({
 
   const content = (
     <>
-      <MoneyTicker round={round} hole={hole} visible settlement={settlement} />
+      <MoneyTicker round={round} hole={hole} visible settlement={settlement} chevron={!!onOpenMoney} />
       {swing && <SwingTicker round={round} hole={hole} swing={swing} />}
     </>
   );
@@ -192,9 +200,9 @@ export function HoleTicker({
         type="button"
         className="ticker-stack ticker-btn"
         onClick={onOpenMoney}
-        aria-label="Open breakdown on Board"
       >
         {content}
+        <span className="sr-only"> Open breakdown on Board</span>
       </button>
     );
   }

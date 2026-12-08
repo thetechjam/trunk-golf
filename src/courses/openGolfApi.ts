@@ -88,6 +88,9 @@ async function fetchJson(
   timeoutMessage: string,
   timeoutMs: number
 ): Promise<unknown> {
+  if (typeof navigator !== 'undefined' && (navigator as { onLine?: boolean }).onLine === false) {
+    throw new CourseRequestError('Offline');
+  }
   const timed = withTimeout(signal, timeoutMs);
   try {
     const res = await fetch(url, { signal: timed.signal });

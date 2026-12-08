@@ -134,7 +134,12 @@ const fromCents = (ids: string[], cents: Record<string, number>): Record<string,
   return out;
 };
 
+const settlementCache = new WeakMap<Round, Settlement>();
+
 export function computeSettlement(round: Round): Settlement {
+  const cached = settlementCache.get(round);
+  if (cached) return cached;
+
   const ids = round.players.map((p) => p.id);
   const nameById: Record<string, string> = {};
   round.players.forEach((p) => (nameById[p.id] = p.name));
@@ -162,12 +167,14 @@ export function computeSettlement(round: Round): Settlement {
   }
 
   const totals = fromCents(ids, totalCents);
-  return {
+  const result: Settlement = {
     active: perGame.length > 0,
     totals,
     perGame,
     transactions: settleTransactions(totals, nameById),
   };
+  settlementCache.set(round, result);
+  return result;
 }
 
 /**

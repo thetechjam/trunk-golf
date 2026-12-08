@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MoneyBoard } from './MoneyBoard';
 import { formatSignedMoney } from '../games/settlement';
 import { makeRound, player, holes, scoresFrom } from '../games/testFixtures';
@@ -39,5 +40,20 @@ describe('the Board money card', () => {
   it('keeps the stake an unsigned amount', () => {
     render(<MoneyBoard round={round} onChange={() => {}} />);
     expect(document.querySelector('.pergame-stake')?.textContent).toBe('$5 per skin');
+  });
+
+  it('keeps StakesEditor collapsed behind Add stakes when no stakes are set', async () => {
+    const user = userEvent.setup();
+    const zeroRound = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: {} },
+    });
+    const { container } = render(<MoneyBoard round={zeroRound} onChange={() => {}} />);
+    expect(container.querySelector('.stakes-editor')).toBeNull();
+    const btn = screen.getByRole('button', { name: 'Add stakes' });
+    await user.click(btn);
+    expect(container.querySelector('.stakes-editor')).toBeTruthy();
   });
 });

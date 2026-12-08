@@ -44,6 +44,62 @@ export interface LeagueHistory {
 }
 
 /**
+ * Computes league records for all players (or a filtered set of normalized
+ * name keys) in a single pass over `rounds`.
+ */
+export function leagueHistories(
+  rounds: Round[],
+  onlyKeys?: ReadonlySet<string>
+): Map<string, LeagueHistory> {
+  const nightsByKey = new Map<string, { date: string; at: number; overPar: number }[]>();
+
+  for (const r of rounds) {
+    if (!r.options.league) continue;
+    const maxScore = leagueMaxScoreFor(r);
+    const seen = new Set<string>();
+    for (const p of r.players) {
+      const k = nameKey(p.name);
+      if (!k || seen.has(k)) continue;
+      if (onlyKeys && !onlyKeys.has(k)) continue;
+      seen.add(k);
+
+      let overPar = 0;
+      let complete = true;
+      for (const h of r.holes) {
+        const g = pickedUp(r, h.number, p.id)
+          ? (maxScore ?? netDoubleBogey(r, p.id, h))
+          : r.scores[h.number]?.[p.id];
+        if (g == null) {
+          complete = false;
+          break;
+        }
+        overPar += (maxScore == null ? g : Math.min(g, maxScore)) - h.par;
+      }
+      if (complete) {
+        const list = nightsByKey.get(k);
+        const entry = { date: r.date, at: r.updatedAt, overPar };
+        if (list) list.push(entry);
+        else nightsByKey.set(k, [entry]);
+      }
+    }
+  }
+
+  const out = new Map<string, LeagueHistory>();
+  for (const [k, nights] of nightsByKey) {
+    nights.sort((a, b) => (a.date > b.date ? -1 : a.date < b.date ? 1 : b.at - a.at));
+    const recent = nights.slice(0, LEAGUE_HCP_MATCHES).map((n) => n.overPar);
+    const average = recent.reduce((s, n) => s + n, 0) / recent.length;
+    out.set(k, {
+      matches: nights.length,
+      recent,
+      average,
+      handicap: leagueHandicap(average, nights.length),
+    });
+  }
+  return out;
+}
+
+/**
  * A player's league record on this phone, matched by name, or null when
  * there is none. Only nights they finished every hole of count — a card with
  * holes missing would average as a good night. A pick-up counts as the
@@ -52,38 +108,7 @@ export interface LeagueHistory {
 export function leagueHistory(rounds: Round[], name: string): LeagueHistory | null {
   const key = nameKey(name);
   if (!key) return null;
-
-  const nights: { date: string; at: number; overPar: number }[] = [];
-  for (const r of rounds) {
-    if (!r.options.league) continue;
-    const p = r.players.find((x) => nameKey(x.name) === key);
-    if (!p) continue;
-    let overPar = 0;
-    let complete = true;
-    const maxScore = leagueMaxScoreFor(r);
-    for (const h of r.holes) {
-      const g = pickedUp(r, h.number, p.id)
-        ? (maxScore ?? netDoubleBogey(r, p.id, h))
-        : r.scores[h.number]?.[p.id];
-      if (g == null) {
-        complete = false;
-        break;
-      }
-      overPar += (maxScore == null ? g : Math.min(g, maxScore)) - h.par;
-    }
-    if (complete) nights.push({ date: r.date, at: r.updatedAt, overPar });
-  }
-  if (!nights.length) return null;
-
-  nights.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
-  const recent = nights.slice(0, LEAGUE_HCP_MATCHES).map((n) => n.overPar);
-  const average = recent.reduce((s, n) => s + n, 0) / recent.length;
-  return {
-    matches: nights.length,
-    recent,
-    average,
-    handicap: leagueHandicap(average, nights.length),
-  };
+  return leagueHistories(rounds, new Set([key])).get(key) ?? null;
 }
 
 export interface NightHandicap {

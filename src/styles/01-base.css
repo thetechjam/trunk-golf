@@ -23,6 +23,8 @@
   --muted: #52635a;
   --card: #ffffff;
   --line: #e2dccb;
+  /* WCAG 1.4.11 >=3:1 boundary for interactive controls on --card (#fff) and --bg (#f5f1e6). */
+  --control-line: #858073;
   --bg: #f5f1e6;
   --card-shadow: 0 2px 10px rgba(17, 35, 27, 0.055);
   --over: #d2483b;
@@ -169,6 +171,7 @@
   --muted: #9cb2a7;
   --card: #12211b;
   --line: #22392f;
+  --control-line: #5c786b;
   --bg: #08120e;
   --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   --over: #ff6b5e;
@@ -200,6 +203,7 @@
      only thing drawing the chip at all — #b9c8bd measured 1.74:1 and the
      row read as loose numerals in direct sun. */
   --line: #7f8f86;
+  --control-line: var(--line);
   --bg: #ffffff;
 }
 

@@ -1,4 +1,13 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense, type ReactNode } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  Suspense,
+  type ReactNode,
+} from 'react';
 import type { GameType, Round, RoundEvent, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
 import { eventFromHash, eventShareUrl, eventTemplate, linkRoundToEvent } from './eventSync';
@@ -7,9 +16,6 @@ import { sendLink } from './shareTarget';
 import { sampleRound } from './sampleRound';
 import { gameFromSearch, withoutGame } from './deepLink';
 import { Home } from './screens/Home';
-import { Setup } from './screens/Setup';
-import { Play } from './screens/Play';
-import { Results } from './screens/Results';
 import {
   saveRound,
   getRound,
@@ -27,20 +33,22 @@ import { kv } from './kv';
 import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { useAnySheetOpen } from './components/Sheet';
 import { setCovered } from './cover';
 import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
-import { createNavigator, fragmentWatch } from './navigation';
-import { COURSE_KEY, LEAGUE_KEY, SHARE_KEY, decodeRound, sharedFromHash } from './shareLink';
-import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
-import { decodeCourse, courseClash, asSeparateCourse, type CourseClash } from './shareCourse';
+import { createNavigator, fragmentWatch, NavContext, type Navigator } from './navigation';
 import {
-  decodeLeaguePreset,
-  leaguePresetClash,
-  asSeparateLeaguePreset,
-  type LeaguePresetClash,
-} from './shareLeague';
+  COURSE_KEY,
+  LEAGUE_KEY,
+  SHARE_KEY,
+  sharedFromHash,
+  type SharedThing,
+} from './shareHash';
+import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
+import type { CourseClash } from './shareCourse';
+import type { LeaguePresetClash } from './shareLeague';
 import type { CourseChoice } from './screens/ArrivingCourse';
 import type { LeaguePresetChoice } from './screens/ArrivingLeague';
 import { compareRounds, forkRound, type Arrival as ArrivalState } from './handover';
@@ -55,7 +63,10 @@ import {
   LeagueSetup,
   LeagueStandings,
   LiveViewer,
+  Play,
+  Results,
   ScrambleSetup,
+  Setup,
   Stats,
   TripScreen,
   preloadScreens,
@@ -85,6 +96,38 @@ interface ScreenShown {
 
 const isView = (v: unknown): v is View =>
   typeof v === 'string' && (VIEWS as readonly string[]).includes(v);
+
+const PENDING_FINISH_KEY = 'trunk.livePendingFinish';
+
+function readPendingFinishes(): string[] {
+  try {
+    const raw = window.sessionStorage?.getItem(PENDING_FINISH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingFinishes(ids: string[]): void {
+  try {
+    if (ids.length === 0) window.sessionStorage?.removeItem(PENDING_FINISH_KEY);
+    else window.sessionStorage?.setItem(PENDING_FINISH_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota/unavailable errors; in-memory set still retries.
+  }
+}
+
+function stripLocationHash(): void {
+  if (window.location.hash) {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search
+    );
+  }
+}
 
 /** What is happening with a round arriving in the address bar, if one is. */
 type Incoming =
@@ -140,6 +183,8 @@ export default function App() {
   // Which trip the Trip screen shows. Held here rather than in the view name,
   // which the history stack keeps as a fixed set of screens.
   const [tripId, setTripId] = useState<string | null>(null);
+  const [tripBack, setTripBack] = useState<'home' | 'history' | 'results'>('home');
+  const [playBack, setPlayBack] = useState<'home' | 'history' | 'trip' | 'event' | 'standings'>('home');
   const [standingsBack, setStandingsBack] = useState<'leagueSetup' | 'results' | 'history'>('leagueSetup');
   /** League preset arriving from a `#l=` link to load straight into LeagueSetup. */
   const [initialLeaguePreset, setInitialLeaguePreset] = useState<SavedLeaguePreset | null>(null);
@@ -353,7 +398,7 @@ export default function App() {
   // It runs from here rather than main.tsx so it cannot outrun React's initial
   // commit — see splash.ts.
   useEffect(dismissSplash, []);
-  useEffect(preloadScreens, []);
+  useEffect(() => preloadScreens(listRounds().some((r) => r.status === 'in_progress')), []);
 
   /**
    * Move focus to the new screen's heading on every view change.
@@ -371,8 +416,11 @@ export default function App() {
    */
   const navigated = useRef(false);
   /** A shared payload taken out of the URL but not yet opened — see below. */
-  const pendingShare = useRef<ReturnType<typeof sharedFromHash>>(null);
+  const pendingShare = useRef<SharedThing | null>(null);
   const pendingLive = useRef<LiveHashTarget | null>(null);
+  const shareCourseRef = useRef<typeof import('./shareCourse') | null>(null);
+  const shareLeagueRef = useRef<typeof import('./shareLeague') | null>(null);
+  const pendingFinishesRef = useRef<Set<string>>(new Set(readPendingFinishes()));
   /** A fragment put back in the address bar to wait on a newer build — see below. */
   const heldLink = useRef<string | null>(null);
   /**
@@ -637,8 +685,8 @@ export default function App() {
       }
       const seq = ++arrivals.current;
 
-      // An event's board (`#event=CODE`). Nothing to fetch here: the board
-      // reads the event itself, and says so when it has ended.
+      // An event's board (`#event=CODE`). Strip the fragment at arrival so a
+      // reload or shared link never re-opens it.
       const event = eventFromHash(hash);
       if (event) {
         strip();
@@ -652,8 +700,8 @@ export default function App() {
       const liveTarget = liveFromHash(hash) ?? pendingLive.current;
       if (liveTarget) {
         pendingLive.current = liveTarget;
-        strip();
         if (!liveTarget.token) {
+          strip();
           pendingLive.current = null;
           setLiveCode(liveTarget.code);
           setIncoming(null);
@@ -665,12 +713,15 @@ export default function App() {
           if (!live || seq !== arrivals.current) return;
           pendingLive.current = null;
           if (res.status === 'ok') {
+            stripLocationHash();
             const joined: Round = {
               ...res.room.round,
               live: {
                 code: liveTarget.code,
                 token: liveTarget.token,
                 scoreTs: res.room.scoreTs,
+                version: res.room.version,
+                ...(res.room.metaTs ? { metaTs: res.room.metaTs } : {}),
               },
             };
             const ok = saveRound(joined);
@@ -679,6 +730,7 @@ export default function App() {
             setUnkept(false);
             setJustFinishedId(null);
             setIncoming(null);
+            setPlayBack('home');
             nav.goTo('play');
             return;
           }
@@ -752,50 +804,59 @@ export default function App() {
       };
 
       if (shared.kind === 'course') {
-        void decodeCourse(shared.payload).then((result) => {
-          if (!live || seq !== arrivals.current) return;
-          pendingShare.current = null;
-          if (!result.ok) return refused(result);
-          setIncoming({
-            state: 'course',
-            course: result.course,
-            clash: courseClash(result.course, listCourses()),
+        void import('./shareCourse').then((mod) => {
+          shareCourseRef.current = mod;
+          return mod.decodeCourse(shared.payload).then((result) => {
+            if (!live || seq !== arrivals.current) return;
+            pendingShare.current = null;
+            if (!result.ok) return refused(result);
+            setIncoming({
+              state: 'course',
+              course: result.course,
+              clash: mod.courseClash(result.course, listCourses()),
+            });
           });
         });
         return;
       }
 
       if (shared.kind === 'league') {
-        void decodeLeaguePreset(shared.payload).then((result) => {
-          if (!live || seq !== arrivals.current) return;
-          pendingShare.current = null;
-          if (!result.ok) return refused(result);
-          setIncoming({
-            state: 'league',
-            preset: result.preset,
-            clash: leaguePresetClash(result.preset, listLeaguePresets()),
+        void import('./shareLeague').then((mod) => {
+          shareLeagueRef.current = mod;
+          return mod.decodeLeaguePreset(shared.payload).then((result) => {
+            if (!live || seq !== arrivals.current) return;
+            pendingShare.current = null;
+            if (!result.ok) return refused(result);
+            setIncoming({
+              state: 'league',
+              preset: result.preset,
+              clash: mod.leaguePresetClash(result.preset, listLeaguePresets()),
+            });
           });
         });
         return;
       }
 
-      void decodeRound(shared.payload).then((result) => {
-        if (!live || seq !== arrivals.current) return;
-        pendingShare.current = null;
-        if (!result.ok) return refused(result);
+      void import('./shareLink').then(({ decodeRound }) =>
+        decodeRound(shared.payload).then((result) => {
+          if (!live || seq !== arrivals.current) return;
+          pendingShare.current = null;
+          if (!result.ok) return refused(result);
 
-        // A round this device has never seen is simply shown, unkept. One it
-        // already has is a question about the user's own data, and gets asked
-        // before anything is written — see handover.ts.
-        const arrival = compareRounds(result.round, getRound(result.round.id));
-        if (arrival.kind !== 'new') {
-          return setIncoming({ state: 'deciding', round: result.round, arrival });
-        }
-        setRound(result.round);
-        setUnkept(true);
-        setIncoming(null);
-        nav.goTo('results');
-      });
+          // A round this device has never seen is simply shown, unkept. One it
+          // already has is a question about the user's own data, and gets asked
+          // before anything is written — see handover.ts.
+          const arrival = compareRounds(result.round, getRound(result.round.id));
+          if (arrival.kind !== 'new') {
+            return setIncoming({ state: 'deciding', round: result.round, arrival });
+          }
+          setRound(result.round);
+          setUnkept(true);
+          setIncoming(null);
+          setPlayBack('home');
+          nav.goTo('results');
+        })
+      );
     };
 
     const watch = fragmentWatch(nav, isLinkFragment);
@@ -817,8 +878,70 @@ export default function App() {
     };
   }, [nav, letLinkGo]);
 
+  // Strip #event= / #live= only once the board/viewer has successfully fetched
+  // and mounted its live view, so an offline reload does not lose the link.
+  useEffect(() => {
+    if (view !== 'event' && view !== 'live') return;
+    if (!eventFromHash(window.location.hash) && !liveFromHash(window.location.hash)) return;
+    const loadedSelector = view === 'event' ? '.event-leaders' : '.live-viewer-banner';
+    if (document.querySelector(loadedSelector)) {
+      stripLocationHash();
+      return;
+    }
+    const watch = new MutationObserver(() => {
+      if (document.querySelector(loadedSelector)) {
+        stripLocationHash();
+        watch.disconnect();
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [view]);
+
+  // Flush any finished live round whose final push missed due to unmount or
+  // offline status, retrying on reconnect or foreground restore.
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const flushPending = async () => {
+      const ids = [...pendingFinishesRef.current];
+      if (ids.length === 0) return;
+      let anyOffline = false;
+      for (const id of ids) {
+        const target = getRound(id);
+        if (!target || target.status !== 'finished' || !target.live?.code || !target.live.token) {
+          pendingFinishesRef.current.delete(id);
+          continue;
+        }
+        const res = await pushLiveRoom(target, { status: target.updatedAt });
+        if (!alive) return;
+        if (res.status === 'ok' || res.status === 'expired') {
+          pendingFinishesRef.current.delete(id);
+        } else {
+          anyOffline = true;
+        }
+      }
+      writePendingFinishes([...pendingFinishesRef.current]);
+      if (anyOffline && pendingFinishesRef.current.size > 0) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => void flushPending(), 4000);
+      }
+    };
+    void flushPending();
+    const onReconnect = () => void flushPending();
+    window.addEventListener('online', onReconnect);
+    document.addEventListener('visibilitychange', onReconnect);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', onReconnect);
+      document.removeEventListener('visibilitychange', onReconnect);
+    };
+  }, [round?.id, round?.status]);
+
   const goTo = (next: View) => nav.goTo(next);
-  const openTrip = (id: string) => {
+  const openTrip = (id: string, from: 'home' | 'history' | 'results' = 'home') => {
+    setTripBack(from);
     setTripId(id);
     goTo('trip');
   };
@@ -906,10 +1029,21 @@ export default function App() {
   const finish = () => {
     if (!round) return;
     // Finish is only offered on the card, so it keeps a sent round too.
-    const finished: Round = { ...round, status: 'finished' };
+    const finished: Round = {
+      ...round,
+      status: 'finished',
+      updatedAt: Math.max(Date.now(), (round.updatedAt ?? 0) + 1),
+    };
     updateFromCard(finished);
     if (finished.live?.code && finished.live.token) {
-      void pushLiveRoom(finished);
+      pendingFinishesRef.current.add(finished.id);
+      writePendingFinishes([...pendingFinishesRef.current]);
+      void pushLiveRoom(finished, { status: finished.updatedAt }).then((res) => {
+        if (res.status === 'ok' || res.status === 'expired') {
+          pendingFinishesRef.current.delete(finished.id);
+          writePendingFinishes([...pendingFinishesRef.current]);
+        }
+      });
     }
     // A sample round has nothing to back up and no storage to ask for.
     if (finished.sample) return nav.replace('results');
@@ -985,7 +1119,8 @@ export default function App() {
   const eventFromCard = () => {
     if (!round?.event) return;
     if (round.event.code && round.live?.code) return openEvent(round.event.code);
-    void linkEvent(round).then((linked) => {
+    const task = linkingEventRef.current.get(round.id) ?? linkEvent(round);
+    void task.then((linked) => {
       if (linked.event?.code && linked.live?.code) openEvent(linked.event.code);
     });
   };
@@ -996,7 +1131,11 @@ export default function App() {
    * with it, so the next Back leaves the screen.
    */
   const dismiss = () => {
-    if (letLinkGo()) nav.dropLinks();
+    if (letLinkGo()) {
+      const hadLinks = nav.peek().links > 0;
+      nav.dropLinks();
+      if (!hadLinks) stripLocationHash();
+    }
   };
 
   /**
@@ -1056,7 +1195,7 @@ export default function App() {
       choice === 'replace' && existing
         ? { ...course, id: existing.id }
         : choice === 'both'
-          ? asSeparateCourse(course, mine)
+          ? (shareCourseRef.current?.asSeparateCourse(course, mine) ?? course)
           : course;
     // Stay on the card when the write fails. The payload has already been
     // taken out of the address bar, so leaving this screen would drop the
@@ -1071,10 +1210,13 @@ export default function App() {
 
   // This phone's own round in the event on screen, so the board can offer the
   // way back to it rather than a second "Score my group".
-  const myEventRound =
-    view === 'event' && eventCode
-      ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
-      : null;
+  const myEventRound = useMemo(
+    () =>
+      view === 'event' && eventCode
+        ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
+        : null,
+    [view, eventCode, round]
+  );
 
   /** Applies what the user chose about a league preset that arrived by link. */
   const resolveLeaguePreset = (preset: SavedLeaguePreset, choice: LeaguePresetChoice) => {
@@ -1093,7 +1235,7 @@ export default function App() {
         choice === 'replace' && existing
           ? { ...preset, id: existing.id }
           : choice === 'both'
-            ? asSeparateLeaguePreset(preset, mine)
+            ? (shareLeagueRef.current?.asSeparateLeaguePreset(preset, mine) ?? preset)
             : preset;
       if (!saveLeaguePreset(active)) {
         setCourseUnsaved(true);
@@ -1116,6 +1258,13 @@ export default function App() {
     setLeagueOpens((n) => n + 1);
     load(null);
     nav.goTo('leagueSetup');
+  };
+
+  const resetToHome = () => {
+    setIncoming(null);
+    setEventError(null);
+    stripLocationHash();
+    nav.goTo('home');
   };
 
   // The link is let go of either way: out of the address bar, so a reload
@@ -1286,10 +1435,11 @@ export default function App() {
         </div>
       )}
 
-      {/* No fallback: the chunks are preloaded at idle, so the wait is a frame
-          or two at most, and a spinner flashing for that long is worse than
-          nothing. */}
-      <Suspense fallback={null}>
+        {/* No fallback: the chunks are preloaded at idle, so the wait is a frame
+            or two at most, and a spinner flashing for that long is worse than
+            nothing. */}
+        <ErrorBoundary key={view} onResetHome={resetToHome}>
+          <Suspense fallback={null}>
 
       {view === 'home' && (
         <Home
@@ -1299,6 +1449,7 @@ export default function App() {
             goTo('eventSetup');
           }}
           onSample={() => {
+            setPlayBack('home');
             load(sampleRound());
             goTo('play');
           }}
@@ -1330,16 +1481,18 @@ export default function App() {
           }}
           onNewScramble={() => startNewScramble()}
           onResume={(r) => {
+            setPlayBack('home');
             load(r);
             goTo('play');
           }}
           onViewResults={(r) => {
+            setPlayBack('home');
             load(r);
             goTo('results');
           }}
           onStats={() => goTo('stats')}
           onHistory={() => goTo('history')}
-          onTrip={openTrip}
+          onTrip={(id) => openTrip(id, 'home')}
         />
       )}
 
@@ -1349,14 +1502,16 @@ export default function App() {
         <History
           onBack={() => goTo('home')}
           onResume={(r) => {
+            setPlayBack('history');
             load(r);
             goTo('play');
           }}
           onViewResults={(r) => {
+            setPlayBack('history');
             load(r);
             goTo('results');
           }}
-          onTrip={openTrip}
+          onTrip={(id) => openTrip(id, 'history')}
           onStandings={() => {
             setStandingsBack('history');
             goTo('standings');
@@ -1368,6 +1523,7 @@ export default function App() {
         <LeagueStandings
           onBack={() => goTo(standingsBack === 'results' && !round ? 'home' : standingsBack)}
           onViewResults={(r) => {
+            setPlayBack('standings');
             load(r);
             goTo('results');
           }}
@@ -1377,8 +1533,9 @@ export default function App() {
       {view === 'trip' && tripId && (
         <TripScreen
           tripId={tripId}
-          onBack={() => goTo('home')}
+          onBack={() => goTo(tripBack === 'results' && !round ? 'home' : tripBack)}
           onOpenRound={(r) => {
+            setPlayBack('trip');
             load(r);
             goTo(r.status === 'finished' ? 'results' : 'play');
           }}
@@ -1415,6 +1572,7 @@ export default function App() {
             }
           }}
           onStart={(r) => {
+            setPlayBack('home');
             load(r);
             persistRound(r);
             setSetupEvent(null);
@@ -1447,6 +1605,7 @@ export default function App() {
           }}
           onStart={(r) => {
             setInitialLeaguePreset(null);
+            setPlayBack('home');
             load(r);
             persistRound(r);
             nav.replace('play');
@@ -1476,6 +1635,7 @@ export default function App() {
             }
           }}
           onStart={(r) => {
+            setPlayBack('home');
             load(r);
             persistRound(r);
             setSetupEvent(null);
@@ -1493,7 +1653,13 @@ export default function App() {
           round={round}
           onChange={updateFromCard}
           onFinish={finish}
-          onExit={() => goTo('home')}
+          onExit={() =>
+            goTo(
+              (playBack === 'trip' && !tripId) || (playBack === 'event' && !eventCode)
+                ? 'home'
+                : playBack
+            )
+          }
           onEvent={eventFromCard}
           linkingEvent={linkingEventId === round.id}
         />
@@ -1521,10 +1687,14 @@ export default function App() {
       {view === 'event' && eventCode && (
         <EventBoard
           code={eventCode}
-          onExit={() => goTo('home')}
+          onExit={() => {
+            stripLocationHash();
+            goTo('home');
+          }}
           mine={myEventRound}
           onOpenMine={() => {
             if (!myEventRound) return;
+            setPlayBack('event');
             load(myEventRound);
             goTo(myEventRound.status === 'finished' ? 'results' : 'play');
           }}
@@ -1550,11 +1720,15 @@ export default function App() {
       {view === 'live' && liveCode && (
         <LiveViewer
           code={liveCode}
-          onExit={() => goTo('home')}
+          onExit={() => {
+            stripLocationHash();
+            goTo('home');
+          }}
           onStartOwn={() => startNew()}
           onKeepCopy={(r) => {
             const copy: Round = { ...r, updatedAt: Date.now() };
             persistRound(copy);
+            setPlayBack('home');
             load(copy);
             nav.replace(copy.status === 'finished' ? 'results' : 'play');
           }}
@@ -1572,7 +1746,7 @@ export default function App() {
           onBackToPlay={() => nav.replace('play')}
           unkept={unkept}
           onKeep={keep}
-          onTrip={openTrip}
+          onTrip={(id) => openTrip(id, 'results')}
           onStandings={() => {
             setStandingsBack('results');
             goTo('standings');
@@ -1582,52 +1756,50 @@ export default function App() {
           onEvent={() => round.event?.code && openEvent(round.event.code)}
         />
       )}
-      </Suspense>
+          </Suspense>
+        </ErrorBoundary>
     </>
   );
 
   return (
-    <>
+    <NavContext.Provider value={nav as Navigator<string>}>
       {/* Under an arriving link the screens stay as they were, out of reach:
           inert takes them out of the tab order and, with aria-hidden, out of
           what a screen reader reads, while ArrivalLayer covers them. */}
       <div className="app" inert={covered} aria-hidden={covered || undefined}>
-        {/* Mounted in every state, and always the first child, so it is one
-            instance throughout: it registers the service worker on every
-            load, and when a link arrives on an open app it already knows the
-            registration and can ask for the update at once. Its banner stays
-            hidden while a round is being scored and while a link is on
-            screen; on an idle Home a new build is applied without asking.
-            With a link on screen it is never told idle, as before, when it
-            was not mounted under one at all, or stood with idle unset on
-            "Updating Trunk…". */}
-        <UpdatePrompt
-          suppressed={view === 'play' || incoming !== null}
-          idle={idle && incoming === null}
-          view={view}
-          linkWaiting={waitingLink !== null}
-          checkNow={checkNow}
-          onNoUpdate={(why) => {
-            if (!waitingLink) return;
-            dropLink();
-            const message =
-              navigator.onLine === false
-                ? OFFLINE_LINK
-                : why === 'failed'
-                  ? UNCHECKED_LINK
-                  : waitingLink.fallback;
-            if (message) setIncoming({ state: 'failed', message });
-            else dismiss();
-          }}
-        />
-        {screensShown ? screens : arrivingScreen()}
+        {/* Mounted on web views so the service worker registers on every load,
+            and never mounted in native. */}
+        {!isNative() && (
+          <UpdatePrompt
+            suppressed={view === 'play' || incoming !== null}
+            idle={idle && incoming === null}
+            view={view}
+            linkWaiting={waitingLink !== null}
+            checkNow={checkNow}
+            onNoUpdate={(why) => {
+              if (!waitingLink) return;
+              dropLink();
+              const message =
+                navigator.onLine === false
+                  ? OFFLINE_LINK
+                  : why === 'failed'
+                    ? UNCHECKED_LINK
+                    : waitingLink.fallback;
+              if (message) setIncoming({ state: 'failed', message });
+              else dismiss();
+            }}
+          />
+        )}
+        {screensShown ? screens : <ErrorBoundary onResetHome={resetToHome}>{arrivingScreen()}</ErrorBoundary>}
       </div>
       {incoming && screensShown && (
         <ArrivalLayer step={incoming.state} currentScreen={currentScreen} onBack={backOut}>
-          <div className="app">{arrivingScreen()}</div>
+          <div className="app">
+            <ErrorBoundary onResetHome={resetToHome}>{arrivingScreen()}</ErrorBoundary>
+          </div>
         </ArrivalLayer>
       )}
-    </>
+    </NavContext.Provider>
   );
 }
 

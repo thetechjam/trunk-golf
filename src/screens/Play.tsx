@@ -22,10 +22,10 @@ import { courseHandicapFor, netDoubleBogey, usesHandicaps } from '../games/handi
 import { getSettings } from '../storage';
 import { useWakeLock } from '../useWakeLock';
 import { GearIcon, PencilIcon } from '../icons';
-import { SettingsSheet } from '../components/SettingsSheet';
 import { EditHandicaps } from '../components/EditHandicaps';
 import { EditGames } from '../components/EditGames';
 import { LiveRoomSheet, SendRound } from '../lazyScreens';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { stampScoreDiff, useLiveSync } from '../liveSync';
 import {
   cellState,
@@ -41,13 +41,14 @@ import {
 
 type PlayMode = 'hole' | 'board' | 'card';
 
-/** The last change made on the Card, for its Undo row. */
-interface CardEdit {
+/** The last score change made, for the foot's 1-step Undo row. */
+interface ScoreEdit {
+  source: 'card' | 'hole';
   holeNumber: number;
   playerId: string;
   before: CellState;
   after: CellState;
-  /** When it was made (Date.now()), for the double-tap guard. */
+  /** When it was made (Date.now()), for the Card sheet double-tap guard. */
   at: number;
   /** Undone already: the row says so, with no button. */
   undone?: boolean;
@@ -100,7 +101,7 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
   const [showGames, setShowGames] = useState(false);
   const [showLive, setShowLive] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
-  const [cardEdit, setCardEdit] = useState<CardEdit | null>(null);
+  const [lastEdit, setLastEdit] = useState<ScoreEdit | null>(null);
   const toastRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -124,18 +125,21 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
   // The "back to" line goes by itself. It holds focus after Undo, so hand
   // focus to the title first rather than let it fall to the page.
   useEffect(() => {
-    if (!cardEdit?.undone) return;
+    if (!lastEdit?.undone) return;
     const t = setTimeout(() => {
       if (toastRef.current?.contains(document.activeElement))
         titleRef.current?.focus({ preventScroll: true });
-      setCardEdit(null);
+      setLastEdit(null);
     }, UNDONE_TOAST_MS);
     return () => clearTimeout(t);
-  }, [cardEdit]);
+  }, [lastEdit]);
 
   /** A Card edit landed a moment ago, so this tap is likely a double-tap's second. */
   const justEdited = () =>
-    cardEdit != null && !cardEdit.undone && Date.now() - cardEdit.at < EDIT_GUARD_MS;
+    lastEdit != null &&
+    lastEdit.source === 'card' &&
+    !lastEdit.undone &&
+    Date.now() - lastEdit.at < EDIT_GUARD_MS;
 
   // Keep screen awake is set in the sheet now, so re-read it on close: the lock
   // itself lives here, for as long as Play is mounted, and has to follow.
@@ -160,7 +164,7 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
   const [dir, setDir] = useState<'next' | 'prev'>('next');
   const go = (next: number) => {
     setWarn(null);
-    setCardEdit(null);
+    setLastEdit(null);
     const clamped = Math.max(0, Math.min(round.holes.length - 1, next));
     setDir(clamped >= idx ? 'next' : 'prev');
     setIdx(clamped);
@@ -185,11 +189,6 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
     if (pickedUp(round, holeNumber, playerId))
       next.pickups = pickupsWith(round, holeNumber, playerId, false);
     return next;
-  };
-
-  const setScoreAt = (holeNumber: number, playerId: string, value: number | null) => {
-    setWarn(null);
-    commitChange(scoredAt(holeNumber, playerId, value));
   };
 
   /**
@@ -217,7 +216,15 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
 
   const togglePickup = (playerId: string) => {
     setWarn(null);
-    commitChange(pickupAt(hole.number, playerId));
+    const before = cellState(round, hole.number, playerId);
+    const next = pickupAt(hole.number, playerId);
+    const after = cellState(next, hole.number, playerId);
+    commitChange(next);
+    if ((before.score != null || before.x) && !sameCell(before, after)) {
+      setLastEdit({ source: 'hole', holeNumber: hole.number, playerId, before, after, at: Date.now() });
+    } else {
+      setLastEdit(null);
+    }
   };
 
   /**
@@ -230,29 +237,39 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
     if (sameCell(before, after)) return;
     setWarn(null);
     commitChange(next);
-    setCardEdit({ holeNumber, playerId, before, after, at: Date.now() });
+    setLastEdit({ source: 'card', holeNumber, playerId, before, after, at: Date.now() });
   };
 
   /** Put back that one cell, on the round as it is now. */
-  const undoCardEdit = () => {
-    if (!cardEdit || justEdited()) return;
-    commitChange(restoreCell(round, cardEdit.holeNumber, cardEdit.playerId, cardEdit.before));
-    setCardEdit({ ...cardEdit, undone: true });
+  const undoEdit = () => {
+    if (!lastEdit || justEdited()) return;
+    commitChange(restoreCell(round, lastEdit.holeNumber, lastEdit.playerId, lastEdit.before));
+    setLastEdit({ ...lastEdit, undone: true });
     // The button just pressed goes away; keep focus where the news is.
     toastRef.current?.focus({ preventScroll: true });
   };
 
-  const editName = cardEdit
-    ? (round.players.find((p) => p.id === cardEdit.playerId)?.name ?? '')
+  const editName = lastEdit
+    ? (round.players.find((p) => p.id === lastEdit.playerId)?.name ?? '')
     : '';
-  const editSaid = !cardEdit
+  const editSaid = !lastEdit
     ? ''
-    : cardEdit.undone
-      ? undoneText(editName, cardEdit.holeNumber, cardEdit.before)
-      : editSpoken(editName, cardEdit.holeNumber, cardEdit.before, cardEdit.after);
+    : lastEdit.undone
+      ? undoneText(editName, lastEdit.holeNumber, lastEdit.before)
+      : editSpoken(editName, lastEdit.holeNumber, lastEdit.before, lastEdit.after);
 
-  const setScore = (playerId: string, value: number | null) =>
-    setScoreAt(hole.number, playerId, value);
+  const setScore = (playerId: string, value: number | null) => {
+    setWarn(null);
+    const before = cellState(round, hole.number, playerId);
+    const next = scoredAt(hole.number, playerId, value);
+    const after = cellState(next, hole.number, playerId);
+    commitChange(next);
+    if ((before.score != null || before.x) && !sameCell(before, after)) {
+      setLastEdit({ source: 'hole', holeNumber: hole.number, playerId, before, after, at: Date.now() });
+    } else {
+      setLastEdit(null);
+    }
+  };
 
   const setPresses = (presses: number[]) => commitChange({ ...round, presses });
   const setPar = (holeNumber: number, par: number) =>
@@ -492,7 +509,9 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
                 round.live?.code
                   ? liveStatus === 'offline'
                     ? ' active offline'
-                    : ' active'
+                    : liveStatus === 'expired'
+                      ? ' expired'
+                      : ' active'
                   : ''
               }`}
               onClick={() => setShowLive(true)}
@@ -500,12 +519,14 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
                 round.live?.code
                   ? liveStatus === 'offline'
                     ? 'Live link (offline, queued)'
-                    : 'Live link active'
+                    : liveStatus === 'expired'
+                      ? 'Live link expired'
+                      : 'Live link active'
                   : 'Share live link'
               }
             >
               <span className="live-dot" aria-hidden="true" />
-              Live
+              {round.live?.code && liveStatus === 'expired' ? 'Expired' : 'Live'}
             </button>
             <button className="btn-ghost" onClick={tryFinish}>
               Finish
@@ -532,7 +553,7 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
               aria-pressed={mode === m}
               onClick={() => {
                 setMode(m);
-                setCardEdit(null);
+                setLastEdit(null);
               }}
             >
               {m === 'hole' ? 'Hole' : m === 'board' ? 'Board' : 'Card'}
@@ -561,7 +582,7 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
           settlement={liveSettlement}
           onOpenMoney={() => {
             setMode('board');
-            setCardEdit(null);
+            setLastEdit(null);
             if (window.scrollY > 0) window.scrollTo({ top: 0 });
           }}
         />
@@ -578,6 +599,7 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
           holeComplete={holeComplete}
           holePartial={holePartial}
           onGo={go}
+          onNext={tryNext}
           onScore={setScore}
           onPickup={togglePickup}
           onWolf={setWolf}
@@ -590,7 +612,7 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
           }
           onOpenBoard={() => {
             setMode('board');
-            setCardEdit(null);
+            setLastEdit(null);
             if (window.scrollY > 0) window.scrollTo({ top: 0 });
           }}
         />
@@ -600,11 +622,18 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
         <>
           {/* Only worth a row once there are three cards to choose between. */}
           {jumpTargets.length >= 3 && <BoardJump targets={jumpTargets} />}
-          {showMoney && <MoneyBoard round={round} onChange={commitChange} />}
+          {showMoney && (
+            <MoneyBoard
+              round={round}
+              onChange={commitChange}
+              onEditHandicaps={() => setShowHcp(true)}
+            />
+          )}
           <section className="boards">
             {round.options.league ? (
               <LeagueBoard
                 round={round}
+                onEditHandicaps={() => setShowHcp(true)}
                 onSetHandicap={(id, n) => commitChange(setFirstNightHandicap(round, id, n))}
                 onSetEnded={(ended) => {
                   const league = { ...round.options.league! };
@@ -626,16 +655,20 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
             )}
             {scramble && <ScrambleBoard round={round} />}
           </section>
-          <div className="board-footer-edits">
-            <button className="btn-ghost edit-hcp" onClick={() => setShowHcp(true)}>
-              <PencilIcon size={16} /> Edit handicaps
-            </button>
-            {canEditGames(round) && (
-              <button className="btn-ghost edit-hcp" onClick={() => setShowGames(true)}>
-                <PencilIcon size={16} /> Edit games
-              </button>
-            )}
-          </div>
+          {(!showMoney && !round.options.league) || canEditGames(round) ? (
+            <div className="board-footer-edits">
+              {!showMoney && !round.options.league && (
+                <button className="btn-ghost edit-hcp" onClick={() => setShowHcp(true)}>
+                  <PencilIcon size={16} /> Edit handicaps
+                </button>
+              )}
+              {canEditGames(round) && (
+                <button className="btn-ghost edit-hcp" onClick={() => setShowGames(true)}>
+                  <PencilIcon size={16} /> Edit games
+                </button>
+              )}
+            </div>
+          ) : null}
         </>
       )}
 
@@ -694,22 +727,22 @@ export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent 
         )}
         {/* Mounted always, so the change is heard on the first edit too. */}
         <p role="status" className="sr-only">
-          {mode === 'card' ? editSaid : ''}
+          {lastEdit && lastEdit.source === mode ? editSaid : ''}
         </p>
-        {mode === 'card' && cardEdit && (
+        {lastEdit && lastEdit.source === mode && (
           // A row in the foot, not a floating toast: it must never cover the
           // button under it (see 14-new-round.css).
           <div className="edit-toast" ref={toastRef} tabIndex={-1}>
             <span aria-hidden="true">
-              {cardEdit.undone
-                ? undoneText(editName, cardEdit.holeNumber, cardEdit.before)
-                : editText(editName, cardEdit.holeNumber, cardEdit.before, cardEdit.after)}
+              {lastEdit.undone
+                ? undoneText(editName, lastEdit.holeNumber, lastEdit.before)
+                : editText(editName, lastEdit.holeNumber, lastEdit.before, lastEdit.after)}
             </span>
-            {!cardEdit.undone && (
+            {!lastEdit.undone && (
               <button
                 className="edit-toast-undo"
-                onClick={undoCardEdit}
-                aria-label={undoLabel(editName, cardEdit.holeNumber, cardEdit.before)}
+                onClick={undoEdit}
+                aria-label={undoLabel(editName, lastEdit.holeNumber, lastEdit.before)}
               >
                 Undo
               </button>

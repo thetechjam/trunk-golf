@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Player, SavedCrew } from '../../types';
 import { IndexWarning } from './IndexWarning';
 import { formatHandicap } from '../../games/handicap';
@@ -45,6 +45,45 @@ const SCORE_ESTIMATES = [
   { label: 'Shoots ~105+', hcp: 30 },
 ] as const;
 
+/** Two-tap delete for compact pill buttons that do not size to .del-face. */
+export function PillDeleteButton({
+  label,
+  onDelete,
+}: {
+  label: string;
+  onDelete: () => void;
+}) {
+  const [armed, setArmed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!armed) return;
+    timer.current = setTimeout(() => setArmed(false), 3000);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [armed]);
+
+  return (
+    <button
+      type="button"
+      className={`saved-crew-del${armed ? ' armed' : ''}`}
+      aria-label={armed ? `Tap again to delete ${label}` : `Delete ${label}`}
+      onBlur={() => setArmed(false)}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onDelete();
+        } else {
+          setArmed(true);
+        }
+      }}
+    >
+      {armed ? 'Delete?' : '×'}
+    </button>
+  );
+}
+
 /** The Players card at the top of New Round. */
 export function PlayersSection({
   players,
@@ -65,12 +104,16 @@ export function PlayersSection({
   indexWaiting,
 }: Props) {
   const [showEstimator, setShowEstimator] = useState(false);
+  const [estimateTargetId, setEstimateTargetId] = useState<string | null>(null);
   const [savingCrew, setSavingCrew] = useState(false);
   const [crewName, setCrewName] = useState('');
   const namedCount = players.filter((p) => p.name.trim()).length;
   /** The seat row `i` takes in the round: how many named rows sit above it. */
   const seatOf = (i: number) => players.slice(0, i).filter((p) => p.name.trim()).length;
-  const estimateTarget = players.find((p) => p.handicap == null) ?? players[players.length - 1];
+  const defaultTarget =
+    players.find((p) => (rated ? p.index == null && p.handicap == null : p.handicap == null)) ??
+    players[players.length - 1];
+  const estimateTarget = players.find((p) => p.id === estimateTargetId) ?? defaultTarget;
 
   return (
     <section className="card">
@@ -130,14 +173,10 @@ export function PlayersSection({
                 {c.name} <span className="saved-crew-n">{c.members.length}</span>
               </button>
               {onDeleteCrew && (
-                <button
-                  type="button"
-                  className="saved-crew-del"
-                  aria-label={`Delete saved crew ${c.name}`}
-                  onClick={() => onDeleteCrew(c.id)}
-                >
-                  ×
-                </button>
+                <PillDeleteButton
+                  label={`saved crew ${c.name}`}
+                  onDelete={() => onDeleteCrew(c.id)}
+                />
               )}
             </span>
           ))}
@@ -253,7 +292,7 @@ export function PlayersSection({
         <button type="button" className="add player-action-btn add-player-btn" onClick={onAdd}>
           + Add player
         </button>
-        {showNet && !rated && estimateTarget && (
+        {showNet && estimateTarget && (
           <button
             type="button"
             className={`player-action-btn est-hcp-btn${showEstimator ? ' active' : ''}`}
@@ -266,10 +305,34 @@ export function PlayersSection({
         <RecentChips recent={recent} onAdd={onAddFromRoster} />
       </div>
       {indexWaiting && <IndexWarning />}
-      {showNet && !rated && estimateTarget && showEstimator && (
+      {showNet && estimateTarget && showEstimator && (
         <div className="hcp-est-body">
+          {players.length > 1 && (
+            <div
+              className="hcp-est-chips"
+              role="group"
+              aria-label="Player to estimate"
+              style={{ marginBottom: 8 }}
+            >
+              {players.map((p, i) => {
+                const label = p.name.trim() || `Player ${i + 1}`;
+                const active = p.id === estimateTarget.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`pack-chip${active ? ' active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setEstimateTargetId(p.id)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="hcp-est-note">
-            Tap typical 18-hole score for{' '}
+            Tap typical 18-hole score to estimate {rated ? 'Index' : 'handicap'} for{' '}
             <strong>
               {estimateTarget.name.trim() || `Player ${players.indexOf(estimateTarget) + 1}`}
             </strong>
@@ -285,7 +348,12 @@ export function PlayersSection({
                 key={est.hcp}
                 type="button"
                 className="chip hcp-est-chip"
-                onClick={() => onUpdate(estimateTarget.id, { handicap: est.hcp })}
+                onClick={() =>
+                  onUpdate(
+                    estimateTarget.id,
+                    rated ? { index: est.hcp, handicap: undefined } : { handicap: est.hcp }
+                  )
+                }
               >
                 {est.label} → {est.hcp}
               </button>

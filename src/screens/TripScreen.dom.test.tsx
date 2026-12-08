@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { todayIso } from '../roundDate';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -46,7 +46,10 @@ const show = (onOpenRound: (r: Round) => void = () => {}) =>
   render(<TripScreen tripId="t1" onBack={() => {}} onOpenRound={onOpenRound} />);
 
 beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('Trip screen', () => {
   it('settles the whole trip with one set of payments', () => {
@@ -537,6 +540,43 @@ describe('trip writes the phone refuses', () => {
       expect(alert).not.toMatch(/storage is full/);
     } finally {
       setBackend(previous);
+    }
+  });
+});
+
+describe('Ryder Cup confirmation and clipboard errors', () => {
+  it('requires two taps to turn off Ryder Cup', async () => {
+    const user = userEvent.setup();
+    store([round('a', { Al: 3, Bo: 5 }), round('b', { Al: 5, Bo: 3 })]);
+    show();
+
+    await user.click(screen.getByRole('button', { name: /Track a Ryder Cup team match/ }));
+    expect(screen.getByRole('region', { name: 'Ryder Cup standings' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Turn off Ryder Cup' }));
+    expect(screen.getByRole('region', { name: 'Ryder Cup standings' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Tap again to turn off Ryder Cup' }));
+    expect(screen.queryByRole('region', { name: 'Ryder Cup standings' })).toBeNull();
+  });
+
+  it('shows inline error feedback when clipboard.writeText fails', async () => {
+    const user = userEvent.setup();
+    const origShare = navigator.share;
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+    try {
+      store([round('a', { Al: 3, Bo: 5 })]);
+      show();
+      await user.click(screen.getByRole('button', { name: 'Send text' }));
+      expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t copy to clipboard/i);
+    } finally {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: origShare });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
     }
   });
 });

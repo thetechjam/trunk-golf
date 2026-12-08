@@ -10,8 +10,8 @@ import { MAX_EVENT_BUY_IN } from '../numberInput';
 import { SetupRow } from '../components/SetupRow';
 import { StakeInput } from '../components/StakeInput';
 import { RecentChips } from '../components/RosterChips';
-import { SettingsSheet } from '../components/SettingsSheet';
 import { SendRound } from '../lazyScreens';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { GearIcon, XIcon } from '../icons';
 import { buildRoster, type RosterEntry } from '../roster';
 import { nameKey, peopleOn } from '../people';
@@ -95,6 +95,8 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
   // being typed, not a mistake, and saying so would be nagging.
   const [tried, setTried] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [confirmBack, setConfirmBack] = useState(false);
   const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
     course: Boolean(event && !event.template),
   }));
@@ -115,6 +117,11 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
     saveFavorite,
     removeCourse,
   } = useCourse({ openRow, setError, initial: initialCourse });
+
+  const editCourse: typeof dispatch = (action) => {
+    if (action.type !== 'clearNote') setDirty(true);
+    dispatch(action);
+  };
 
   // Read once, as New Round does, so the chips cannot shift mid-typing.
   const [savedRounds, setSavedRounds] = useState(() => listRounds());
@@ -137,10 +144,12 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
   const target = [lastTeam, ...teams.keys()].find((i) => teams[i]?.members.some((m) => !m.trim()));
   const recent = target === undefined ? [] : roster.filter((e) => !inForm.has(nameKey(e.name)));
 
-  const setMember = (ti: number, mi: number, value: string) =>
+  const setMember = (ti: number, mi: number, value: string) => {
+    setDirty(true);
     setTeams((ts) =>
       ts.map((t, i) => (i === ti ? { ...t, members: t.members.map((m, j) => (j === mi ? value : m)) } : t))
     );
+  };
 
   const addFromRoster = (e: RosterEntry) => {
     if (target === undefined) return;
@@ -150,12 +159,14 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
 
   const addTeam = () => {
     if (teams.length >= MAX_TEAMS) return;
+    setDirty(true);
     setTeams((ts) => [...ts, newTeam()]);
     setLastTeam(teams.length);
   };
 
   const removeTeam = (ti: number) => {
     if (teams.length <= 1) return;
+    setDirty(true);
     setTeams((ts) => ts.filter((_, i) => i !== ti));
     setLastTeam((l) => (l === ti ? 0 : l > ti ? l - 1 : l));
   };
@@ -257,7 +268,11 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
   return (
     <div className="screen setup">
       <header className="bar">
-        <button className="btn-ghost icon back" onClick={onCancel} aria-label="Back">
+        <button
+          className="btn-ghost icon back"
+          onClick={() => (dirty ? setConfirmBack(true) : onCancel())}
+          aria-label="Back"
+        >
           ‹
         </button>
         <h1 tabIndex={-1}>Scramble</h1>
@@ -265,6 +280,20 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
           <GearIcon size={20} />
         </button>
       </header>
+
+      {confirmBack && (
+        <div className="same-person" role="alert">
+          <p>Discard your changes and leave scramble setup?</p>
+          <div className="same-person-actions">
+            <button type="button" className="btn-secondary" onClick={onCancel}>
+              Discard &amp; leave
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(false)}>
+              Keep editing
+            </button>
+          </div>
+        </div>
+      )}
 
       {event && (
         <p className="hint-inline event-hint">
@@ -329,9 +358,10 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
               <span>Team name (optional)</span>
               <input
                 value={t.name}
-                onChange={(e) =>
-                  setTeams((ts) => ts.map((x, i) => (i === ti ? { ...x, name: e.target.value } : x)))
-                }
+                onChange={(e) => {
+                  setDirty(true);
+                  setTeams((ts) => ts.map((x, i) => (i === ti ? { ...x, name: e.target.value } : x)));
+                }}
                 autoComplete="off"
                 placeholder={defaultTeamName(named(t), ti)}
                 aria-label={`Name of ${label} (optional)`}
@@ -364,11 +394,23 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
         >
           <CourseSection
             course={cs.course}
-            onCourse={(name) => dispatch({ type: 'course', name })}
-            onPick={loadFromApi}
-            onScan={loadFromScan}
+            onCourse={(name) => {
+              setDirty(true);
+              dispatch({ type: 'course', name });
+            }}
+            onPick={(c) => {
+              setDirty(true);
+              loadFromApi(c);
+            }}
+            onScan={(c) => {
+              setDirty(true);
+              loadFromScan(c);
+            }}
             courses={courses}
-            onLoad={loadCourse}
+            onLoad={(c) => {
+              setDirty(true);
+              loadCourse(c);
+            }}
             onSend={setSendingCourse}
             onRemove={removeCourse}
             note={cs.savedNote?.row === 'course' ? cs.savedNote.text : null}
@@ -385,7 +427,7 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
           <HolesSection
             state={cs}
             derived={derived}
-            dispatch={dispatch}
+            dispatch={editCourse}
             onSave={saveFavorite}
             indexWaiting={false}
             withRating={false}
@@ -405,7 +447,10 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
                 <button
                   key={h.number}
                   className={`seg-btn${start === h.number ? ' active' : ''}`}
-                  onClick={() => setStartHole(h.number)}
+                  onClick={() => {
+                    setDirty(true);
+                    setStartHole(h.number);
+                  }}
                   aria-pressed={start === h.number}
                   aria-label={`Start on hole ${h.number}`}
                 >
@@ -432,7 +477,10 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
                     <button
                       key={n ?? 'none'}
                       className={`seg-btn${minDrives === n ? ' active' : ''}`}
-                      onClick={() => setMinDrives(n)}
+                      onClick={() => {
+                        setDirty(true);
+                        setMinDrives(n);
+                      }}
                       aria-pressed={minDrives === n}
                       aria-label={n ? `At least ${n} tee shot${n > 1 ? 's' : ''} each` : 'No minimum'}
                     >
@@ -474,7 +522,10 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
                       inputMode="decimal"
                       value={stake ?? ''}
                       placeholder="0"
-                      onChange={(e) => setStake(e.target.value === '' ? undefined : Number(e.target.value))}
+                      onChange={(e) => {
+                        setDirty(true);
+                        setStake(e.target.value === '' ? undefined : Number(e.target.value));
+                      }}
                     />
                     <span className="per">per team</span>
                   </span>

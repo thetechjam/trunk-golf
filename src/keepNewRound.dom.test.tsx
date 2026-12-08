@@ -208,6 +208,7 @@ describe('a course link arriving over New Round', () => {
     expect(localStorage.getItem('press.courses.v1')).toContain('Torrey Pines South');
     // The link's history entry is New Round's: its Back still goes Home.
     await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
     expect(await screen.findByRole('button', { name: 'Start New Round' })).toBeTruthy();
   });
 });
@@ -306,6 +307,7 @@ describe('a link from a newer Trunk arriving over New Round', () => {
 
     // It is taken on Home, where nothing is lost.
     await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 });

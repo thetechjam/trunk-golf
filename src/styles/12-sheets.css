@@ -210,8 +210,8 @@
   top: -16px;
   z-index: 4;
   background: var(--card);
-  margin: 0 -16px;
-  padding: 6px 16px 10px;
+  margin: 0 calc(-16px - env(safe-area-inset-right)) 0 calc(-16px - env(safe-area-inset-left));
+  padding: 6px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -278,10 +278,16 @@
   padding: 0;
   border-radius: var(--r-pill);
   background: var(--line);
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border: 1px solid var(--control-line);
   position: relative;
   cursor: pointer;
   transition: background var(--swap) ease, border-color var(--swap) ease;
+}
+/* Expands hit area to 52x44px while preserving the 52x32px track geometry. */
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 .switch::after {
   content: '';
@@ -301,6 +307,10 @@
 .switch:checked {
   background: var(--green-600);
   border-color: var(--green-ink);
+}
+:root.dark .switch:checked {
+  background: var(--green-500);
+  border-color: var(--fairway);
 }
 .switch:checked::after {
   transform: translate(20px, -50%);
@@ -491,7 +501,7 @@
   font: inherit;
   color: var(--ink);
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--r-md);
   padding: 10px;
   width: 100%;
@@ -499,6 +509,10 @@
 .fb-text {
   resize: vertical;
   min-height: 96px;
+}
+.fb-text:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .fb-status {
   margin: 0;

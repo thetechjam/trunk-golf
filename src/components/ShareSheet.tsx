@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Round } from '../types';
 import { Sheet } from './Sheet';
 import { ShareQr } from './ShareQr';
@@ -59,6 +59,9 @@ export function ShareSheet({ round, summary, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const tabsId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Cache rendered PNG blobs + object URLs per format so switching tabs/formats
   // is instant and tapping Share reuses the preview with zero delay.
@@ -118,20 +121,27 @@ export function ShareSheet({ round, summary, onClose }: Props) {
     try {
       // Omit `title`: iOS Messages and other share targets append `title` as
       // extra text alongside the payload.
-      if (navigator.share) return void (await navigator.share({ text: summary }));
-    } catch {
+      if (navigator.share) {
+        await navigator.share({ text: summary });
+        setCopyError(null);
+        return;
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
       /* fall through to clipboard */
     }
     try {
       await navigator.clipboard.writeText(summary);
+      setCopyError(null);
     } catch {
-      /* nothing else to try */
+      setCopyError('Couldn’t copy to clipboard — check browser permissions.');
     }
   };
 
   const copySummary = async () => {
     try {
       await navigator.clipboard.writeText(summary);
+      setCopyError(null);
       setCopiedText(true);
       setTimeout(() => setCopiedText(false), 2000);
     } catch {
@@ -190,34 +200,67 @@ export function ShareSheet({ round, summary, onClose }: Props) {
   const send = async (url: string) => {
     const wasCopied = await sendLink(url);
     setCopiedLink(wasCopied);
-    if (wasCopied) setTimeout(() => setCopiedLink(false), 2000);
+    if (wasCopied) {
+      setCopyError(null);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } else if (typeof navigator.share !== 'function') {
+      setCopyError('Couldn’t copy the link to clipboard — check browser permissions.');
+    }
+  };
+
+  const tabs: { id: ShareTab; label: string }[] = [
+    { id: 'recap', label: 'Image & Text' },
+    { id: 'link', label: 'Send Round' },
+  ];
+
+  const onTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next == null) return;
+    e.preventDefault();
+    setCopyError(null);
+    setTab(tabs[next].id);
+    tabRefs.current[next]?.focus();
   };
 
   return (
     <Sheet title="Share" onClose={onClose}>
       <div className="seg share-mode-tabs" role="tablist" aria-label="Share mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'recap'}
-          className={`seg-btn${tab === 'recap' ? ' active' : ''}`}
-          onClick={() => setTab('recap')}
-        >
-          Image &amp; Text
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'link'}
-          className={`seg-btn${tab === 'link' ? ' active' : ''}`}
-          onClick={() => setTab('link')}
-        >
-          Send Round
-        </button>
+        {tabs.map((t, idx) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            id={`${tabsId}-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            aria-controls={`${tabsId}-panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            className={`seg-btn${tab === t.id ? ' active' : ''}`}
+            onClick={() => {
+              setCopyError(null);
+              setTab(t.id);
+            }}
+            onKeyDown={(e) => onTabKeyDown(e, idx)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {tab === 'recap' ? (
-        <div className="share-panel">
+        <div
+          className="share-panel"
+          role="tabpanel"
+          id={`${tabsId}-panel-recap`}
+          aria-labelledby={`${tabsId}-tab-recap`}
+        >
           <div className="seg small share-format-seg" role="group" aria-label="Image format">
             {FORMATS.map((f) => (
               <button
@@ -271,9 +314,19 @@ export function ShareSheet({ round, summary, onClose }: Props) {
           >
             {copiedText ? 'Copied text summary' : 'Copy text summary'}
           </button>
+          {copyError && (
+            <p className="warn-banner" role="alert">
+              {copyError}
+            </p>
+          )}
         </div>
       ) : (
-        <div className="share-panel share-link-panel">
+        <div
+          className="share-panel share-link-panel"
+          role="tabpanel"
+          id={`${tabsId}-panel-link`}
+          aria-labelledby={`${tabsId}-tab-link`}
+        >
           {state.kind === 'working' && <p className="send-note">Building the link…</p>}
           {state.kind === 'failed' && (
             <p className="send-note">
@@ -302,6 +355,11 @@ export function ShareSheet({ round, summary, onClose }: Props) {
               >
                 {copiedLink ? 'Copied to clipboard' : 'Send round link'}
               </button>
+              {copyError && (
+                <p className="warn-banner" role="alert">
+                  {copyError}
+                </p>
+              )}
               <p className="send-note quiet">
                 The whole round is inside the link — nothing is uploaded, and it opens with no
                 signal. They can keep it and settle from it. The link is compressed, not encrypted:

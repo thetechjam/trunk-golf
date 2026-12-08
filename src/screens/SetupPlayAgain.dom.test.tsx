@@ -74,7 +74,7 @@ afterEach(() => {
 describe('remembered course', () => {
   it('leaves a first round exactly as it was: no course, two blank players', () => {
     render(<Setup onCancel={() => {}} onStart={() => {}} />);
-    expect(summaryOf('Course')).toBe('Not set');
+    expect(summaryOf('Course')).toBe('Search, nearby, or scan card');
     expect(names()).toEqual(['', '']);
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByText(/Same course as last time/)).toBeNull();
@@ -104,7 +104,7 @@ describe('remembered course', () => {
   it('does not remember a course when the last regular round had none', () => {
     store([round({ id: 'new', course: undefined }), round({ id: 'old' })]);
     render(<Setup onCancel={() => {}} onStart={() => {}} />);
-    expect(summaryOf('Course')).toBe('Not set');
+    expect(summaryOf('Course')).toBe('Search, nearby, or scan card');
   });
 
   it('“Play somewhere else” clears it back to a blank course and goes to the search field', async () => {
@@ -116,7 +116,7 @@ describe('remembered course', () => {
     expect(screen.getByText(/Same course as last time/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Play somewhere else' }));
-    expect(summaryOf('Course')).toBe('Not set');
+    expect(summaryOf('Course')).toBe('Search, nearby, or scan card');
     expect(screen.queryByText(/Same course as last time/)).toBeNull();
     expect(rowHead('Course').getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(document.querySelector('.course-search input'));
@@ -145,7 +145,7 @@ describe('remembered course', () => {
     // The way out is still there, and clears the old card.
     await user.click(screen.getByRole('button', { name: 'Play somewhere else' }));
     expect(screen.queryByText(/Pars and ratings are still from/)).toBeNull();
-    expect(summaryOf('Course')).toBe('Not set');
+    expect(summaryOf('Course')).toBe('Search, nearby, or scan card');
     expect(document.activeElement).toBe(input);
 
     // Typing the old name back does not bring the note back: the card is gone.
@@ -241,14 +241,14 @@ describe('play again', () => {
     expect(screen.getByText(/^Same players and games as last time/).textContent).toBe(
       'Same players and games as last time. Change anything, then start.'
     );
-    expect(summaryOf('Course')).toBe('Not set');
+    expect(summaryOf('Course')).toBe('Search, nearby, or scan card');
   });
 
   it('does not promise a course it cannot load (a seven-hole round from a link)', () => {
     render(
       <Setup onCancel={() => {}} onStart={() => {}} again={round({ holes: realCard18().slice(0, 7) })} />
     );
-    expect(summaryOf('Course')).toBe('Not set');
+    expect(summaryOf('Course')).toBe('Search, nearby, or scan card');
     expect(screen.getByText(/^Same players and games as last time/)).toBeTruthy();
     expect(screen.queryByText(/course and games/)).toBeNull();
   });

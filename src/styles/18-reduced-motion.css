@@ -19,3 +19,68 @@
    does not inherit, so nulling .hole-dot leaves the pseudo-element — the thing
    that actually scales to 1.3 — still animating. The 1.3 end state stays; it
    marks the current hole and is information, not motion. */
+@media (prefers-reduced-motion: reduce) {
+  .del-face,
+  .share-face,
+  .view-tool,
+  .nav-arrow,
+  .round-main,
+  .hole-dot,
+  .hole-dot::before,
+  .round-del,
+  .saved-course-del,
+  .game-info-btn,
+  .sheet-close,
+  .btn-primary,
+  .play-foot .btn-primary.big,
+  .btn-secondary,
+  .bar .btn-ghost,
+  .saved-course-load,
+  .par-tile,
+  .resume-card,
+  .board-jump-chip,
+  .standings-link,
+  .trip-card,
+  .scr-btn,
+  .scr-chev,
+  .player-action-btn,
+  .league-strip.interactive,
+  .cup-bar-a {
+    transition: none;
+  }
+  .seg-btn,
+  .game-card,
+  .pack-chip {
+    transition: background-color var(--swap) ease, border-color var(--swap) ease,
+      color var(--swap) ease;
+  }
+  .seg-btn:active,
+  .view-tool:active,
+  .nav-arrow:active,
+  .game-card:active,
+  .round-main:active,
+  .hole-dot:active,
+  .round-del:active,
+  .saved-course-del:active,
+  .game-info-btn:active,
+  .sheet-close:active,
+  .btn-primary:active,
+  .btn-secondary:active,
+  .saved-course-load:active,
+  .par-tile:active,
+  .resume-card:active,
+  .standings-link:active,
+  .trip-card:active,
+  .scr-btn:active,
+  .pack-chip:active,
+  .player-action-btn:active,
+  .team-balance-btn:active,
+  .league-strip.interactive:active {
+    transform: none;
+  }
+  /* Higher specificity than the .bar .btn-ghost:active rule it overrides;
+     that one also sets border-color, which is a state cue and stays. */
+  .bar .btn-ghost:active {
+    transform: none;
+  }
+}

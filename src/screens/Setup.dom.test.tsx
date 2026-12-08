@@ -1606,3 +1606,210 @@ describe('deleting a saved course the phone refuses', () => {
     expect(JSON.parse(localStorage.getItem('press.courses.v1')!)).toHaveLength(1);
   });
 });
+
+describe('live game eligibility, Estimate HCP selector, Quick Setup feedback, and Back guard', () => {
+  it('annotates and disables player-count-incompatible games live', async () => {
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+    const names = document.querySelectorAll<HTMLInputElement>('input[placeholder^="Player"]');
+    await user.type(names[0], 'Al');
+    await user.type(names[1], 'Bo');
+    await openRow(user, 'Games');
+
+    const vegas = screen.getByRole('button', { name: 'Vegas' }) as HTMLButtonElement;
+    const sixes = screen.getByRole('button', { name: 'Sixes (6-6-6)' }) as HTMLButtonElement;
+    const wolf = screen.getByRole('button', { name: 'Wolf' }) as HTMLButtonElement;
+    expect(vegas.disabled).toBe(true);
+    expect(sixes.disabled).toBe(true);
+    expect(wolf.disabled).toBe(true);
+    expect(screen.getByText('Vegas needs at least 4 players.')).toBeTruthy();
+    expect(screen.getByText('Sixes (6-6-6) is a 4-player game.')).toBeTruthy();
+    expect(screen.getByText('Wolf needs at least 3 players.')).toBeTruthy();
+  });
+
+  it('lets Estimate HCP pick which player to estimate, including Index on a rated course', async () => {
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+    const names = document.querySelectorAll<HTMLInputElement>('input[placeholder^="Player"]');
+    await user.type(names[0], 'Al');
+    await user.type(names[1], 'Bo');
+
+    await user.click(screen.getByRole('button', { name: /Estimate HCP/ }));
+    const group = screen.getByRole('group', { name: 'Player to estimate' });
+    await user.click(within(group).getByRole('button', { name: 'Bo' }));
+    await user.click(screen.getByRole('button', { name: /Shoots ~85/ }));
+    expect((screen.getByLabelText('Handicap for Bo') as HTMLInputElement).value).toBe('12');
+
+    // Also remains usable when the course is rated, estimating Index instead.
+    await openRow(user, 'Holes & pars');
+    await user.type(screen.getByLabelText(/^Slope$/i), '125');
+    await user.type(screen.getByLabelText(/^Rating$/i), '72.0');
+    await user.click(within(group).getByRole('button', { name: 'Al' }));
+    await user.click(screen.getByRole('button', { name: /Shoots ~95/ }));
+    expect((screen.getByLabelText('Handicap Index for Al') as HTMLInputElement).value).toBe('22');
+  });
+
+  it('requires two taps to delete a saved crew', async () => {
+    localStorage.setItem(
+      'press.crews.v1',
+      JSON.stringify([
+        {
+          id: 'crew-1',
+          name: 'Saturday 4',
+          members: [{ name: 'Al' }, { name: 'Bo' }],
+          updatedAt: 1,
+        },
+      ])
+    );
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+
+    await user.click(screen.getByRole('button', { name: 'Delete saved crew Saturday 4' }));
+    expect(screen.getByRole('button', { name: /Load saved crew Saturday 4/ })).toBeTruthy();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Tap again to delete saved crew Saturday 4' })
+    );
+    expect(screen.queryByRole('button', { name: /Load saved crew Saturday 4/ })).toBeNull();
+  });
+
+  it('reports when Quick Setup course lookup misses or matches', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ courses: [] }) }) as Response)
+    );
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+
+    const qs = screen.getByRole('textbox', { name: 'Quick round setup' });
+    await user.type(qs, 'Al, Bo at Mystery Links, $5 skins');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toMatch(/Couldn’t find scorecard for “Mystery Links”/)
+    );
+  });
+
+  it('aborts nearby course fetch on unmount and confirms Back only when edited', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    let capturedSignal: AbortSignal | undefined;
+    const origGeo = navigator.geolocation;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (ok: (p: GeolocationPosition) => void) =>
+          ok({ coords: { latitude: 33.9, longitude: -117.2 } } as GeolocationPosition),
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            capturedSignal = init?.signal;
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          })
+      )
+    );
+
+    try {
+      const { unmount } = render(<Setup onCancel={onCancel} onStart={() => {}} />);
+      // Unmodified Back leaves in 1 tap.
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+
+      await openRow(user, 'Course');
+      await user.click(screen.getByRole('button', { name: /Use GPS — near you/ }));
+      await waitFor(() => expect(capturedSignal).toBeTruthy());
+      expect(capturedSignal!.aborted).toBe(false);
+
+      // Editing asks for confirmation before leaving.
+      await user.type(document.querySelector('.course-search input')!, 'Pebble');
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert').textContent).toContain('Discard your changes');
+      await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
+      expect(onCancel).toHaveBeenCalledTimes(2);
+
+      unmount();
+      expect(capturedSignal!.aborted).toBe(true);
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: origGeo });
+    }
+  });
+
+  it('defaults Event rounds to no group side games/$0, shows event pots, and allows starting without picking side games', async () => {
+    localStorage.setItem(
+      'press.rounds.v1',
+      JSON.stringify([
+        {
+          id: 'prev-round',
+          course: 'Pebble Beach',
+          date: '2026-12-01',
+          createdAt: 1,
+          updatedAt: 2,
+          players: [
+            { id: 'p1', name: 'Al' },
+            { id: 'p2', name: 'Bo' },
+          ],
+          holes: realCard18(),
+          games: ['skins', 'nassau'],
+          options: {
+            useNet: false,
+            stablefordMode: 'standard',
+            loneWolfMultiplier: 2,
+            blindWolfMultiplier: 3,
+            stakes: { skins: 5, nassau: 10 },
+          },
+          scores: {},
+          wolf: {},
+          status: 'finished',
+        } satisfies Round,
+      ])
+    );
+    const onStart = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Setup
+        event={{ name: 'Saturday Game', pots: { skins: 10, low: 5, net: true } }}
+        onCancel={() => {}}
+        onStart={onStart}
+      />
+    );
+
+    // Event banner states active pots clearly.
+    expect(screen.getByText(/Event pots: \$10 skins · \$5 low score · Net/)).toBeTruthy();
+
+    // Row is clearly labeled as optional group side games and does not inherit $5/$10 from last round.
+    const gamesRow = document
+      .querySelectorAll<HTMLElement>('.setup-row-head')
+      .values()
+      .find((el) => el.textContent?.includes('Group side games'))!;
+    expect(gamesRow).toBeTruthy();
+    expect(gamesRow.textContent).toContain('None (optional)');
+    expect(gamesRow.textContent).not.toContain('$5');
+    expect(gamesRow.textContent).not.toContain('$10');
+
+    // Handicap field remains accessible when the event pots are scored net.
+    expect(screen.getAllByLabelText(/Handicap|Index/).length).toBeGreaterThan(0);
+
+    // Opening the row explains that side games are separate from event pots.
+    await openRow(user, 'Group side games');
+    expect(
+      screen.getByText(/Optional side games just within your foursome — separate from the event pots/)
+    ).toBeTruthy();
+
+    // Can start directly with zero extra group side games (falls back to $0 strokePlay).
+    const names = document.querySelectorAll<HTMLInputElement>('input[placeholder^="Player"]');
+    await user.type(names[0], 'Al');
+    await user.type(names[1], 'Bo');
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    const started = onStart.mock.calls[0][0] as Round;
+    expect(started.games).toEqual(['strokePlay']);
+    expect(started.options.stakes).toEqual({});
+    expect(started.event).toEqual({ name: 'Saturday Game', pots: { skins: 10, low: 5, net: true } });
+  });
+});

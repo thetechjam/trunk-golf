@@ -1,7 +1,13 @@
 // Course search as the screen sees it: the live service first, the offline
 // course list when the live one cannot answer.
 
-import { searchCourses, fetchCourse, type CourseHit, type FetchedCourse } from './openGolfApi';
+import {
+  CourseRequestError,
+  searchCourses,
+  fetchCourse,
+  type CourseHit,
+  type FetchedCourse,
+} from './openGolfApi';
 import { loadSnapshot, searchSnapshot, fetchSnapshotCourse } from './snapshot';
 
 export interface CourseResults {
@@ -10,30 +16,66 @@ export interface CourseResults {
   offline: boolean;
 }
 
+const OUTAGE_COOLDOWN_MS = 30_000;
+const CACHE_TTL_MS = 5 * 60_000;
+const MAX_CACHE_ENTRIES = 50;
+
+let outageUntil = 0;
+let lastOutageError: unknown = null;
+const queryCache = new Map<string, { hits: CourseHit[]; expiresAt: number }>();
+
+/** For tests: clears the live query cache and 30s outage circuit-breaker. */
+export function resetFindCourses(): void {
+  outageUntil = 0;
+  lastOutageError = null;
+  queryCache.clear();
+}
+
 /**
  * Search live, and fall back to the offline list when:
  *
+ * - the browser is offline (`navigator.onLine === false`) or the 30s outage
+ *   circuit-breaker is open after a recent live failure;
  * - the live search fails in any way — no answer within SEARCH_TIMEOUT_MS, no
- *   network, an HTTP error. A 4xx is as useless as a 5xx to someone standing
- *   on the first tee, so the status does not matter;
- * - the live search answers with nothing. The service was seen returning
- *   empty results while it was failing, and the offline list is the same
- *   database, so an empty answer is not trusted as "no such course". The cost
- *   of being wrong is one download of the list, kept after that.
+ *   network, an HTTP error;
+ * - the live search answers with nothing.
  *
- * When both come up empty the answer is "no matches". When both fail, the
- * live failure is what is thrown, because it is the one with something to
- * say ("taking too long — check your connection"). The caller's own abort
- * always wins and is rethrown as is.
+ * Successful live hits are cached in memory per normalized query so typing
+ * corrections / backspacing never double-queries OpenGolfAPI.
  */
 export async function findCourses(q: string, signal?: AbortSignal): Promise<CourseResults> {
+  const key = q.trim().toLowerCase();
+  const now = Date.now();
   let failure: unknown = null;
-  try {
-    const hits = await searchCourses(q, signal);
-    if (hits.length) return { hits, offline: false };
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    failure = err;
+
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (isOffline) {
+    failure = new CourseRequestError('Offline');
+  } else if (now < outageUntil) {
+    failure = lastOutageError ?? new CourseRequestError('Live search unavailable');
+  } else {
+    const cached = key ? queryCache.get(key) : undefined;
+    if (cached && now < cached.expiresAt) {
+      return { hits: cached.hits, offline: false };
+    }
+    try {
+      const hits = await searchCourses(q, signal);
+      if (hits.length) {
+        if (key) {
+          if (queryCache.size >= MAX_CACHE_ENTRIES) {
+            const oldest = queryCache.keys().next().value;
+            if (oldest !== undefined) queryCache.delete(oldest);
+          }
+          queryCache.set(key, { hits, expiresAt: now + CACHE_TTL_MS });
+        }
+        return { hits, offline: false };
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      outageUntil = Date.now() + OUTAGE_COOLDOWN_MS;
+      lastOutageError = err;
+      failure = err;
+    }
   }
 
   try {

@@ -42,7 +42,31 @@ export interface Trip extends RoundTrip {
 
 const norm = nameKey;
 const newestFirst = (a: Round, b: Round) =>
-  b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt;
+  a.date > b.date ? -1 : a.date < b.date ? 1 : b.updatedAt - a.updatedAt;
+
+function buildTrip(id: string, list: Round[]): Trip {
+  const sorted = [...list].sort(newestFirst);
+  // The name on the most recently touched round wins: that is the one a
+  // rename last wrote, should a copy from before it arrive by link.
+  let named = list[0];
+  let touched = list[0].updatedAt;
+  for (let i = 1; i < list.length; i++) {
+    if (list[i].updatedAt > touched) {
+      touched = list[i].updatedAt;
+      named = list[i];
+    }
+  }
+  return {
+    id,
+    name: named.trip!.name,
+    ...(named.trip?.paid?.length ? { paid: named.trip.paid } : {}),
+    ...(named.trip?.cup ? { cup: named.trip.cup } : {}),
+    rounds: sorted,
+    first: sorted[sorted.length - 1].date,
+    last: sorted[0].date,
+    touched,
+  };
+}
 
 /** Every trip on the phone, the one played most recently first. */
 export function listTrips(rounds: Round[]): Trip[] {
@@ -54,34 +78,13 @@ export function listTrips(rounds: Round[]): Trip[] {
     else byId.set(r.trip.id, [r]);
   }
   return [...byId.entries()]
-    .map(([id, list]) => {
-      const sorted = [...list].sort(newestFirst);
-      // The name on the most recently touched round wins: that is the one a
-      // rename last wrote, should a copy from before it arrive by link.
-      // Its paid marks and cup too: a round with none on it is the trip with
-      // none, since clearing them rewrites every round, and an older round
-      // still holding them must not bring them back. A round started on or
-      // added to the trip on this phone carries them (`tripMeta`), so it does
-      // not clear them by being newest.
-      const named = [...list].sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      const paid = named.trip?.paid?.length ? named.trip.paid : undefined;
-      const cup = named.trip?.cup;
-      return {
-        id,
-        name: named.trip!.name,
-        ...(paid ? { paid } : {}),
-        ...(cup ? { cup } : {}),
-        rounds: sorted,
-        first: sorted[sorted.length - 1].date,
-        last: sorted[0].date,
-        touched: Math.max(...list.map((r) => r.updatedAt)),
-      };
-    })
-    .sort((a, b) => b.last.localeCompare(a.last) || b.touched - a.touched);
+    .map(([id, list]) => buildTrip(id, list))
+    .sort((a, b) => (a.last > b.last ? -1 : a.last < b.last ? 1 : b.touched - a.touched));
 }
 
 export function findTrip(rounds: Round[], id: string): Trip | null {
-  return listTrips(rounds).find((t) => t.id === id) ?? null;
+  const matching = rounds.filter((r) => r.trip?.id === id);
+  return matching.length ? buildTrip(id, matching) : null;
 }
 
 /** "Apr 1–3", "Apr 30 – May 2", or one day; the year only when it is not this one. */
@@ -115,11 +118,35 @@ export function activeTrip(rounds: Round[], now: number = Date.now()): Trip | nu
   // appears in it, used to put it back on Home and start the next round on
   // it.
   const today = new Date(now);
-  const recent = listTrips(rounds).filter((t) => {
-    const days = daysSince(t.last, today);
-    return days !== null && days >= 0 && days < ACTIVE_TRIP_DAYS;
-  });
-  return recent.sort((a, b) => b.last.localeCompare(a.last) || b.touched - a.touched)[0] ?? null;
+  const summary = new Map<string, { last: string; touched: number }>();
+  for (const r of rounds) {
+    const id = r.trip?.id;
+    if (!id) continue;
+    const cur = summary.get(id);
+    if (!cur) {
+      summary.set(id, { last: r.date, touched: r.updatedAt });
+    } else {
+      if (r.date > cur.last) cur.last = r.date;
+      if (r.updatedAt > cur.touched) cur.touched = r.updatedAt;
+    }
+  }
+  let bestId: string | null = null;
+  let bestLast = '';
+  let bestTouched = -Infinity;
+  for (const [id, info] of summary) {
+    const days = daysSince(info.last, today);
+    if (days === null || days < 0 || days >= ACTIVE_TRIP_DAYS) continue;
+    if (
+      bestId === null ||
+      info.last > bestLast ||
+      (info.last === bestLast && info.touched > bestTouched)
+    ) {
+      bestId = id;
+      bestLast = info.last;
+      bestTouched = info.touched;
+    }
+  }
+  return bestId ? findTrip(rounds, bestId) : null;
 }
 
 export interface TripPlayer {

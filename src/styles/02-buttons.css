@@ -169,7 +169,9 @@ html:has(.screen-foot) {
 /* Keyboard focus ring. :focus-visible, never :focus — a plain :focus ring
    sticks to the last-tapped button on touch, which is what made every prior
    attempt at this get reverted. WCAG 2.4.7. */
-button:focus-visible {
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

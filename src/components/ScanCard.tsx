@@ -40,6 +40,7 @@ function ScanCardInner({ courseName, onApply }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status>({ text: '' });
   const [busy, setBusy] = useState(false);
+  const [failedPhoto, setFailedPhoto] = useState<Blob | null>(null);
   const [review, setReview] = useState<{ reading: ScanReading; photoUrl: string } | null>(null);
   const inflight = useRef<AbortController | null>(null);
   const hintId = useId();
@@ -54,17 +55,14 @@ function ScanCardInner({ courseName, onApply }: Props) {
 
   const pick = () => input.current?.click();
 
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
+  const runScan = async (photo: Blob) => {
     inflight.current?.abort();
     const ctrl = new AbortController();
     inflight.current = ctrl;
     setBusy(true);
-    setStatus({ text: 'Getting the photo ready…' });
+    setFailedPhoto(null);
+    setStatus({ text: 'Reading the card…' });
     try {
-      const photo = await prepareScanImage(file);
-      if (ctrl.signal.aborted) return;
-      setStatus({ text: 'Reading the card…' });
       const reading = await scanCard(photo, ctrl.signal);
       if (ctrl.signal.aborted) return;
       const n = reading.rowSets.length;
@@ -80,6 +78,7 @@ function ScanCardInner({ courseName, onApply }: Props) {
           : err instanceof ScanImageError
             ? SCAN_MESSAGES[err.code]
             : SCAN_MESSAGES.internal;
+      setFailedPhoto(photo);
       setStatus({ text: message, error: true });
     } finally {
       if (inflight.current === ctrl) {
@@ -87,6 +86,40 @@ function ScanCardInner({ courseName, onApply }: Props) {
         setBusy(false);
       }
     }
+  };
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    inflight.current?.abort();
+    const ctrl = new AbortController();
+    inflight.current = ctrl;
+    setBusy(true);
+    setFailedPhoto(null);
+    setStatus({ text: 'Getting the photo ready…' });
+    let photo: Blob;
+    try {
+      photo = await prepareScanImage(file);
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      const message =
+        err instanceof ScanImageError ? SCAN_MESSAGES[err.code] : SCAN_MESSAGES.internal;
+      setStatus({ text: message, error: true });
+      if (inflight.current === ctrl) {
+        inflight.current = null;
+        setBusy(false);
+      }
+      return;
+    }
+    if (ctrl.signal.aborted) return;
+    await runScan(photo);
+  };
+
+  const cancelScan = () => {
+    inflight.current?.abort();
+    inflight.current = null;
+    setBusy(false);
+    setFailedPhoto(null);
+    setStatus({ text: '' });
   };
 
   const close = () => setReview(null);
@@ -102,6 +135,20 @@ function ScanCardInner({ courseName, onApply }: Props) {
       >
         <CameraIcon size={18} /> Scan the card
       </button>
+      {busy && (
+        <button type="button" className="btn-ghost" onClick={cancelScan}>
+          Cancel
+        </button>
+      )}
+      {!busy && failedPhoto && (
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => void runScan(failedPhoto)}
+        >
+          Retry scan
+        </button>
+      )}
       <p className="hint" id={hintId}>
         Photograph the printed scorecard. Trunk reads the pars and stroke indexes for you to check.
       </p>

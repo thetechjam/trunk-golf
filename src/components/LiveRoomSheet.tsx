@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Round } from '../types';
 import {
   createLiveRoom,
@@ -18,6 +18,8 @@ interface Props {
   onSyncNow: () => void;
   onChange: (round: Round) => void;
   onClose: () => void;
+  /** Optional callback to restart an expired live link. */
+  onRestart?: () => void;
 }
 
 /**
@@ -31,13 +33,21 @@ export function LiveRoomSheet({
   onSyncNow,
   onChange,
   onClose,
+  onRestart,
 }: Props) {
   const [starting, setStarting] = useState(false);
   const [ending, setEnding] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [linkMode, setLinkMode] = useState<'spectator' | 'cart2'>('spectator');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!confirmEnd) return;
+    const t = setTimeout(() => setConfirmEnd(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmEnd]);
 
   const code = round.live?.code;
   const token = round.live?.token;
@@ -91,12 +101,17 @@ export function LiveRoomSheet({
 
   const copyLink = async () => {
     if (!activeUrl) return;
+    setCopyError(null);
+    if (!navigator.clipboard?.writeText) {
+      setCopyError('Clipboard unavailable — share the link or scan the QR code above.');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(activeUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard unavailable
+      setCopyError('Could not copy link — share the link or scan the QR code above.');
     }
   };
 
@@ -168,6 +183,27 @@ export function LiveRoomSheet({
             </button>
           )}
 
+          {syncStatus === 'expired' && (
+            <>
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={starting}
+                onClick={() => {
+                  if (onRestart) onRestart();
+                  else void startLive();
+                }}
+              >
+                {starting ? 'Starting live room…' : 'Restart live link'}
+              </button>
+            </>
+          )}
+
           {token && (
             <div className="seg small" role="group" aria-label="Live link permission">
               <button
@@ -177,6 +213,7 @@ export function LiveRoomSheet({
                 onClick={() => {
                   setLinkMode('spectator');
                   setCopied(false);
+                  setCopyError(null);
                 }}
               >
                 Spectator (read-only)
@@ -188,6 +225,7 @@ export function LiveRoomSheet({
                 onClick={() => {
                   setLinkMode('cart2');
                   setCopied(false);
+                  setCopyError(null);
                 }}
               >
                 Cart 2 (can score)
@@ -224,6 +262,11 @@ export function LiveRoomSheet({
               {copied ? 'Copied!' : 'Copy link'}
             </button>
           </div>
+          {copyError && (
+            <p className="error" role="alert">
+              {copyError}
+            </p>
+          )}
 
           {confirmEnd && round.event ? (
             <div className="live-end-confirm" role="alert">
@@ -255,12 +298,17 @@ export function LiveRoomSheet({
               type="button"
               className="btn-ghost live-end-btn"
               disabled={ending}
+              onBlur={() => setConfirmEnd(false)}
               onClick={() => {
-                if (round.event) setConfirmEnd(true);
-                else void stopLive();
+                if (confirmEnd) {
+                  setConfirmEnd(false);
+                  void stopLive();
+                } else {
+                  setConfirmEnd(true);
+                }
               }}
             >
-              {ending ? 'Ending…' : 'End live link'}
+              {ending ? 'Ending…' : confirmEnd ? 'Tap again to end live link' : 'End live link'}
             </button>
           )}
         </div>

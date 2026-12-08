@@ -66,4 +66,19 @@ describe('NassauControls press note', () => {
     expect(screen.getByText(LEFT_NOTE)).toBeTruthy();
     expect(screen.queryByText(NINE_NOTE)).toBeNull();
   });
+
+  it('shows live press status inside .press-chip', async () => {
+    const hs = holes(9);
+    await openPanel(
+      makeRound({
+        holes: hs,
+        games: ['nassau'],
+        presses: [2],
+        scores: { 2: { p1: 3, p2: 5 } },
+      })
+    );
+    const chip = document.querySelector('.press-chip')!;
+    expect(chip.textContent).toContain('Press 2–9');
+    expect(chip.textContent).toContain('1 UP');
+  });
 });

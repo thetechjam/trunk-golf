@@ -527,6 +527,7 @@ export function deriveCourse(s: CourseState): DerivedCourse {
   // and the Index column never appears.
   const ratedHoles = s.ratingHoles ?? s.holes.length;
   const rated = validSlope(s.slope) && validRating(s.rating, ratedHoles);
+  const playingPar = rated ? s.holes.reduce((sum, h) => sum + h.par, 0) : 0;
   const derivedHandicap = (index: number | undefined): number | null => {
     if (!rated || index == null || Number.isNaN(index)) return null;
     return courseHandicap({
@@ -535,7 +536,7 @@ export function deriveCourse(s: CourseState): DerivedCourse {
       rating: s.rating as number,
       ratingHoles: ratedHoles,
       playingHoles: s.holes.length,
-      playingPar: s.holes.reduce((sum, h) => sum + h.par, 0),
+      playingPar,
     });
   };
   const importIssues =

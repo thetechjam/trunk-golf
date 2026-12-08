@@ -42,13 +42,25 @@ export interface Wrapped {
   rivalry: SeasonPair | null;
 }
 
+const wrappedCache = new WeakMap<Round[], Map<number, Wrapped | null>>();
+
 /**
  * The year's figures, or `null` when the year is too thin to make a card of.
  * `rounds` is everything on the phone, newest first.
  */
 export function computeWrapped(rounds: Round[], year: number): Wrapped | null {
+  let byYear = wrappedCache.get(rounds);
+  if (byYear?.has(year)) return byYear.get(year) ?? null;
+
   const counted = filterByYear(rounds.filter(countsForStats), year);
-  if (counted.length < WRAPPED_MIN_ROUNDS) return null;
+  if (counted.length < WRAPPED_MIN_ROUNDS) {
+    if (!byYear) {
+      byYear = new Map();
+      wrappedCache.set(rounds, byYear);
+    }
+    byYear.set(year, null);
+    return null;
+  }
 
   const stats = computeStats(counted);
   // League nights and scrambles are left out of the season's money, for the
@@ -77,7 +89,7 @@ export function computeWrapped(rounds: Round[], year: number): Wrapped | null {
     .filter((p) => p.best)
     .sort((a, b) => a.best!.toPar - b.best!.toPar || a.name.localeCompare(b.name))[0];
 
-  return {
+  const result: Wrapped = {
     year,
     rounds: stats.rounds,
     holes: stats.holes,
@@ -96,6 +108,12 @@ export function computeWrapped(rounds: Round[], year: number): Wrapped | null {
       : null,
     rivalry: season.pairs[0] ?? null,
   };
+  if (!byYear) {
+    byYear = new Map();
+    wrappedCache.set(rounds, byYear);
+  }
+  byYear.set(year, result);
+  return result;
 }
 
 /**

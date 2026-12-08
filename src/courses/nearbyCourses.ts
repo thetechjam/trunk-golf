@@ -1,5 +1,8 @@
 import { findCourses, loadCourse } from './findCourses';
-import type { FetchedCourse } from './openGolfApi';
+import { withTimeout, type FetchedCourse } from './openGolfApi';
+import { loadSnapshot, searchSnapshot } from './snapshot';
+import { isNative } from '../native';
+import { NEW_ORIGIN } from '../oldHost';
 
 export interface NearbyCourseHit {
   name: string;
@@ -12,25 +15,53 @@ export type NearbyResult =
   | { ok: true; courses: NearbyCourseHit[] }
   | { ok: false; error: string };
 
+const NEARBY_TIMEOUT_MS = 9000;
+const apiUrl = (path: string) => (isNative() ? `${NEW_ORIGIN}${path}` : path);
+
 /** True when the browser exposes opt-in Geolocation. */
 export const supportsGeolocation = (): boolean =>
   typeof navigator !== 'undefined' && 'geolocation' in navigator;
 
-function getPosition(): Promise<GeolocationPosition> {
+function getPosition(signal?: AbortSignal): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: false,
-      timeout: 8000,
-      maximumAge: 5 * 60 * 1000,
-    });
+    if (signal?.aborted) {
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+      return;
+    }
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        resolve(pos);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+      {
+        enableHighAccuracy: false,
+        timeout: 8000,
+        maximumAge: 5 * 60 * 1000,
+      }
+    );
   });
 }
 
 /**
  * Opt-in GPS course detection. Requests location only when explicitly triggered
- * by the user, queries the same-origin `/api/nearby-courses` function, and
- * falls back to searching OpenGolfAPI + the local offline snapshot by detected
- * city/state if upstream pin lookups return empty.
+ * by the user, queries the `/api/nearby-courses` function (or trunk.golf on native),
+ * and falls back to the local offline snapshot by detected city/state if upstream
+ * pin lookups return empty.
  */
 export async function detectNearbyCourses(signal?: AbortSignal): Promise<NearbyResult> {
   if (!supportsGeolocation()) {
@@ -39,8 +70,9 @@ export async function detectNearbyCourses(signal?: AbortSignal): Promise<NearbyR
 
   let pos: GeolocationPosition;
   try {
-    pos = await getPosition();
+    pos = await getPosition(signal);
   } catch (err) {
+    if (signal?.aborted) return { ok: false, error: '' };
     const code = (err as GeolocationPositionError | undefined)?.code;
     if (code === 1) {
       return {
@@ -54,30 +86,50 @@ export async function detectNearbyCourses(signal?: AbortSignal): Promise<NearbyR
     };
   }
 
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, error: 'Offline — search the offline course list below.' };
+  }
+
+  const timed = withTimeout(signal, NEARBY_TIMEOUT_MS);
   try {
     const { latitude, longitude } = pos.coords;
     const res = await fetch(
-      `/api/nearby-courses?lat=${encodeURIComponent(latitude.toFixed(4))}&lng=${encodeURIComponent(
-        longitude.toFixed(4)
-      )}`,
-      { signal }
+      apiUrl(
+        `/api/nearby-courses?lat=${encodeURIComponent(latitude.toFixed(3))}&lng=${encodeURIComponent(
+          longitude.toFixed(3)
+        )}`
+      ),
+      { signal: timed.signal }
     );
     if (!res.ok) {
       return { ok: false, error: 'Nearby lookup unavailable — search by course name below.' };
     }
-    const data = (await res.json()) as {
-      courses?: NearbyCourseHit[];
-      city?: string | null;
-      state?: string | null;
-    };
+    const contentType = res.headers.get('content-type') ?? '';
+    let data: { courses?: NearbyCourseHit[]; city?: string | null; state?: string | null } | null = null;
+    if (contentType.includes('application/json')) {
+      try {
+        data = (await res.json()) as {
+          courses?: NearbyCourseHit[];
+          city?: string | null;
+          state?: string | null;
+        };
+      } catch {
+        data = null;
+      }
+    }
+    if (!data || typeof data !== 'object') {
+      return { ok: false, error: 'Nearby lookup unavailable — search by course name below.' };
+    }
     let courses = Array.isArray(data.courses) ? data.courses : [];
 
-    // Client-side fallback: if the server identified the city/state but upstream
-    // live lookups came up empty, match directly against OpenGolfAPI + offline snapshot.
+    // Offline snapshot fallback when the server identified city/state without live hits
+    // (server already queried OpenGolfAPI, so we avoid duplicating that network call).
     if (!courses.length && data.city) {
       const q = [data.city, data.state].filter(Boolean).join(' ');
-      const fallback = await findCourses(q, signal).catch(() => ({ hits: [], offline: true }));
-      courses = fallback.hits.slice(0, 6).map((h) => ({
+      const snapHits = await loadSnapshot(signal)
+        .then((entries) => searchSnapshot(entries, q))
+        .catch(() => []);
+      courses = snapHits.slice(0, 6).map((h) => ({
         name: h.name,
         city: h.city,
         state: h.state,
@@ -96,7 +148,12 @@ export async function detectNearbyCourses(signal?: AbortSignal): Promise<NearbyR
     return { ok: true, courses };
   } catch {
     if (signal?.aborted) return { ok: false, error: '' };
+    if (timed.timedOut()) {
+      return { ok: false, error: 'Nearby lookup timed out — search by course name below.' };
+    }
     return { ok: false, error: 'Offline — search the offline course list below.' };
+  } finally {
+    timed.done();
   }
 }
 

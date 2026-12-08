@@ -166,9 +166,11 @@ describe('the order of the screen', () => {
     const tabs = container.querySelector('.results-tabs');
     const settlement = container.querySelector('.settlement');
     expect(hero && tabs && settlement).toBeTruthy();
-    // Tab bar sits straight under the hero, with settlement active by default.
+    // Tab bar sits straight under the hero, with a tabpanel holding settlement active by default.
     expect(hero!.nextElementSibling).toBe(tabs);
-    expect(tabs!.nextElementSibling).toBe(settlement);
+    const panel = tabs!.nextElementSibling;
+    expect(panel?.getAttribute('role')).toBe('tabpanel');
+    expect(panel?.contains(settlement)).toBe(true);
     expect(container.querySelector('.boards')).toBeNull();
     expect(container.querySelector('.awards')).toBeNull();
 
@@ -183,12 +185,37 @@ describe('the order of the screen', () => {
     expect(container.querySelector('.awards')).toBeTruthy();
   });
 
-  it('keeps the settlement tab first, with its stakes to fill in, when nothing is at stake', () => {
+  it('opens on Boards with StakesEditor collapsed behind Add stakes when nothing is at stake', async () => {
+    const user = userEvent.setup();
     const { container } = show({ ...withAward(), options: { ...round().options, stakes: {} } });
-    const settlement = container.querySelector('.settlement');
-    expect(settlement?.textContent).toContain('Set a stake');
+    expect(screen.getByRole('tab', { name: 'Boards' }).getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('.boards')).toBeTruthy();
+    expect(container.querySelector('.settlement')).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Swing' })).toBeNull();
     expect(screen.getByRole('tab', { name: /Awards/ })).toBeTruthy();
+
+    await user.click(screen.getByRole('tab', { name: 'Settle' }));
+    const settlement = container.querySelector('.settlement');
+    expect(settlement?.textContent).toContain('Set a stake');
+    expect(container.querySelector('.stakes-editor')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add stakes' }));
+    expect(container.querySelector('.stakes-editor')).toBeTruthy();
+  });
+
+  it('supports ArrowRight/ArrowLeft keyboard navigation between tabs', async () => {
+    const user = userEvent.setup();
+    show(withAward());
+    const settleTab = screen.getByRole('tab', { name: 'Settle' });
+    const boardsTab = screen.getByRole('tab', { name: 'Boards' });
+    expect(settleTab.getAttribute('tabindex')).toBe('0');
+    expect(boardsTab.getAttribute('tabindex')).toBe('-1');
+    settleTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(boardsTab);
+    expect(boardsTab.getAttribute('aria-selected')).toBe('true');
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(settleTab);
+    expect(settleTab.getAttribute('aria-selected')).toBe('true');
   });
 
   it('uses Points tab label and hides payment settlement actions for points rounds', () => {
@@ -264,7 +291,9 @@ describe('the backup card', () => {
       container.querySelector('header.bar')
     );
     expect(container.querySelector('.winner-hero')!.nextElementSibling).toBe(tabs);
-    expect(tabs!.nextElementSibling).toBe(settlement);
+    const panel = tabs!.nextElementSibling;
+    expect(panel?.getAttribute('role')).toBe('tabpanel');
+    expect(panel?.contains(settlement)).toBe(true);
   });
 
   it('once answered, holds the Home Screen card back for the session', async () => {

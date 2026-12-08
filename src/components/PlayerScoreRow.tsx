@@ -27,6 +27,9 @@ interface Props {
   pickedUp?: boolean;
   /** League only: toggles the pick-up. */
   onPickup?: () => void;
+  /** Controlled overflow drawer state for ScoreChips. */
+  overflowOpen?: boolean;
+  onOverflowChange?: (open: boolean) => void;
   /**
    * Anything that belongs to this row's score rather than beside it — a
    * scramble's shot credits. Inside the row so it shares its tone bar and its
@@ -50,6 +53,8 @@ export function PlayerScoreRow({
   max,
   pickedUp = false,
   onPickup,
+  overflowOpen,
+  onOverflowChange,
   children,
 }: Props) {
   const toPar = value == null ? 0 : value - par;
@@ -101,10 +106,18 @@ export function PlayerScoreRow({
         {matchStrokes && matchStrokes.length > 0 && (
           <span
             className="lg-chips"
-            aria-label={`Gets a stroke in: ${matchStrokes.join(', ')}`}
+            aria-label={`Gets a stroke in: ${matchStrokes.map((m) => (m === 'T' ? 'Team match' : `${m} singles match`)).join(', ')}`}
+            title="Stroke in: A = A match · B = B match · T = Team match"
           >
+            <span className="stroke-pip-word" aria-hidden="true">
+              +1
+            </span>
             {matchStrokes.map((m) => (
-              <span key={m} className="lg-chip">
+              <span
+                key={m}
+                className="lg-chip"
+                title={m === 'T' ? 'Team match stroke' : `${m} singles match stroke`}
+              >
                 {m}
               </span>
             ))}
@@ -152,6 +165,8 @@ export function PlayerScoreRow({
         max={max}
         pickedUp={pickedUp}
         onPickup={onPickup}
+        showAll={overflowOpen}
+        onShowAllChange={onOverflowChange}
       />
       {children}
     </div>

@@ -1,4 +1,4 @@
-import { useReducer, useState } from 'react';
+import { useMemo, useReducer, useState } from 'react';
 import type { SavedCourse } from '../../types';
 import type { FetchedCourse } from '../../courses/openGolfApi';
 import { uid, listCourses, saveCourse, deleteCourse, COURSES_KEY } from '../../storage';
@@ -29,8 +29,8 @@ interface Options {
  */
 export function useCourse({ openRow, setError, initial }: Options) {
   const [cs, dispatch] = useReducer(courseReducer, initial ?? initialCourseState);
-  const derived = deriveCourse(cs);
-  const [courses, setCourses] = useState<SavedCourse[]>(listCourses());
+  const derived = useMemo(() => deriveCourse(cs), [cs]);
+  const [courses, setCourses] = useState<SavedCourse[]>(listCourses);
   // The screen stays mounted under an arriving link, and a course link may
   // have saved a course meanwhile: read them again as the link goes, so it is
   // in the list, and saving the same name again finds it.

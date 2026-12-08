@@ -107,7 +107,7 @@ export function EditGames({ round, onChange, onClose }: Props) {
   const [stablefordMode, setStablefordMode] = useState<'standard' | 'modified'>(
     () => round.options.stablefordMode ?? 'standard'
   );
-  const [vegasFlip, setVegasFlip] = useState(() => round.options.vegasFlip === true);
+  const [vegasFlip, setVegasFlip] = useState(() => round.options.vegasFlip !== false);
 
   const toggle = (g: GameType) => {
     if (gameLockReason(round, g, selected)) return;

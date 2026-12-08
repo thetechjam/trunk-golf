@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Round, RoundTrip, TripCup } from '../types';
 import {
   ALIASES_KEY,
@@ -53,20 +53,21 @@ interface Props {
   onStartRound?: (trip: RoundTrip, lastRound: Round) => void;
 }
 
-async function shareText(text: string): Promise<boolean> {
+async function shareText(text: string): Promise<'shared' | 'copied' | 'aborted' | 'failed'> {
   try {
     if (navigator.share) {
       await navigator.share({ text });
-      return false;
+      return 'shared';
     }
   } catch (err) {
-    if ((err as Error)?.name === 'AbortError') return false;
+    if ((err as Error)?.name === 'AbortError') return 'aborted';
   }
   try {
+    if (!navigator.clipboard?.writeText) return 'failed';
     await navigator.clipboard.writeText(text);
-    return true;
+    return 'copied';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
@@ -88,11 +89,19 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
   );
   const cupStanding = useMemo(() => (trip ? computeTripCup(trip) : null), [trip]);
   const [editingCup, setEditingCup] = useState(false);
+  const [confirmTurnOffCup, setConfirmTurnOffCup] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [sharingImage, setSharingImage] = useState(false);
+
+  useEffect(() => {
+    if (!confirmTurnOffCup) return;
+    const t = setTimeout(() => setConfirmTurnOffCup(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmTurnOffCup]);
   // Whose rounds are opened out under their total. "Why am I −$254?" was
   // answered by opening each round; the ledger had the figures all along.
   const [opened, setOpened] = useState<string | null>(null);
@@ -188,9 +197,22 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
     saveCup({ ...trip.cup, points: nextPoints });
   };
 
+  const applyShareTextResult = (result: Awaited<ReturnType<typeof shareText>>) => {
+    if (result === 'copied') {
+      setCopied(true);
+      setCopyError(null);
+    } else if (result === 'failed') {
+      setCopied(false);
+      setCopyError('Couldn’t copy to clipboard — try sharing the image or copying manually.');
+    } else {
+      setCopyError(null);
+    }
+  };
+
   const shareImage = async () => {
     if (sharingImage) return;
     setSharingImage(true);
+    setCopyError(null);
     let file: File;
     let blobUrl: string;
     try {
@@ -199,7 +221,7 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
       blobUrl = URL.createObjectURL(blob);
     } catch {
       setSharingImage(false);
-      setCopied(await shareText(tripSettleText(trip, ledger)));
+      applyShareTextResult(await shareText(tripSettleText(trip, ledger)));
       return;
     }
     setSharingImage(false);
@@ -214,7 +236,7 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
       }
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
-        setCopied(await shareText(tripSettleText(trip, ledger)));
+        applyShareTextResult(await shareText(tripSettleText(trip, ledger)));
       }
     } finally {
       URL.revokeObjectURL(blobUrl);
@@ -231,24 +253,33 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
   // The share buttons close whichever block is last: the drinks when there
   // are any, as the text and image carry both.
   const shareActions = (
-    <div className="trip-share-actions">
-      <button
-        type="button"
-        className="btn-secondary trip-share"
-        aria-disabled={sharingImage}
-        aria-busy={sharingImage}
-        onClick={() => void shareImage()}
-      >
-        <ShareIcon size={16} /> {sharingImage ? 'Building…' : 'Share image'}
-      </button>
-      <button
-        type="button"
-        className="btn-ghost trip-share"
-        onClick={async () => setCopied(await shareText(tripSettleText(trip, ledger)))}
-      >
-        {copied ? 'Copied — paste it in the chat' : 'Send text'}
-      </button>
-    </div>
+    <>
+      <div className="trip-share-actions">
+        <button
+          type="button"
+          className="btn-secondary trip-share"
+          aria-disabled={sharingImage}
+          aria-busy={sharingImage}
+          onClick={() => void shareImage()}
+        >
+          <ShareIcon size={16} /> {sharingImage ? 'Building…' : 'Share image'}
+        </button>
+        <button
+          type="button"
+          className="btn-ghost trip-share"
+          onClick={async () =>
+            applyShareTextResult(await shareText(tripSettleText(trip, ledger)))
+          }
+        >
+          {copied ? 'Copied — paste it in the chat' : 'Send text'}
+        </button>
+      </div>
+      {copyError && (
+        <p className="error" role="alert">
+          {copyError}
+        </p>
+      )}
+    </>
   );
 
   return (
@@ -331,7 +362,6 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
               </span>
             )}
           </div>
-
           {ledger.players.length === 0 ? (
             <div className="board-note">
               {/* "Set stakes" would send someone who set point values off to
@@ -443,7 +473,14 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
             <h2 className="board-title">
               <TrophyIcon size={16} /> Ryder Cup
             </h2>
-            <button type="button" className="link-btn" onClick={() => setEditingCup((v) => !v)}>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setConfirmTurnOffCup(false);
+                setEditingCup((v) => !v);
+              }}
+            >
               {editingCup ? 'Done' : 'Edit teams'}
             </button>
           </div>
@@ -525,12 +562,21 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
               <button
                 type="button"
                 className="link-btn cup-remove"
+                aria-label={
+                  confirmTurnOffCup ? 'Tap again to turn off Ryder Cup' : 'Turn off Ryder Cup'
+                }
+                onBlur={() => setConfirmTurnOffCup(false)}
                 onClick={() => {
-                  saveCup(undefined);
-                  setEditingCup(false);
+                  if (confirmTurnOffCup) {
+                    setConfirmTurnOffCup(false);
+                    saveCup(undefined);
+                    setEditingCup(false);
+                  } else {
+                    setConfirmTurnOffCup(true);
+                  }
                 }}
               >
-                Turn off Ryder Cup
+                {confirmTurnOffCup ? 'Tap again to turn off?' : 'Turn off Ryder Cup'}
               </button>
             </div>
           )}

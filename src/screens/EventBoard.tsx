@@ -30,7 +30,7 @@ interface Props {
 
 /** Slower than a single live round: one read here fetches every group's room. */
 const POLL_MS = 12_000;
-const MAX_POLL_MS = 48_000;
+const MAX_BACKOFF_MS = 60_000;
 
 /**
  * An event's board, opened from `#event=CODE` or from a round that is in one.
@@ -53,59 +53,92 @@ export function EventBoard({
   const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired'>('loading');
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState<'link' | 'text' | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   // Under an arriving link nobody sees the board: no polling until it goes.
   const covered = useCovered();
 
   useEffect(() => {
     if (covered) return;
     let alive = true;
-    let delay = POLL_MS;
+    let stopped = false;
+    let since: string | undefined;
+    let failCount = 0;
+    let seq = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let activeCtrl: AbortController | null = null;
 
-    const schedule = () => {
-      if (!alive) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (document.visibilityState === 'visible') void load();
-        else schedule();
-      }, delay);
-    };
-
-    const load = async () => {
-      if (timer) {
+    const clearTimer = () => {
+      if (timer !== null) {
         clearTimeout(timer);
         timer = null;
       }
-      const res = await fetchEvent(code);
-      if (!alive) return;
+    };
+
+    const schedule = (delayMs: number) => {
+      if (!alive || stopped) return;
+      clearTimer();
+      timer = setTimeout(() => {
+        if (!alive || stopped) return;
+        if (document.visibilityState === 'visible') void load();
+        else schedule(POLL_MS);
+      }, delayMs);
+    };
+
+    const load = async () => {
+      if (!alive || stopped) return;
+      const mySeq = ++seq;
+      activeCtrl?.abort();
+      const ctrl = new AbortController();
+      activeCtrl = ctrl;
+
+      const res = await fetchEvent(code, since, ctrl.signal);
+      if (!alive || mySeq !== seq) return;
+
       if (res.status === 'ok') {
+        failCount = 0;
+        since = res.event.syncTag;
         setEvent(res.event);
         setState('live');
-        delay = POLL_MS;
-        schedule();
+        schedule(POLL_MS);
+      } else if (res.status === 'unchanged') {
+        failCount = 0;
+        setState('live');
+        schedule(POLL_MS);
       } else if (res.status === 'expired') {
+        stopped = true;
+        clearTimer();
         setState('expired');
       } else {
+        failCount += 1;
         setState('offline');
-        delay = Math.min(delay * 2, MAX_POLL_MS);
-        schedule();
+        const delay = res.rateLimited
+          ? Math.max(15_000, res.retryAfterMs ?? 0)
+          : Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** Math.min(failCount, 4));
+        schedule(delay);
       }
     };
 
     void load();
-    const wake = () => {
+    const onOnline = () => {
+      if (stopped) return;
+      failCount = 0;
+      void load();
+    };
+    const onVis = () => {
+      if (stopped) return;
       if (document.visibilityState === 'visible') {
-        delay = POLL_MS;
+        failCount = 0;
         void load();
       }
     };
-    document.addEventListener('visibilitychange', wake);
-    window.addEventListener('online', wake);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener('visibilitychange', wake);
-      window.removeEventListener('online', wake);
+      activeCtrl?.abort();
+      clearTimer();
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [code, covered]);
 
@@ -118,6 +151,7 @@ export function EventBoard({
   }, [showQr, url]);
 
   const flash = (what: 'link' | 'text') => {
+    setCopyError(null);
     setCopied(what);
     setTimeout(() => setCopied(null), 2000);
   };
@@ -132,7 +166,7 @@ export function EventBoard({
     </header>
   );
 
-  if (!event || !board) {
+  if (state === 'expired' || !event || !board) {
     return (
       <div className="screen event-board">
         {bar('Event')}
@@ -384,15 +418,24 @@ export function EventBoard({
         <button
           type="button"
           className="btn-ghost"
-          onClick={() =>
+          onClick={() => {
+            if (!navigator.clipboard?.writeText) {
+              setCopyError('Clipboard unavailable — share the link or take a screenshot.');
+              return;
+            }
             void navigator.clipboard
-              ?.writeText(eventSummary(event, board))
+              .writeText(eventSummary(event, board))
               .then(() => flash('text'))
-              .catch(() => {})
-          }
+              .catch(() => setCopyError('Could not copy results — clipboard permission denied.'));
+          }}
         >
           {copied === 'text' ? 'Copied results' : 'Copy results as text'}
         </button>
+        {copyError && (
+          <p className="error" role="alert">
+            {copyError}
+          </p>
+        )}
       </section>
 
       {!mine && onStartOwn && (

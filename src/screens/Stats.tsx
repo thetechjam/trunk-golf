@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   getDistinct,
   listRounds,
@@ -315,6 +315,12 @@ export function Stats({ onBack }: Props) {
     return y == null ? null : computeWrapped(counted, y);
   }, [counted, year, query]);
   const [showWrapped, setShowWrapped] = useState(false);
+  const [confirmSettle, setConfirmSettle] = useState(false);
+  useEffect(() => {
+    if (!confirmSettle) return;
+    const t = setTimeout(() => setConfirmSettle(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmSettle]);
   const runningTab = useMemo(
     () => (query.trim() === '' && year === 'all' ? computeRunningTab(counted) : null),
     [counted, query, year]
@@ -466,9 +472,20 @@ export function Stats({ onBack }: Props) {
                     <button
                       type="button"
                       className="link-btn"
-                      onClick={handleSettleTab}
+                      aria-label={
+                        confirmSettle ? 'Tap again to mark running tab settled' : 'Mark tab settled'
+                      }
+                      onBlur={() => setConfirmSettle(false)}
+                      onClick={() => {
+                        if (confirmSettle) {
+                          setConfirmSettle(false);
+                          handleSettleTab();
+                        } else {
+                          setConfirmSettle(true);
+                        }
+                      }}
                     >
-                      Mark tab settled
+                      {confirmSettle ? 'Tap again to settle?' : 'Mark tab settled'}
                     </button>
                   </div>
                   <p className="running-tab-sub">

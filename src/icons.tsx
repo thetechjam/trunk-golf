@@ -25,7 +25,7 @@ const base = (size: number) => ({
 /**
  * The Trunk brand mark ("Open Trunk"), dimensional cut: the soft 3D cream car
  * with its trunk lid raised, a gold pin flag and a ball inside, red
- * taillights. This is the approved take-A art (public/mark-3d.png, cut out
+ * taillights. This is the approved take-A art (public/mark-3d.webp, cut out
  * from docs/brand — see BRAND.md), the same image the index.html splash
  * shows. It is a raster, so it does not follow currentColor: the cream body
  * reads on light, dark and glare grounds alike. `size` is the height; the
@@ -33,7 +33,7 @@ const base = (size: number) => ({
  */
 export const TrunkMark = ({ size = 18, className }: IconProps) => (
   <img
-    src={`${import.meta.env.BASE_URL}mark-3d.png`}
+    src={`${import.meta.env.BASE_URL}mark-3d.webp`}
     width={Math.round((size * 143) / 144)}
     height={size}
     alt=""
@@ -45,7 +45,7 @@ export const TrunkMark = ({ size = 18, className }: IconProps) => (
 );
 
 /**
- * Dimensional soft-3D clubhouse art matching `TrunkMark` (public/art/*.png).
+ * Dimensional soft-3D clubhouse art matching `TrunkMark` (public/art/*.webp).
  * Always decorative (`aria-hidden`, empty `alt`): nearby text carries meaning.
  */
 function ArtImg({ file, size = 48, className }: IconProps & { file: string }) {
@@ -63,16 +63,16 @@ function ArtImg({ file, size = 48, className }: IconProps & { file: string }) {
   );
 }
 
-export const EmptyFlagArt = (props: IconProps) => <ArtImg file="empty-flag.png" {...props} />;
-export const WalkGroupArt = (props: IconProps) => <ArtImg file="walk-group.png" {...props} />;
-export const WalkSettleArt = (props: IconProps) => <ArtImg file="walk-settle.png" {...props} />;
-export const AwardShotArt = (props: IconProps) => <ArtImg file="award-shot.png" {...props} />;
-export const AwardMoneyArt = (props: IconProps) => <ArtImg file="award-money.png" {...props} />;
-export const AwardTroubleArt = (props: IconProps) => <ArtImg file="award-trouble.png" {...props} />;
-export const ModeTripArt = (props: IconProps) => <ArtImg file="mode-trip.png" {...props} />;
-export const ModeScrambleArt = (props: IconProps) => <ArtImg file="mode-scramble.png" {...props} />;
-export const ModeLeagueArt = (props: IconProps) => <ArtImg file="mode-league.png" {...props} />;
-export const ModeEventArt = (props: IconProps) => <ArtImg file="mode-event.png" {...props} />;
+export const EmptyFlagArt = (props: IconProps) => <ArtImg file="empty-flag.webp" {...props} />;
+export const WalkGroupArt = (props: IconProps) => <ArtImg file="walk-group.webp" {...props} />;
+export const WalkSettleArt = (props: IconProps) => <ArtImg file="walk-settle.webp" {...props} />;
+export const AwardShotArt = (props: IconProps) => <ArtImg file="award-shot.webp" {...props} />;
+export const AwardMoneyArt = (props: IconProps) => <ArtImg file="award-money.webp" {...props} />;
+export const AwardTroubleArt = (props: IconProps) => <ArtImg file="award-trouble.webp" {...props} />;
+export const ModeTripArt = (props: IconProps) => <ArtImg file="mode-trip.webp" {...props} />;
+export const ModeScrambleArt = (props: IconProps) => <ArtImg file="mode-scramble.webp" {...props} />;
+export const ModeLeagueArt = (props: IconProps) => <ArtImg file="mode-league.webp" {...props} />;
+export const ModeEventArt = (props: IconProps) => <ArtImg file="mode-event.webp" {...props} />;
 
 /** Golf flag on its pole. */
 export const FlagIcon = ({ size = 18, className }: IconProps) => (

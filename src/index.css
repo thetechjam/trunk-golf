@@ -26,5 +26,5 @@
 @import './styles/22-growth.css'; /* Start-your-own card, sample round, Wrapped, events */
 @import './styles/16-hover.css'; /* Pointer hover */
 @import './styles/17-league-trips.css'; /* League standings, trips, same-person prompt */
-@import './styles/18-reduced-motion.css'; /* Reduced motion */
 @import './styles/19-history.css'; /* Round history */
+@import './styles/18-reduced-motion.css'; /* Reduced motion — must stay last in the cascade */

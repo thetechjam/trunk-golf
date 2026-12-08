@@ -1,6 +1,8 @@
 import type { Round } from './types';
 import { uid } from './storage';
 import { kv } from './kv';
+import { isNative } from './native';
+import { NEW_ORIGIN } from './oldHost';
 
 /**
  * Feedback capture. Writes to localStorage first and sends second, so a report
@@ -188,7 +190,8 @@ export const postFeedback: Poster = async (entry) => {
     diagnostics,
     round: entry.round,
   });
-  const res = await fetch(FORM_ENDPOINT, {
+  const endpoint = isNative() ? `${NEW_ORIGIN}${FORM_ENDPOINT}` : FORM_ENDPOINT;
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),

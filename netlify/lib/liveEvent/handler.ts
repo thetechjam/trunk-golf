@@ -7,7 +7,9 @@ import type {
   LiveEventStore,
   PublicLiveEvent,
   RoomReader,
+  StoredEventEntry,
 } from './types';
+import { corsPreflightResponse, withCorsHeaders } from '../cors';
 
 /** An event lasts as long as a live room does: 24 hours from its last change. */
 export const EVENT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -25,8 +27,57 @@ const HEADERS: Record<string, string> = {
   'cache-control': 'no-store',
 };
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: HEADERS });
+const json = (body: unknown, status = 200, extraHeaders?: Record<string, string>): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: extraHeaders ? { ...HEADERS, ...extraHeaders } : HEADERS,
+  });
+
+const KEEP_ROUND_KEYS = [
+  'id',
+  'players',
+  'scores',
+  'pickups',
+  'options',
+  'status',
+  'slope',
+  'rating',
+  'ratingHoles',
+] as const;
+
+/** Trims unused per-group round fields (`holes`, `wolf`, `junk`, `bbb`, `presses`, `shots`, etc.). */
+export function stripRoundForEvent(round: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of KEEP_ROUND_KEYS) {
+    if (round[key] !== undefined) out[key] = round[key];
+  }
+  return out;
+}
+
+function buildSyncTag(eventVersion: number, groupVersions: (number | null)[]): string {
+  return `${eventVersion}:${groupVersions.map((v) => (v == null ? 'x' : String(v))).join(',')}`;
+}
+
+async function readEventEntry(
+  store: LiveEventStore,
+  code: string
+): Promise<StoredEventEntry<LiveEventRecord> | null> {
+  if (store.getWithMetadata) return store.getWithMetadata(code);
+  if (store.getWithEtag) {
+    const entry = await store.getWithEtag(code);
+    return entry ? { data: entry.record, etag: entry.etag } : null;
+  }
+  const data = await store.get(code);
+  return data ? { data } : null;
+}
+
+function isCasConflictError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    ((err as { status?: unknown }).status === 412 || (err as { status?: unknown }).status === 409)
+  );
+}
 
 function generateCode(len = 8): string {
   const bytes = randomBytes(len);
@@ -129,16 +180,50 @@ export interface LiveEventHandlerDeps {
 export function createLiveEventHandler({ getStore, getRooms, now = () => Date.now() }: LiveEventHandlerDeps) {
   const toPublic = async (record: LiveEventRecord, ts: number): Promise<PublicLiveEvent> => {
     const rooms = getRooms();
-    const groups = await Promise.all(
+    const loaded = await Promise.all(
       record.groups.map(async (g) => {
         const room = await rooms.get(g.room);
-        return { ...g, round: room && room.expiresAt >= ts ? room.round : null };
+        const active = room && room.expiresAt >= ts ? room : null;
+        return {
+          group: { ...g, round: active ? stripRoundForEvent(active.round) : null },
+          version: active ? active.version : null,
+        };
       })
     );
-    return { ...record, groups };
+    const syncTag = buildSyncTag(
+      record.version,
+      loaded.map((l) => l.version)
+    );
+    return {
+      ...record,
+      syncTag,
+      groups: loaded.map((l) => l.group),
+    };
   };
 
-  return async (req: Request, rawCode?: string): Promise<Response> => {
+  const checkSinceViaMetadata = async (
+    record: LiveEventRecord,
+    since: string,
+    ts: number
+  ): Promise<boolean> => {
+    const rooms = getRooms();
+    if (!rooms.getMetadata) return false;
+    const metas = await Promise.all(record.groups.map((g) => rooms.getMetadata!(g.room)));
+    const versions: (number | null)[] = [];
+    for (const m of metas) {
+      if (m === null) {
+        versions.push(null);
+      } else if (typeof m.expiresAt === 'number' && typeof m.version === 'number') {
+        versions.push(m.expiresAt >= ts ? m.version : null);
+      } else {
+        // Legacy blob without metadata: fall back to full room read
+        return false;
+      }
+    }
+    return buildSyncTag(record.version, versions) === since;
+  };
+
+  const handle = async (req: Request, rawCode?: string): Promise<Response> => {
     const store = getStore();
     const method = req.method.toUpperCase();
     const code = rawCode?.trim().toUpperCase();
@@ -196,17 +281,29 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
 
     if (!CODE_RE.test(code)) return json({ error: 'Invalid event code.' }, 400);
 
-    const existing = await store.get(code);
-    if (!existing) return json({ error: 'Event not found or expired.' }, 404);
-    if (existing.expiresAt < ts) {
-      await store.delete(code);
-      return json({ error: 'Event has expired.' }, 404);
+    // GET /api/live-event/:code -> the event with every group's trimmed round read in (or 204 if ?since= matches)
+    if (method === 'GET') {
+      const existing = await store.get(code);
+      if (!existing) return json({ error: 'Event not found or expired.' }, 404);
+      if (existing.expiresAt < ts) {
+        await store.delete(code);
+        return json({ error: 'Event has expired.' }, 404);
+      }
+      const since = new URL(req.url).searchParams.get('since')?.trim() ?? '';
+      if (since && (await checkSinceViaMetadata(existing, since, ts))) {
+        return new Response(null, { status: 204, headers: { 'cache-control': 'no-store', etag: since } });
+      }
+      const pub = await toPublic(existing, ts);
+      if (since && pub.syncTag === since) {
+        return new Response(null, {
+          status: 204,
+          headers: { 'cache-control': 'no-store', etag: pub.syncTag },
+        });
+      }
+      return json(pub, 200, pub.syncTag ? { etag: pub.syncTag } : undefined);
     }
 
-    // GET /api/live-event/:code -> the event with every group's round read in
-    if (method === 'GET') return json(await toPublic(existing, ts), 200);
-
-    // PUT /api/live-event/:code -> add this group's live room (or relabel it)
+    // PUT /api/live-event/:code -> add this group's live room (or relabel it) with CAS retries
     if (method === 'PUT') {
       const body = await readJsonBody(req);
       if (!body.ok) return body.res;
@@ -216,47 +313,74 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
       if (!live || live.expiresAt < ts) return json({ error: 'That live room has ended.' }, 404);
 
       const label = cleanText(body.data.label, 40);
+      const usesOptionsApi = !!store.getWithMetadata || !store.getWithEtag;
+
       for (let attempt = 0; attempt <= MAX_CAS_RETRIES; attempt += 1) {
-        const entry = store.getWithEtag
-          ? await store.getWithEtag(code)
-          : (() => null)();
-        const current = store.getWithEtag
-          ? (entry?.record ?? null)
-          : attempt === 0
-            ? existing
-            : await store.get(code);
-        const etag = entry?.etag;
-        if (!current) return json({ error: 'Event not found or expired.' }, 404);
-        if (current.expiresAt < ts) {
+        const entry = await readEventEntry(store, code);
+        if (!entry) return json({ error: 'Event not found or expired.' }, 404);
+        const existing = entry.data;
+        if (existing.expiresAt < ts) {
           await store.delete(code);
           return json({ error: 'Event has expired.' }, 404);
         }
 
-        const at = current.groups.findIndex((g) => g.room === room);
-        if (at < 0 && current.groups.length >= MAX_GROUPS) {
+        const at = existing.groups.findIndex((g) => g.room === room);
+        if (at < 0 && existing.groups.length >= MAX_GROUPS) {
           return json({ error: `An event holds up to ${MAX_GROUPS} groups.` }, 409);
         }
-        const groups: EventGroupRef[] = [...current.groups];
-        const groupEntry: EventGroupRef = {
+        const groups: EventGroupRef[] = [...existing.groups];
+        const entryRef: EventGroupRef = {
           room,
           label: label || `Group ${at < 0 ? groups.length + 1 : at + 1}`,
         };
-        if (at < 0) groups.push(groupEntry);
-        else groups[at] = groupEntry;
+        if (at < 0) groups.push(entryRef);
+        else groups[at] = entryRef;
 
         const next: LiveEventRecord = {
-          ...current,
+          ...existing,
           groups,
-          version: current.version + 1,
+          version: existing.version + 1,
           updatedAt: ts,
           expiresAt: ts + EVENT_TTL_MS,
         };
-        const saved = await store.set(code, next, etag);
-        if (saved !== false) return json(await toPublic(next, ts), 200);
+
+        try {
+          const onlyIfMatchArg = entry.etag
+            ? usesOptionsApi
+              ? { onlyIfMatch: entry.etag }
+              : entry.etag
+            : undefined;
+          const writeRes = await store.set(code, next, onlyIfMatchArg);
+          if (
+            writeRes === false ||
+            (typeof writeRes === 'object' && writeRes !== null && writeRes.modified === false)
+          ) {
+            continue;
+          }
+          const pub = await toPublic(next, ts);
+          return json(pub, 200, pub.syncTag ? { etag: pub.syncTag } : undefined);
+        } catch (err) {
+          if (isCasConflictError(err)) continue;
+          throw err;
+        }
       }
-      return json({ error: 'Event was busy — try joining again.' }, 503);
+
+      return json({ error: 'Concurrent update conflict — please retry.' }, 409);
     }
 
+    const existing = await store.get(code);
+    if (!existing) return json({ error: 'Event not found or expired.' }, 404);
+    if (existing.expiresAt < ts) {
+      await store.delete(code);
+      return json({ error: 'Event has expired.' }, 404);
+    }
     return json({ error: 'Method not allowed.' }, 405);
+  };
+
+  return async (req: Request, rawCode?: string): Promise<Response> => {
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      return corsPreflightResponse(req, 'GET, POST, PUT, OPTIONS');
+    }
+    return withCorsHeaders(req, await handle(req, rawCode));
   };
 }
