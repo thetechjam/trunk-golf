@@ -22,7 +22,7 @@ import { notSavedReason } from '../notSaved';
 import { SetupRow } from '../components/SetupRow';
 import { TripPicker } from '../components/TripPicker';
 import { activeTrip, listTrips } from '../trips';
-import { courseSummary, holesSummary, gamesSummary, gamesStakes } from '../setupSummary';
+import { courseSummary, holesSummary, gamesSummary, gamesStakes, eventPotsSummary } from '../setupSummary';
 import { buildRoster, lastCrew, isFirstEverRound, type RosterEntry, placePlayer } from '../roster';
 import { SendRound, SettingsSheet } from '../lazyScreens';
 import { GearIcon } from '../icons';
@@ -128,13 +128,18 @@ export function Setup({
           { id: uid(), name: '' },
         ]
   );
+  const useEventDefaults = Boolean(event && !again);
   /** Handicap allowance per game, as a percentage. Absent entries are 100%. */
   const [allowanceByGame, setAllowanceByGame] = useState<Partial<Record<GameType, number>>>(
-    () => remembered?.allowanceByGame ?? {}
+    () => (useEventDefaults ? {} : remembered?.allowanceByGame ?? {})
   );
-  const [games, setGames] = useState<GameType[]>(() => (game ? [game] : remembered?.games ?? ['skins']));
+  const [games, setGames] = useState<GameType[]>(() =>
+    game ? [game] : useEventDefaults ? [] : remembered?.games ?? ['skins']
+  );
   const [options, setOptions] = useState(() => {
-    const o = { ...DEFAULT_OPTIONS, ...(remembered?.options ?? {}) };
+    const o = useEventDefaults
+      ? { ...DEFAULT_OPTIONS }
+      : { ...DEFAULT_OPTIONS, ...(remembered?.options ?? {}) };
     // A round saved before the multiplier fields were checked can carry a 0,
     // a negative or a fraction; last time is remembered, not its typos.
     if (!isWolfMultiplier(o.loneWolfMultiplier)) o.loneWolfMultiplier = DEFAULT_OPTIONS.loneWolfMultiplier;
@@ -147,14 +152,14 @@ export function Setup({
   // answers '1v1' for a game it never saw). Left unset, it follows the players
   // — see `sideDefault` below.
   const [nassau, setNassau] = useState<PendingPick>(() => ({
-    mode: remembered?.games.includes('nassau') ? remembered.nassauMode : undefined,
+    mode: !useEventDefaults && remembered?.games.includes('nassau') ? remembered.nassauMode : undefined,
     sideA: '',
     sideB: '',
     assign: {},
     ...seed?.nassau,
   }));
   const [match, setMatch] = useState<PendingPick>(() => ({
-    mode: remembered?.games.includes('matchPlay') ? remembered.matchMode : undefined,
+    mode: !useEventDefaults && remembered?.games.includes('matchPlay') ? remembered.matchMode : undefined,
     sideA: '',
     sideB: '',
     assign: {},
@@ -166,7 +171,7 @@ export function Setup({
   // round default, so leaving this alone reproduces the old behaviour exactly
   // — including a handicap added later switching the untouched games over.
   const [netByGame, setNetByGame] = useState<Partial<Record<GameType, boolean>>>(
-    () => remembered?.netByGame ?? {}
+    () => (useEventDefaults ? {} : remembered?.netByGame ?? {})
   );
   const [showSettings, setShowSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -471,11 +476,11 @@ export function Setup({
   // Only when an Index could matter: some selected game uses handicaps and
   // has not had net scoring switched off. Otherwise the missing slope costs
   // nothing and the warning is noise.
-  const showNet = games.some(usesHandicap);
+  const showNet = games.some(usesHandicap) || Boolean(event?.pots.net);
   // Quota has no gross/net choice and always spends the handicap.
-  const netMatters = games.some(
-    (g) => usesHandicap(g) && (!canScoreNet(g) || netByGame[g] !== false)
-  );
+  const netMatters =
+    games.some((g) => usesHandicap(g) && (!canScoreNet(g) || netByGame[g] !== false)) ||
+    Boolean(event?.pots.net);
   const indexWaiting =
     !rated &&
     showNet &&
@@ -557,7 +562,7 @@ export function Setup({
       seen.set(k, typed);
     }
 
-    if (games.length === 0) return gamesError('Pick at least one game.');
+    if (!event && games.length === 0) return gamesError('Pick at least one game.');
     for (const g of games) {
       const meta = GAMES.find((m) => m.id === g)!;
       if (meta.maxPlayers != null && meta.minPlayers === meta.maxPlayers && namedPlayers.length !== meta.minPlayers) {
@@ -632,6 +637,9 @@ export function Setup({
       vegas = r;
     }
 
+    const effectiveGames: GameType[] = event && games.length === 0 ? ['strokePlay'] : games;
+    const effectiveOptions = event && games.length === 0 ? { ...options, stakes: {} } : options;
+
     const round: Round = {
       id: uid(),
       course: cs.course.trim() || undefined,
@@ -640,8 +648,16 @@ export function Setup({
       updatedAt: Date.now(),
       players: cleanPlayers,
       holes: cs.holes,
-      games,
-      options: { ...options, useNet, netByGame, allowanceByGame, nassau: nassauTeams, matchPlay, vegas },
+      games: effectiveGames,
+      options: {
+        ...effectiveOptions,
+        useNet,
+        netByGame,
+        allowanceByGame,
+        nassau: nassauTeams,
+        matchPlay,
+        vegas,
+      },
       // Copied onto the round so it stays scoreable on its own terms: editing
       // the saved course later must not re-handicap a round already played.
       slope: rated ? cs.slope : undefined,
@@ -754,9 +770,9 @@ export function Setup({
 
       {event && (
         <p className="hint-inline event-hint">
-          <strong>{event.name}.</strong>{' '}
+          <strong>{event.name}</strong> · Event pots: {eventPotsSummary(event.pots)}.{' '}
           {event.template
-            ? 'The course is the event’s. Add your own group, and any games you want between yourselves.'
+            ? 'The course is the event’s. Add your own group, and any optional side games just within your foursome.'
             : 'Set up your own group and the course. The other groups get a link once you start.'}
         </p>
       )}
@@ -844,13 +860,18 @@ export function Setup({
         </SetupRow>
 
         <SetupRow
-          label="Games"
-          summary={gamesSummary(games)}
-          tail={gamesStakes(games, options.stakes, options.stakeMode) || undefined}
+          label={event ? 'Group side games' : 'Games'}
+          summary={event && games.length === 0 ? 'None (optional)' : gamesSummary(games)}
+          tail={
+            event && games.length === 0
+              ? undefined
+              : gamesStakes(games, options.stakes, options.stakeMode) || undefined
+          }
           open={!!openRows.games}
           onToggle={() => toggleRow('games')}
         >
           <GamesSection
+            isEvent={Boolean(event)}
             games={games}
             onToggleGame={toggleGame}
             onApplyPack={(packGames, packStakes, packMode) => {

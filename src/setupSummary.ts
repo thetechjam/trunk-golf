@@ -1,6 +1,16 @@
-import type { Hole, GameType, Stakes, StakeMode } from './types';
+import type { Hole, GameType, Stakes, StakeMode, EventPots } from './types';
 import { gameMeta } from './games';
 import { formatMoney } from './games/settlement';
+
+/** One-line summary of an event's field-wide pots for the group setup banner. */
+export function eventPotsSummary(pots: EventPots): string {
+  const parts: string[] = [];
+  if ((pots.skins ?? 0) > 0) parts.push(`${formatMoney(pots.skins!)} skins`);
+  if ((pots.low ?? 0) > 0) parts.push(`${formatMoney(pots.low!)} low score`);
+  if (parts.length === 0) return 'Leaderboard only (no buy-in)';
+  parts.push(pots.net ? 'Net' : 'Gross');
+  return parts.join(' · ');
+}
 
 /**
  * One-line summaries for the collapsed rows on New Round.

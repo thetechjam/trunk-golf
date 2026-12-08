@@ -48,6 +48,8 @@ interface Props {
   onVegasAssignAll?: (next: Assign) => void;
   options: GameOptions;
   onOptions: (next: GameOptions) => void;
+  /** True when setting up a foursome inside a multi-group Event. */
+  isEvent?: boolean;
 }
 
 /**
@@ -152,6 +154,7 @@ export function GamesSection({
   onVegasAssignAll,
   options,
   onOptions,
+  isEvent = false,
 }: Props) {
   const [expandedGame, setExpandedGame] = useState<GameType | null>(null);
   const { ref: packsRef, edge: packsEdge } = useEdgeFade<HTMLDivElement>();
@@ -213,6 +216,11 @@ export function GamesSection({
   return (
     <>
       <section className="card">
+        {isEvent && (
+          <p className="hint">
+            Optional side games just within your foursome — separate from the event pots.
+          </p>
+        )}
         {onApplyPack && (
           <div className="game-packs-wrap">
             <span className="game-packs-label">Quick picks</span>

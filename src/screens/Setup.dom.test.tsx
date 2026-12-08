@@ -1738,4 +1738,78 @@ describe('live game eligibility, Estimate HCP selector, Quick Setup feedback, an
       Object.defineProperty(navigator, 'geolocation', { configurable: true, value: origGeo });
     }
   });
+
+  it('defaults Event rounds to no group side games/$0, shows event pots, and allows starting without picking side games', async () => {
+    localStorage.setItem(
+      'press.rounds.v1',
+      JSON.stringify([
+        {
+          id: 'prev-round',
+          course: 'Pebble Beach',
+          date: '2026-12-01',
+          createdAt: 1,
+          updatedAt: 2,
+          players: [
+            { id: 'p1', name: 'Al' },
+            { id: 'p2', name: 'Bo' },
+          ],
+          holes: realCard18(),
+          games: ['skins', 'nassau'],
+          options: {
+            useNet: false,
+            stablefordMode: 'standard',
+            loneWolfMultiplier: 2,
+            blindWolfMultiplier: 3,
+            stakes: { skins: 5, nassau: 10 },
+          },
+          scores: {},
+          wolf: {},
+          status: 'finished',
+        } satisfies Round,
+      ])
+    );
+    const onStart = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Setup
+        event={{ name: 'Saturday Game', pots: { skins: 10, low: 5, net: true } }}
+        onCancel={() => {}}
+        onStart={onStart}
+      />
+    );
+
+    // Event banner states active pots clearly.
+    expect(screen.getByText(/Event pots: \$10 skins · \$5 low score · Net/)).toBeTruthy();
+
+    // Row is clearly labeled as optional group side games and does not inherit $5/$10 from last round.
+    const gamesRow = document
+      .querySelectorAll<HTMLElement>('.setup-row-head')
+      .values()
+      .find((el) => el.textContent?.includes('Group side games'))!;
+    expect(gamesRow).toBeTruthy();
+    expect(gamesRow.textContent).toContain('None (optional)');
+    expect(gamesRow.textContent).not.toContain('$5');
+    expect(gamesRow.textContent).not.toContain('$10');
+
+    // Handicap field remains accessible when the event pots are scored net.
+    expect(screen.getAllByLabelText(/Handicap|Index/).length).toBeGreaterThan(0);
+
+    // Opening the row explains that side games are separate from event pots.
+    await openRow(user, 'Group side games');
+    expect(
+      screen.getByText(/Optional side games just within your foursome — separate from the event pots/)
+    ).toBeTruthy();
+
+    // Can start directly with zero extra group side games (falls back to $0 strokePlay).
+    const names = document.querySelectorAll<HTMLInputElement>('input[placeholder^="Player"]');
+    await user.type(names[0], 'Al');
+    await user.type(names[1], 'Bo');
+    await user.click(screen.getByRole('button', { name: /Start Round/ }));
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    const started = onStart.mock.calls[0][0] as Round;
+    expect(started.games).toEqual(['strokePlay']);
+    expect(started.options.stakes).toEqual({});
+    expect(started.event).toEqual({ name: 'Saturday Game', pots: { skins: 10, low: 5, net: true } });
+  });
 });
