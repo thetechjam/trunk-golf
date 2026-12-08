@@ -1,4 +1,6 @@
 import type { Round, Hole, GameResult, GameStanding } from '../types';
+import { netHoleScore } from './handicap';
+import { pickedUp } from './league';
 import {
   matchSegmentSides,
   matchStrokesFor,
@@ -50,6 +52,32 @@ export interface NassauSegment {
 const holeComplete = (round: Round, holeNumber: number): boolean =>
   round.players.every((p) => round.scores[holeNumber]?.[p.id] != null);
 
+function sideBest(
+  round: Round,
+  ids: string[],
+  hole: Hole,
+  strokes: Record<string, number>
+): number | null {
+  let sawPickup = false;
+  let best = Infinity;
+  let hasReal = false;
+  for (const id of ids) {
+    const s = netHoleScore(round, id, hole, strokes[id] ?? 0);
+    if (s == null) continue;
+    if (pickedUp(round, hole.number, id)) {
+      sawPickup = true;
+      continue;
+    }
+    hasReal = true;
+    if (s < best) best = s;
+  }
+  if (hasReal) return best;
+  return sawPickup ? Infinity : null;
+}
+
+const autoPressCache = new WeakMap<Round, number[]>();
+const segmentsCache = new WeakMap<Round, NassauSegment[]>();
+
 /**
  * Hole numbers where the two-down rule starts a press, derived from the card.
  *
@@ -71,51 +99,85 @@ const holeComplete = (round: Round, holeNumber: number): boolean =>
  * finished round the blank is halved, so the 4th has a meaning again.
  */
 export function autoPressStarts(round: Round): number[] {
-  if (!round.options.autoPress || round.players.length < 2) return [];
+  const cached = autoPressCache.get(round);
+  if (cached) return cached;
+
+  if (!round.options.autoPress || round.players.length < 2) {
+    const empty: number[] = [];
+    autoPressCache.set(round, empty);
+    return empty;
+  }
+
   const { a, b } = nassauTeams(round);
-  const starts: number[] = [];
+  const strokes = matchStrokesFor(round, a, b, 'nassau');
+  const starts = new Set<number>();
   const finished = round.status === 'finished';
 
   const front = round.holes.filter((h) => h.number <= 9);
   const back = round.holes.filter((h) => h.number > 9);
 
   for (const nine of [front, back]) {
-    if (nine.length === 0) continue;
+    if (nine.length < 2) continue;
+
+    // Precompute per-hole net outcomes (+1 = A wins, -1 = B wins, 0 = halved/blank)
+    // once for the nine, stopping before the last hole (a press cannot start past it)
+    // or at the first incomplete hole while in progress.
+    const deltas: number[] = [];
+    for (let i = 0; i < nine.length - 1; i++) {
+      const hole = nine[i];
+      if (!finished && !holeComplete(round, hole.number)) break;
+      const sa = sideBest(round, a.ids, hole, strokes);
+      const sb = sideBest(round, b.ids, hole, strokes);
+      deltas.push(sa == null || sb == null ? 0 : sa < sb ? 1 : sb < sa ? -1 : 0);
+    }
+    if (deltas.length === 0) continue;
+
     // Every bet running on this nine, by the hole it starts from — the base
     // bet and any press called by hand. A called press is a bet like any
     // other, and one that goes two down presses again; watching only the
     // presses this rule itself had spawned left the called ones out.
-    const called = (round.presses ?? []).filter((h) => nine.some((n) => n.number === h));
-    const open = [...new Set([nine[0].number, ...called])];
+    const openMargins = new Map<number, number>();
+    openMargins.set(nine[0].number, 0);
+    for (const h of round.presses ?? []) {
+      if (nine.some((n) => n.number === h) && !openMargins.has(h)) {
+        openMargins.set(h, 0);
+      }
+    }
     const spawned = new Set<number>();
 
-    for (let i = 0; i < nine.length; i++) {
+    for (let i = 0; i < deltas.length; i++) {
       const hole = nine[i];
-      // Once the round is finished a blank is a halved hole, not an unknown
-      // (see `runMatch`), so the bets carry on past it as they do in the money.
-      if (!finished && !holeComplete(round, hole.number)) break;
-      const next = nine[i + 1]?.number;
-      // A press has to run somewhere; the last hole of a nine has nothing left.
-      if (next == null) break;
+      const next = nine[i + 1].number;
+      const delta = deltas[i];
+      const activeStarts = [...openMargins.keys()];
 
-      for (const segStart of [...open]) {
-        if (spawned.has(segStart)) continue;
-        const played = nine.filter((h) => h.number >= segStart && h.number <= hole.number);
-        const { margin } = matchSegmentSides(round, played, a, b, 'nassau');
-        if (Math.abs(margin) < 2) continue;
-
+      for (const segStart of activeStarts) {
+        if (hole.number < segStart) continue;
+        const margin = openMargins.get(segStart)! + delta;
+        if (Math.abs(margin) < 2) {
+          openMargins.set(segStart, margin);
+          continue;
+        }
+        openMargins.delete(segStart);
         spawned.add(segStart);
-        if (!starts.includes(next)) starts.push(next);
-        if (!open.includes(next)) open.push(next);
+        starts.add(next);
+        if (!spawned.has(next) && !openMargins.has(next)) {
+          openMargins.set(next, 0);
+        }
       }
     }
   }
 
-  return starts.sort((x, y) => x - y);
+  const sorted = [...starts].sort((x, y) => x - y);
+  autoPressCache.set(round, sorted);
+  return sorted;
 }
 
 /** The full set of Nassau bets: base bets plus any presses, called or automatic. */
 export function nassauSegments(round: Round): NassauSegment[] {
+  const cached = segmentsCache.get(round);
+  if (cached) return cached;
+
   const front = round.holes.filter((h) => h.number <= 9);
   const back = round.holes.filter((h) => h.number > 9);
   // Three bets only when there are two nines to bet on. A round played on
@@ -146,6 +208,7 @@ export function nassauSegments(round: Round): NassauSegment[] {
       isAuto: !manual.includes(start),
     });
   }
+  segmentsCache.set(round, segments);
   return segments;
 }
 

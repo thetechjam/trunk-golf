@@ -1,5 +1,5 @@
 import type { JunkKind, Round } from '../types';
-import { computeSettlement, formatMoney } from './settlement';
+import { computeSettlement, formatMoney, type Settlement } from './settlement';
 import { holeScore, totalStrokesReceived, usesHandicaps } from './handicap';
 import { computeSkins } from './skins';
 import { wolfOutcomes } from './wolf';
@@ -91,9 +91,8 @@ function underParNoun(under: number): string {
  * about how lopsided the round was, not how big the stakes were — a $2 game
  * and a $50 game produce the same card.
  */
-function moneySpread(round: Round): number {
-  const totals = computeSettlement(round).totals;
-  return Math.max(1, ...round.players.map((p) => Math.abs(totals[p.id] ?? 0)));
+function moneySpread(round: Round, settlement: Settlement): number {
+  return Math.max(1, ...round.players.map((p) => Math.abs(settlement.totals[p.id] ?? 0)));
 }
 
 function shotOfTheDay(round: Round): Award | null {
@@ -202,8 +201,7 @@ function bounceBack(round: Round): Award | null {
   };
 }
 
-function atm(round: Round): Award | null {
-  const settlement = computeSettlement(round);
+function atm(round: Round, settlement: Settlement, spread: number): Award | null {
   if (!settlement.active) return null;
 
   const losers = round.players
@@ -220,7 +218,7 @@ function atm(round: Round): Award | null {
     line: `${nameOf(round, worst.id)} funded the round`,
     detail: formatMoney(worst.net, round.options.stakeMode),
     playerIds: [worst.id],
-    score: 35 + (30 * Math.abs(worst.net)) / moneySpread(round),
+    score: 35 + (30 * Math.abs(worst.net)) / spread,
   };
 }
 
@@ -235,21 +233,26 @@ function atm(round: Round): Award | null {
 function moneyByHole(round: Round): { hole: number; net: Record<string, number> }[] {
   const out: { hole: number; net: Record<string, number> }[] = [];
   let prev: Record<string, number> = {};
+  const scores: Round['scores'] = {};
+  const junk = round.junk ? ({} as NonNullable<Round['junk']>) : undefined;
+  const bbb = round.bbb ? ({} as NonNullable<Round['bbb']>) : undefined;
+  const pickups = round.pickups ? ({} as NonNullable<Round['pickups']>) : undefined;
 
   for (const h of round.holes) {
-    const upTo = round.holes.filter((x) => x.number <= h.number).map((x) => x.number);
-    const onHoles = <T,>(byHole: Record<number, T> | undefined) =>
-      byHole && Object.fromEntries(Object.entries(byHole).filter(([n]) => upTo.includes(Number(n))));
-    const scores = onHoles(round.scores) as Round['scores'];
+    if (round.scores[h.number] !== undefined) scores[h.number] = round.scores[h.number];
+    if (junk && round.junk![h.number] !== undefined) junk[h.number] = round.junk![h.number];
+    if (bbb && round.bbb![h.number] !== undefined) bbb[h.number] = round.bbb![h.number];
+    if (pickups && round.pickups![h.number] !== undefined) pickups[h.number] = round.pickups![h.number];
+
     // Junk and pick-ups are keyed by hole exactly as scores are, and left
     // whole here they all landed on the 1st: a sandie on the 14th made
     // Highway Robbery say its owner cleaned up on the first.
     const totals = computeSettlement({
       ...round,
-      scores,
-      junk: onHoles(round.junk),
-      bbb: onHoles(round.bbb),
-      pickups: onHoles(round.pickups),
+      scores: { ...scores },
+      junk: junk && { ...junk },
+      bbb: bbb && { ...bbb },
+      pickups: pickups && { ...pickups },
     }).totals;
 
     const net: Record<string, number> = {};
@@ -263,12 +266,17 @@ function moneyByHole(round: Round): { hole: number; net: Record<string, number> 
   return out;
 }
 
-function highwayRobbery(round: Round): Award | null {
-  if (!computeSettlement(round).active) return null;
+function highwayRobbery(
+  round: Round,
+  settlement: Settlement,
+  spread: number,
+  byHole: { hole: number; net: Record<string, number> }[]
+): Award | null {
+  if (!settlement.active) return null;
 
   let best: { playerId: string; hole: number; amount: number } | null = null;
 
-  for (const { hole, net } of moneyByHole(round)) {
+  for (const { hole, net } of byHole) {
     for (const p of round.players) {
       const amount = net[p.id] ?? 0;
       if (amount <= 0) continue;
@@ -284,7 +292,7 @@ function highwayRobbery(round: Round): Award | null {
     line: `${nameOf(round, best.playerId)} cleaned up on ${holeName(best.hole)}`,
     detail: formatMoney(best.amount, round.options.stakeMode),
     playerIds: [best.playerId],
-    score: 30 + 35 * Math.min(1, best.amount / moneySpread(round)),
+    score: 30 + 35 * Math.min(1, best.amount / spread),
   };
 }
 
@@ -500,15 +508,19 @@ function shortOfTheMark(round: Round): Award | null {
  * out so the two money roasts land on different people rather than piling
  * onto whoever already paid for everyone's round.
  */
-function shutOut(round: Round, excludeId: string | undefined): Award | null {
-  if (!computeSettlement(round).active) return null;
+function shutOut(
+  round: Round,
+  excludeId: string | undefined,
+  settlement: Settlement,
+  spread: number,
+  byHole: { hole: number; net: Record<string, number> }[]
+): Award | null {
+  if (!settlement.active) return null;
 
-  const byHole = moneyByHole(round);
   const holesWon: Record<string, number> = {};
   for (const p of round.players)
     holesWon[p.id] = byHole.filter((h) => (h.net[p.id] ?? 0) > 0).length;
 
-  const settlement = computeSettlement(round);
   const empty = round.players
     .filter((p) => p.id !== excludeId && holesWon[p.id] === 0)
     .map((p) => ({ id: p.id, net: settlement.totals[p.id] ?? 0 }))
@@ -524,7 +536,7 @@ function shutOut(round: Round, excludeId: string | undefined): Award | null {
     line: `${nameOf(round, target.id)} never got one back`,
     detail: '0 holes won',
     playerIds: [target.id],
-    score: 28 + (20 * Math.abs(target.net)) / moneySpread(round),
+    score: 28 + (20 * Math.abs(target.net)) / spread,
   };
 }
 
@@ -609,18 +621,32 @@ function pressKing(round: Round): Award | null {
   };
 }
 
+const awardsCache = new WeakMap<Round, Award[]>();
+
 export function computeAwards(round: Round): Award[] {
+  const cached = awardsCache.get(round);
+  if (cached) return cached;
+
   // Every award is a personal feat — a birdie, a blow-up, a sandbag — and a
   // scramble's card is a team's, so "Jesse & Sam albatrossed the 4th" credits
   // two people with a shot one of them hit and the other watched.
-  if (isScramble(round)) return [];
-  const theAtm = atm(round);
+  if (isScramble(round)) {
+    const empty: Award[] = [];
+    awardsCache.set(round, empty);
+    return empty;
+  }
+
+  const settlement = computeSettlement(round);
+  const spread = settlement.active ? moneySpread(round, settlement) : 1;
+  const byHole = settlement.active ? moneyByHole(round) : [];
+
+  const theAtm = atm(round, settlement, spread);
   const candidates = [
     shotOfTheDay(round),
     snowman(round),
     bounceBack(round),
     theAtm,
-    highwayRobbery(round),
+    highwayRobbery(round, settlement, spread, byHole),
     sandbagger(round),
     skinThief(round),
     magpie(round),
@@ -629,7 +655,7 @@ export function computeAwards(round: Round): Award[] {
     shortOfTheMark(round),
     fiveSpot(round),
     pressKing(round),
-    shutOut(round, theAtm?.playerIds[0]),
+    shutOut(round, theAtm?.playerIds[0], settlement, spread, byHole),
   ];
   const ranked = candidates
     .filter((a): a is Award => a !== null)
@@ -656,5 +682,6 @@ export function computeAwards(round: Round): Award[] {
     taken.push(award);
   }
 
+  awardsCache.set(round, taken);
   return taken;
 }

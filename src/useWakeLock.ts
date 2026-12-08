@@ -10,19 +10,27 @@ export const wakeLockSupported =
  */
 export function useWakeLock(enabled: boolean): void {
   useEffect(() => {
-    if (!enabled || !wakeLockSupported) return;
+    const supported =
+      typeof navigator !== 'undefined' && 'wakeLock' in navigator && !!navigator.wakeLock;
+    if (!enabled || !supported) return;
 
     let sentinel: WakeLockSentinel | null = null;
     let released = false;
+    let gen = 0;
 
     const acquire = async () => {
       if (document.visibilityState !== 'visible') return;
+      const myGen = ++gen;
       try {
         const s = await navigator.wakeLock.request('screen');
-        // Effect may have cleaned up while the request was in flight.
-        if (released) {
+        // Effect may have cleaned up, a newer request superseded this one,
+        // or the page became hidden while the request was in flight.
+        if (released || myGen !== gen || document.visibilityState !== 'visible') {
           void s.release();
           return;
+        }
+        if (sentinel && sentinel !== s) {
+          void sentinel.release();
         }
         sentinel = s;
       } catch {
@@ -31,13 +39,20 @@ export function useWakeLock(enabled: boolean): void {
     };
 
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') void acquire();
+      if (document.visibilityState === 'visible') {
+        void acquire();
+      } else {
+        gen += 1;
+        void sentinel?.release();
+        sentinel = null;
+      }
     };
 
     void acquire();
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       released = true;
+      gen += 1;
       document.removeEventListener('visibilitychange', onVisibility);
       void sentinel?.release();
       sentinel = null;

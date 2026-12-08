@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lastCompletedHole, holeSwing, visibleSwing } from './money';
+import { lastCompletedHole, holeSwing, visibleSwing, moneyTrajectory } from './money';
 import { makeRound, player, holes, scoresFrom } from './testFixtures';
 
 /** 2 players, 3 holes, $5 per skin. Al wins h1; h2 halved and carries; Bo takes h3 worth 2 skins. */
@@ -148,5 +148,38 @@ describe('holeSwing and junk', () => {
     // Junk was the only money that moved on the 3rd, and it did not show.
     expect(holeSwing(round, 3)).toEqual({ p1: 2, p2: -2 });
     expect(holeSwing(round, 2)).toEqual({ p1: 0, p2: 0 });
+  });
+});
+
+describe('moneyTrajectory', () => {
+  it('tracks carried skins, junk, and turning point in a forward pass and caches per Round', () => {
+    const hs = holes(3);
+    const round = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['skins', 'junk'],
+      options: { stakes: { skins: 5, junk: 2 } },
+      scores: scoresFrom(hs, { p1: [4, 4, 3], p2: [4, 4, 4] }),
+      junk: { 2: { p2: ['greenie'] } },
+    });
+
+    const first = moneyTrajectory(round);
+    expect(moneyTrajectory(round)).toBe(first);
+    expect(first.points.map((pt) => pt.deltas)).toEqual([
+      { p1: 0, p2: 0 },
+      { p1: -2, p2: 2 },
+      { p1: 15, p2: -15 },
+    ]);
+    expect(first.points[2].totals).toEqual({ p1: 13, p2: -13 });
+    expect(first.turningPoint).toEqual({ hole: 3, playerId: 'p1', delta: 15 });
+    expect(first.maxAbs).toBe(13);
+
+    const updated = {
+      ...round,
+      junk: { ...round.junk, 3: { p1: ['sandie' as const] } },
+    };
+    const second = moneyTrajectory(updated);
+    expect(second).not.toBe(first);
+    expect(second.points[2].totals).toEqual({ p1: 15, p2: -15 });
   });
 });

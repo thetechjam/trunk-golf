@@ -471,6 +471,21 @@ describe('offerBackup records when a backup was handed over', () => {
       setItem.mockRestore();
     }
   });
+
+  it('writes compact JSON without pretty-print indentation', async () => {
+    let sharedFile: File | undefined;
+    vi.stubGlobal('navigator', {
+      canShare: () => true,
+      share: async (data: { files: File[] }) => {
+        sharedFile = data.files[0];
+      },
+    });
+    expect(await offerBackup(now)).toEqual({ ok: true });
+    expect(sharedFile).toBeDefined();
+    const content = await sharedFile!.text();
+    expect(content).not.toContain('\n');
+    expect(JSON.parse(content)).toMatchObject({ app: 'press', format: BACKUP_FORMAT });
+  });
 });
 
 describe('a restore that covers everything on the device counts as a backup', () => {

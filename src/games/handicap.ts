@@ -20,13 +20,18 @@ import { courseHandicap, withAllowance, validIndex, validSlope, validRating } fr
  * gives every player the shots their handicap is owed. The setup screens warn
  * so the numbers can be fixed; this is the floor under that.
  */
+const siMapCache = new WeakMap<Hole[], Record<number, number>>();
+
 export function strokeIndexMap(round: Round): Record<number, number> {
+  const cached = siMapCache.get(round.holes);
+  if (cached) return cached;
   const usable = strokeIndexesUsable(round.holes);
   const byNumber = [...round.holes].sort((a, b) => a.number - b.number);
   const map: Record<number, number> = {};
   byNumber.forEach((h, i) => {
     map[h.number] = usable ? (h.strokeIndex as number) : i + 1;
   });
+  siMapCache.set(round.holes, map);
   return map;
 }
 
@@ -74,30 +79,59 @@ export function netByDefault(players: Player[], rated: boolean): boolean {
   return players.some((p) => (p.handicap ?? 0) !== 0 || (rated && validIndex(p.index)));
 }
 
-export function courseHandicapFor(round: Round, player: Player): number {
-  const holes = round.holes.length;
-  // The rating describes `ratingHoles` holes, which is not always the number
-  // being played — nine off an eighteen-hole card is the common case, and
-  // `courseHandicap` converts per hole precisely so it can be told apart.
-  const ratingHoles = round.ratingHoles ?? holes;
-  if (
-    validIndex(player.index) &&
-    validSlope(round.slope) &&
-    validRating(round.rating, ratingHoles) &&
-    holes > 0 &&
-    ratingHoles > 0
-  ) {
-    return courseHandicap({
-      index: player.index,
-      slope: round.slope,
-      rating: round.rating,
-      ratingHoles,
-      playingHoles: holes,
-      playingPar: round.holes.reduce((sum, h) => sum + h.par, 0),
-    });
-  }
-  return player.handicap ?? 0;
+interface RoundCourseHcpInfo {
+  rated: boolean;
+  holes: number;
+  ratingHoles: number;
+  playingPar: number;
+  byPlayer: WeakMap<Player, number>;
 }
+
+const courseHcpCache = new WeakMap<Round, RoundCourseHcpInfo>();
+
+export function courseHandicapFor(round: Round, player: Player): number {
+  if (!validIndex(player.index)) return player.handicap ?? 0;
+
+  let info = courseHcpCache.get(round);
+  if (!info) {
+    const holes = round.holes.length;
+    // The rating describes `ratingHoles` holes, which is not always the number
+    // being played — nine off an eighteen-hole card is the common case, and
+    // `courseHandicap` converts per hole precisely so it can be told apart.
+    const ratingHoles = round.ratingHoles ?? holes;
+    const rated =
+      validSlope(round.slope) &&
+      validRating(round.rating, ratingHoles) &&
+      holes > 0 &&
+      ratingHoles > 0;
+    info = {
+      rated,
+      holes,
+      ratingHoles,
+      playingPar: rated ? round.holes.reduce((sum, h) => sum + h.par, 0) : 0,
+      byPlayer: new WeakMap(),
+    };
+    courseHcpCache.set(round, info);
+  }
+
+  if (!info.rated) return player.handicap ?? 0;
+
+  const cached = info.byPlayer.get(player);
+  if (cached !== undefined) return cached;
+
+  const hcp = courseHandicap({
+    index: player.index,
+    slope: round.slope!,
+    rating: round.rating!,
+    ratingHoles: info.ratingHoles,
+    playingHoles: info.holes,
+    playingPar: info.playingPar,
+  });
+  info.byPlayer.set(player, hcp);
+  return hcp;
+}
+
+const playingHcpCache = new WeakMap<Round, Map<string, number>>();
 
 /**
  * The strokes a player actually plays off in a given game: their course
@@ -108,12 +142,25 @@ export function courseHandicapFor(round: Round, player: Player): number {
  * general, and an allowance is a property of a format being played.
  */
 export function playingHandicap(round: Round, playerId: string, game?: GameType): number {
+  let byKey = playingHcpCache.get(round);
+  if (!byKey) {
+    byKey = new Map();
+    playingHcpCache.set(round, byKey);
+  }
+  const key = game ? `${playerId}\0${game}` : playerId;
+  const cached = byKey.get(key);
+  if (cached !== undefined) return cached;
+
   const player = round.players.find((p) => p.id === playerId);
-  if (!player) return 0;
-  const base = courseHandicapFor(round, player);
-  if (!game) return base;
-  const allowance = allowanceFor(round, game);
-  return allowance === 100 ? base : withAllowance(base, allowance);
+  const base = player ? courseHandicapFor(round, player) : 0;
+  const result = !player || !game
+    ? base
+    : (() => {
+        const allowance = allowanceFor(round, game);
+        return allowance === 100 ? base : withAllowance(base, allowance);
+      })();
+  byKey.set(key, result);
+  return result;
 }
 
 /**

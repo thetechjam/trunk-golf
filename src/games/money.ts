@@ -67,31 +67,51 @@ export interface MoneyTrajectory {
   maxAbs: number;
 }
 
+const trajectoryCache = new WeakMap<Round, MoneyTrajectory>();
+
 export function moneyTrajectory(round: Round): MoneyTrajectory {
+  const cached = trajectoryCache.get(round);
+  if (cached) return cached;
+
   if (round.options.league || !computeSettlement(round).active) {
-    return { points: [], turningPoint: null, maxAbs: 0 };
+    const empty: MoneyTrajectory = { points: [], turningPoint: null, maxAbs: 0 };
+    trajectoryCache.set(round, empty);
+    return empty;
   }
 
   const last = lastCompletedHole(round);
-  if (last == null) return { points: [], turningPoint: null, maxAbs: 0 };
+  if (last == null) {
+    const empty: MoneyTrajectory = { points: [], turningPoint: null, maxAbs: 0 };
+    trajectoryCache.set(round, empty);
+    return empty;
+  }
 
   const points: MoneyTrajectoryPoint[] = [];
   let prev: Record<string, number> = {};
   let turningPoint: { hole: number; playerId: string; delta: number } | null = null;
   let maxAbs = 0;
 
+  // Accumulate each hole's scores/side-bets incrementally instead of filtering
+  // all entries per hole. Shallow-copy per prefix round because computeSettlement
+  // caches by Round identity via WeakMap.
+  const scores: Round['scores'] = {};
+  const junk = round.junk ? ({} as NonNullable<Round['junk']>) : undefined;
+  const bbb = round.bbb ? ({} as NonNullable<Round['bbb']>) : undefined;
+  const pickups = round.pickups ? ({} as NonNullable<Round['pickups']>) : undefined;
+
   for (const h of round.holes) {
     if (h.number > last) break;
-    const upTo = round.holes.filter((x) => x.number <= h.number).map((x) => x.number);
-    const onHoles = <T,>(byHole: Record<number, T> | undefined) =>
-      byHole && Object.fromEntries(Object.entries(byHole).filter(([n]) => upTo.includes(Number(n))));
+    if (round.scores[h.number] !== undefined) scores[h.number] = round.scores[h.number];
+    if (junk && round.junk![h.number] !== undefined) junk[h.number] = round.junk![h.number];
+    if (bbb && round.bbb![h.number] !== undefined) bbb[h.number] = round.bbb![h.number];
+    if (pickups && round.pickups![h.number] !== undefined) pickups[h.number] = round.pickups![h.number];
 
     const totals = computeSettlement({
       ...round,
-      scores: onHoles(round.scores) as Round['scores'],
-      junk: onHoles(round.junk),
-      bbb: onHoles(round.bbb),
-      pickups: onHoles(round.pickups),
+      scores: { ...scores },
+      junk: junk && { ...junk },
+      bbb: bbb && { ...bbb },
+      pickups: pickups && { ...pickups },
     }).totals;
 
     const deltas: Record<string, number> = {};
@@ -109,7 +129,9 @@ export function moneyTrajectory(round: Round): MoneyTrajectory {
     prev = totals;
   }
 
-  return { points, turningPoint, maxAbs };
+  const result: MoneyTrajectory = { points, turningPoint, maxAbs };
+  trajectoryCache.set(round, result);
+  return result;
 }
 
 /**

@@ -103,7 +103,7 @@ export async function offerBackup(now: Date = new Date()): Promise<BackupOffer> 
     listCrews()
   );
   const name = backupFilename(now);
-  const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
   const asFile = new File([blob], name, { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   try {
@@ -208,12 +208,20 @@ function isRound(v: unknown): v is Round {
 function repairRound(v: Round): Round {
   const r = v as unknown as Record<string, unknown>;
   const obj = (x: unknown) => (isObject(x) ? x : {});
+  const holesNeedRepair = v.holes.some(
+    (h) => !isObject(h) || typeof h.number !== 'number' || typeof h.par !== 'number'
+  );
+  const scoresNeedRepair = Object.values(v.scores).some((byPlayer) => !isObject(byPlayer));
   return {
     ...v,
-    holes: v.holes.filter((h) => isObject(h) && typeof h.number === 'number' && typeof h.par === 'number'),
-    scores: Object.fromEntries(
-      Object.entries(v.scores).map(([hole, byPlayer]) => [hole, obj(byPlayer)])
-    ) as Round['scores'],
+    holes: holesNeedRepair
+      ? v.holes.filter((h) => isObject(h) && typeof h.number === 'number' && typeof h.par === 'number')
+      : v.holes,
+    scores: scoresNeedRepair
+      ? (Object.fromEntries(
+          Object.entries(v.scores).map(([hole, byPlayer]) => [hole, obj(byPlayer)])
+        ) as Round['scores'])
+      : v.scores,
     wolf: obj(r.wolf) as Round['wolf'],
     ...(r.presses === undefined
       ? {}

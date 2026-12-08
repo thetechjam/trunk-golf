@@ -167,13 +167,19 @@ export function gameLabel(round: Round, id: GameType): string {
   return id === 'strokePlay' && isScramble(round) ? 'Scramble' : gameMeta(id).label;
 }
 
+const activeResultsCache = new WeakMap<Round, GameResult[]>();
+
 export function activeResults(round: Round): GameResult[] {
+  const cached = activeResultsCache.get(round);
+  if (cached) return cached;
   // Only a scramble's title is replaced: every other game's result carries a
   // title of its own ("Stroke Play (Net)", "Nassau (2v2)") that the bare
   // label would lose.
   const scramble = isScramble(round);
-  return round.games.map((g) => {
+  const results = round.games.map((g) => {
     const result = gameMeta(g).compute(round);
     return scramble && g === 'strokePlay' ? { ...result, title: gameLabel(round, g) } : result;
   });
+  activeResultsCache.set(round, results);
+  return results;
 }

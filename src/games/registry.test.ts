@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GAMES, gameMeta } from './index';
+import { GAMES, activeResults, gameMeta } from './index';
 import { STAKE_UNIT, computeSettlement } from './settlement';
 import { makeRound, player, holes, scoresFrom } from './testFixtures';
 import type { GameType } from '../types';
@@ -96,5 +96,18 @@ describe('the game registry', () => {
     }
     const total = Object.values(s.totals).reduce((a, b) => a + b, 0);
     expect(Math.abs(total)).toBeLessThan(1e-9);
+  });
+
+  it('memoizes computeSettlement and activeResults per Round reference', () => {
+    const round = fourBall();
+    round.options.stakes = { skins: 5 };
+    const s1 = computeSettlement(round);
+    const r1 = activeResults(round);
+    expect(computeSettlement(round)).toBe(s1);
+    expect(activeResults(round)).toBe(r1);
+
+    const updated = { ...round, options: { ...round.options, stakes: { skins: 10 } } };
+    expect(computeSettlement(updated)).not.toBe(s1);
+    expect(computeSettlement(updated).totals).not.toEqual(s1.totals);
   });
 });

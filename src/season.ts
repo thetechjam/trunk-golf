@@ -1,6 +1,5 @@
 import type { Round } from './types';
-import { computeStats } from './stats';
-import { tripLedger } from './trips';
+import { computeSettlement } from './games/settlement';
 import { filterByYear, roundYears } from './history';
 import { nameKey } from './people';
 import { isScramble } from './games/scramble';
@@ -77,8 +76,8 @@ const regular = (r: Round) => !r.options.league && !isScramble(r);
 export function seasonYear(counted: Round[], pick: number | 'all'): number | null {
   if (pick !== 'all') return pick;
   const years = roundYears(counted);
-  const withMoney = years.find(
-    (y) => tripLedger(filterByYear(counted, y).filter(regular)).moneyRounds > 0
+  const withMoney = years.find((y) =>
+    filterByYear(counted, y).some((r) => regular(r) && computeSettlement(r).active)
   );
   return withMoney ?? years[0] ?? null;
 }
@@ -91,44 +90,62 @@ export function computeSeason(counted: Round[], year: number): Season {
   const inYear = filterByYear(counted, year);
   const rounds = inYear.filter(regular);
   const leagueNights = inYear.filter((r) => !!r.options.league).length;
-  const stats = computeStats(rounds);
-  const ledger = tripLedger(rounds);
 
-  // Whole cents per player per round, so a three-way split of $5 adds back up
-  // to what was won rather than to a fraction of a cent off it.
-  const centsByKey = new Map<string, Map<string, number>>();
-  for (const p of ledger.players) {
-    const byRound = new Map<string, number>();
-    for (const [id, dollars] of Object.entries(p.byRound)) byRound.set(id, Math.round(dollars * 100));
-    centsByKey.set(nameKey(p.name), byRound);
-  }
-  const totalCents = (key: string, only?: Set<string>) => {
-    let sum = 0;
-    for (const [id, c] of centsByKey.get(key) ?? []) if (!only || only.has(id)) sum += c;
-    return sum;
-  };
+  // Sort newest-first so the most recent spelling wins cleanly even if a caller
+  // did not pre-sort `counted`.
+  const ordered = [...rounds].sort((a, b) =>
+    a.date > b.date ? -1 : a.date < b.date ? 1 : b.updatedAt - a.updatedAt
+  );
 
-  // Only rounds the player actually scored in — `computeStats`' test — so a
-  // no-show still listed on a card is not a round "together".
-  const playedBy = new Map<string, Set<string>>();
-  for (const r of rounds) {
+  // Single pass over regular rounds: track played rounds, money rounds, and
+  // whole-cent per-round nets without calling computeStats or tripLedger.
+  const acc = new Map<
+    string,
+    {
+      name: string;
+      key: string;
+      rounds: number;
+      moneyRounds: number;
+      totalCents: number;
+      byRound: Map<string, number>;
+    }
+  >();
+  let moneyRounds = 0;
+
+  for (const r of ordered) {
+    const s = computeSettlement(r);
+    const cashActive = s.active && (r.options.stakeMode ?? 'cash') === 'cash';
+    if (s.active) moneyRounds += 1;
+
     for (const p of r.players) {
+      const clean = p.name.trim();
+      if (!clean) continue;
       if (!r.holes.some((h) => r.scores[h.number]?.[p.id] != null)) continue;
-      const key = nameKey(p.name);
+      const key = nameKey(clean);
       if (!key) continue;
-      const set = playedBy.get(key) ?? new Set<string>();
-      set.add(r.id);
-      playedBy.set(key, set);
+
+      let row = acc.get(key);
+      if (!row) {
+        row = { name: clean, key, rounds: 0, moneyRounds: 0, totalCents: 0, byRound: new Map() };
+        acc.set(key, row);
+      }
+      row.rounds += 1;
+      if (cashActive) row.moneyRounds += 1;
+      if (s.active) {
+        const c = Math.round((s.totals[p.id] ?? 0) * 100);
+        row.totalCents += c;
+        row.byRound.set(r.id, (row.byRound.get(r.id) ?? 0) + c);
+      }
     }
   }
 
-  const players: SeasonPlayer[] = stats.players
+  const players: SeasonPlayer[] = [...acc.values()]
     .map((p) => ({
       name: p.name,
       key: p.key,
       rounds: p.rounds,
       moneyRounds: p.moneyRounds,
-      money: p.moneyRounds > 0 ? totalCents(p.key, playedBy.get(p.key)) / 100 : null,
+      money: p.moneyRounds > 0 ? p.totalCents / 100 : null,
     }))
     .sort(
       (a, b) =>
@@ -148,23 +165,23 @@ export function computeSeason(counted: Round[], year: number): Season {
   for (let i = 0; i < crew.length; i++) {
     for (let j = i + 1; j < crew.length; j++) {
       let [x, y] = [crew[i], crew[j]];
-      const xMoney = centsByKey.get(x.key) ?? new Map<string, number>();
-      const yMoney = centsByKey.get(y.key) ?? new Map<string, number>();
-      const shared = new Set(
-        [...xMoney.keys()].filter(
-          (id) => yMoney.has(id) && playedBy.get(x.key)?.has(id) && playedBy.get(y.key)?.has(id)
-        )
-      );
-      if (shared.size === 0) continue;
+      const xMoney = acc.get(x.key)?.byRound ?? new Map<string, number>();
+      const yMoney = acc.get(y.key)?.byRound ?? new Map<string, number>();
+      let sharedCount = 0;
       let xWins = 0;
       let yWins = 0;
-      for (const id of shared) {
-        const d = (xMoney.get(id) ?? 0) - (yMoney.get(id) ?? 0);
-        if (d > 0) xWins += 1;
-        else if (d < 0) yWins += 1;
+      let xNet = 0;
+      let yNet = 0;
+      for (const [id, cx] of xMoney) {
+        const cy = yMoney.get(id);
+        if (cy === undefined) continue;
+        sharedCount += 1;
+        xNet += cx;
+        yNet += cy;
+        if (cx > cy) xWins += 1;
+        else if (cy > cx) yWins += 1;
       }
-      let xNet = totalCents(x.key, shared);
-      let yNet = totalCents(y.key, shared);
+      if (sharedCount === 0) continue;
       // Leader first: more rounds won, then more money in them, then by name.
       const swap =
         yWins > xWins ||
@@ -177,10 +194,10 @@ export function computeSeason(counted: Round[], year: number): Season {
       pairs.push({
         a: x.name,
         b: y.name,
-        shared: shared.size,
+        shared: sharedCount,
         aWins: xWins,
         bWins: yWins,
-        even: shared.size - xWins - yWins,
+        even: sharedCount - xWins - yWins,
         aNet: xNet / 100,
         bNet: yNet / 100,
       });
@@ -188,5 +205,5 @@ export function computeSeason(counted: Round[], year: number): Season {
   }
   pairs.sort((p, q) => q.shared - p.shared || p.a.localeCompare(q.a) || p.b.localeCompare(q.b));
 
-  return { year, rounds: stats.rounds, moneyRounds: ledger.moneyRounds, leagueNights, players, pairs };
+  return { year, rounds: ordered.length, moneyRounds, leagueNights, players, pairs };
 }

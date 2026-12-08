@@ -4,9 +4,20 @@ import {
   saveSettings,
   DEFAULT_SETTINGS,
   listRounds,
+  getRound,
   listCourses,
+  listCrews,
+  listLeaguePresets,
+  getDistinct,
+  markDistinct,
   saveRound,
+  saveRounds,
+  deleteRounds,
+  mergePeople,
+  writeAll,
   saveCourse,
+  saveCrew,
+  saveLeaguePreset,
   skipKeepPromptIfRoundsExist,
 } from './storage';
 import { makeRound, player } from './games/testFixtures';
@@ -367,5 +378,79 @@ describe('saveCourse', () => {
       localStorage.setItem = real;
     }
     expect(listCourses().map((c) => c.name)).toEqual(['Pebble Beach']);
+  });
+});
+
+describe('storage raw-string caching and warm updates', () => {
+  beforeEach(() => store.clear());
+
+  it('caches listCourses, listCrews, listLeaguePresets, and getDistinct across repeated reads', () => {
+    saveCourse({ id: 'c1', name: 'Pebble', holes: [{ number: 1, par: 4 }] });
+    saveCrew({ id: 'cr1', name: 'Sunday Crew', members: [{ name: 'Al' }], updatedAt: 1 });
+    saveLeaguePreset({
+      id: 'lp1',
+      name: 'Thursday League',
+      courseName: 'Pebble',
+      holes: [{ number: 1, par: 4 }],
+      pointsPerMatch: 1,
+      updatedAt: 1,
+    });
+    markDistinct('Al', 'Alex');
+
+    // Clear module raw-string cache match by mutating store values directly once,
+    // then count JSON.parse across repeated reads.
+    store.set('press.courses.v1', JSON.stringify([{ id: 'c2', name: 'Bandon', holes: [] }]));
+    store.set('press.crews.v1', JSON.stringify([{ id: 'cr2', name: 'Dawn', members: [], updatedAt: 2 }]));
+    store.set(
+      'press.league.presets.v1',
+      JSON.stringify([{ id: 'lp2', name: 'Friday', holes: [], pointsPerMatch: 1, updatedAt: 2 }])
+    );
+    store.set('press.distinct.v1', JSON.stringify(['bo|bob']));
+
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    try {
+      expect(listCourses().map((c) => c.id)).toEqual(['c2']);
+      expect(listCourses().map((c) => c.id)).toEqual(['c2']);
+      expect(listCrews().map((c) => c.id)).toEqual(['cr2']);
+      expect(listCrews().map((c) => c.id)).toEqual(['cr2']);
+      expect(listLeaguePresets().map((p) => p.id)).toEqual(['lp2']);
+      expect(listLeaguePresets().map((p) => p.id)).toEqual(['lp2']);
+      expect([...getDistinct()]).toEqual(['bo|bob']);
+      expect([...getDistinct()]).toEqual(['bo|bob']);
+      // Only 4 parses (one per key), never 8.
+      expect(parseSpy).toHaveBeenCalledTimes(4);
+
+      // Returning defensive copies on getDistinct must not corrupt the cache.
+      const copy = getDistinct();
+      copy.add('cy|cyd');
+      expect([...getDistinct()]).toEqual(['bo|bob']);
+      expect(parseSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('keeps rounds cache warm across deleteRounds, mergePeople, and writeAll, and scans in getRound', () => {
+    const r1 = { ...makeRound({ players: [player('p1', 'Al')] }), id: 'r1', date: '2026-05-01' };
+    const r2 = { ...makeRound({ players: [player('p2', 'Bo')] }), id: 'r2', date: '2026-06-01' };
+    const r3 = { ...makeRound({ players: [player('p3', 'Al')] }), id: 'r3', date: '2026-06-02' };
+    saveRounds([r1, r2, r3]);
+
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    try {
+      expect(listRounds().map((r) => r.id)).toEqual(['r3', 'r2', 'r1']);
+      expect(getRound('r2')?.id).toBe('r2');
+      expect(getRound('missing')).toBeUndefined();
+      expect(deleteRounds(['r2'])).toBe(true);
+      expect(listRounds().map((r) => r.id)).toEqual(['r3', 'r1']);
+      expect(mergePeople('Al', 'Alex')).toBe(true);
+      expect(listRounds().map((r) => r.players[0].name)).toEqual(['Alex', 'Alex']);
+      writeAll([r1], [{ id: 'c1', name: 'Pebble', holes: [] }]);
+      expect(getRound('r1')?.id).toBe('r1');
+      expect(listRounds().map((r) => r.id)).toEqual(['r1']);
+      expect(parseSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      parseSpy.mockRestore();
+    }
   });
 });

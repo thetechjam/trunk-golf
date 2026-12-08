@@ -313,12 +313,28 @@ let cachedRoundsRaw: string | null = null;
 let cachedRounds: Round[] = [];
 let cachedAliasesRaw: string | null = null;
 let cachedAliases: Aliases = {};
+let cachedDistinctRaw: string | null = null;
+let cachedDistinct: Set<string> = new Set();
+let cachedCoursesRaw: string | null = null;
+let cachedCourses: SavedCourse[] = [];
+let cachedCrewsRaw: string | null = null;
+let cachedCrews: SavedCrew[] = [];
+let cachedPresetsRaw: string | null = null;
+let cachedPresets: SavedLeaguePreset[] = [];
 
-export function listRounds(): Round[] {
+function compareRoundDesc(a: Round, b: Round): number {
+  const ad = String(a.date ?? '');
+  const bd = String(b.date ?? '');
+  if (bd < ad) return -1;
+  if (bd > ad) return 1;
+  return b.updatedAt - a.updatedAt;
+}
+
+function readRoundsCached(): readonly Round[] {
   try {
     const raw = kv.getItem(ROUNDS_KEY);
     if (!raw) return [];
-    if (raw === cachedRoundsRaw) return cachedRounds.slice();
+    if (raw === cachedRoundsRaw) return cachedRounds;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     // One entry that is not a round (a null from a bad write, say) used to
@@ -330,19 +346,21 @@ export function listRounds(): Round[] {
     // Newest day played first; the round touched last breaks a tie. A list
     // that read Jun 4 above Jun 7 because the earlier one had been edited
     // since was ordered by something the reader could not see.
-    rounds.sort(
-      (a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || b.updatedAt - a.updatedAt
-    );
+    rounds.sort(compareRoundDesc);
     cachedRoundsRaw = raw;
     cachedRounds = rounds;
-    return rounds.slice();
+    return rounds;
   } catch {
     return [];
   }
 }
 
+export function listRounds(): Round[] {
+  return readRoundsCached().slice();
+}
+
 export function getRound(id: string): Round | undefined {
-  return listRounds().find((r) => r.id === id);
+  return readRoundsCached().find((r) => r.id === id);
 }
 
 /** Spellings the user has merged into one person: old spelling's key → name. */
@@ -366,8 +384,14 @@ export function getAliases(): Aliases {
 /** Pairs of names the user has said are two people, so they are not asked about again. */
 export function getDistinct(): Set<string> {
   try {
-    const parsed = JSON.parse(kv.getItem(DISTINCT_KEY) ?? '[]') as unknown;
-    return new Set(Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []);
+    const raw = kv.getItem(DISTINCT_KEY);
+    if (!raw) return new Set();
+    if (raw === cachedDistinctRaw) return new Set(cachedDistinct);
+    const parsed = JSON.parse(raw) as unknown;
+    const set = new Set(Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []);
+    cachedDistinctRaw = raw;
+    cachedDistinct = set;
+    return new Set(set);
   } catch {
     return new Set();
   }
@@ -377,7 +401,11 @@ export function getDistinct(): Set<string> {
 export function markDistinct(a: string, b: string): boolean {
   const set = getDistinct();
   set.add(pairKey(a, b));
-  return tryWrite(DISTINCT_KEY, JSON.stringify([...set]));
+  const raw = JSON.stringify([...set]);
+  if (!tryWrite(DISTINCT_KEY, raw)) return false;
+  cachedDistinctRaw = raw;
+  cachedDistinct = set;
+  return true;
 }
 
 /**
@@ -391,17 +419,28 @@ export function markDistinct(a: string, b: string): boolean {
  */
 export function mergePeople(from: string, into: string): boolean {
   const prevAliases = kv.getItem(ALIASES_KEY);
-  if (!tryWrite(ALIASES_KEY, JSON.stringify(withAlias(getAliases(), from, into)))) return false;
-  const before = listRounds();
-  const after = mergeInRounds(before, from, into);
+  const nextAliases = withAlias(getAliases(), from, into);
+  const nextAliasesRaw = JSON.stringify(nextAliases);
+  if (!tryWrite(ALIASES_KEY, nextAliasesRaw)) return false;
+  cachedAliasesRaw = nextAliasesRaw;
+  cachedAliases = nextAliases;
+  const before = readRoundsCached();
+  const after = mergeInRounds(before as Round[], from, into);
   const now = Date.now();
   // A changed round counts as changed, so a restore's newest-wins merge keeps
   // the merged spelling over an older backup's.
   const stamped = after.map((r, i) => (r === before[i] ? r : { ...r, updatedAt: now }));
-  if (tryWrite(ROUNDS_KEY, JSON.stringify(stamped))) return true;
+  stamped.sort(compareRoundDesc);
+  const roundsRaw = JSON.stringify(stamped);
+  if (tryWrite(ROUNDS_KEY, roundsRaw)) {
+    cachedRoundsRaw = roundsRaw;
+    cachedRounds = stamped;
+    return true;
+  }
   try {
     if (prevAliases === null) kv.removeItem(ALIASES_KEY);
     else kv.setItem(ALIASES_KEY, prevAliases);
+    cachedAliasesRaw = null;
   } catch (err) {
     // Putting back a value that was stored a moment ago only shrinks it, so
     // this should not happen; if it does, the alias stays, which renames
@@ -431,11 +470,9 @@ export function saveRounds(changed: Round[]): boolean {
   const ids = new Set(changed.map((r) => r.id));
   const aliases = getAliases();
   const now = Date.now();
-  const rounds = listRounds().filter((r) => !ids.has(r.id));
+  const rounds = readRoundsCached().filter((r) => !ids.has(r.id));
   for (const round of changed) rounds.push({ ...applyAliases(round, aliases), updatedAt: now });
-  rounds.sort(
-    (a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')) || b.updatedAt - a.updatedAt
-  );
+  rounds.sort(compareRoundDesc);
   const raw = JSON.stringify(rounds);
   if (!tryWrite(ROUNDS_KEY, raw)) return false;
   cachedRoundsRaw = raw;
@@ -451,25 +488,37 @@ export function deleteRound(id: string): boolean {
 /** Removes several rounds in one write: all of them go, or none do. */
 export function deleteRounds(ids: Iterable<string>): boolean {
   const gone = new Set(ids);
-  const rounds = listRounds().filter((r) => !gone.has(r.id));
-  return tryWrite(ROUNDS_KEY, JSON.stringify(rounds));
+  const rounds = readRoundsCached().filter((r) => !gone.has(r.id));
+  const raw = JSON.stringify(rounds);
+  if (!tryWrite(ROUNDS_KEY, raw)) return false;
+  cachedRoundsRaw = raw;
+  cachedRounds = rounds;
+  return true;
 }
 
-export function listCourses(): SavedCourse[] {
+function readCoursesCached(): readonly SavedCourse[] {
   try {
     const raw = kv.getItem(COURSES_KEY);
     if (!raw) return [];
+    if (raw === cachedCoursesRaw) return cachedCourses;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     // As listRounds: one bad entry must not empty the list, and a course
     // whose name is not a string must not throw inside the sort and do the
     // same.
-    return parsed
+    const courses = parsed
       .filter((c): c is SavedCourse => !!c && typeof c === 'object' && typeof (c as SavedCourse).id === 'string')
       .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
+    cachedCoursesRaw = raw;
+    cachedCourses = courses;
+    return courses;
   } catch {
     return [];
   }
+}
+
+export function listCourses(): SavedCourse[] {
+  return readCoursesCached().slice();
 }
 
 /**
@@ -481,15 +530,24 @@ export function listCourses(): SavedCourse[] {
  * list is untouched — the write never landed — and the caller says so.
  */
 export function saveCourse(course: SavedCourse): boolean {
-  const courses = listCourses().filter((c) => c.id !== course.id);
+  const courses = readCoursesCached().filter((c) => c.id !== course.id);
   courses.push(course);
-  return tryWrite(COURSES_KEY, JSON.stringify(courses));
+  courses.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
+  const raw = JSON.stringify(courses);
+  if (!tryWrite(COURSES_KEY, raw)) return false;
+  cachedCoursesRaw = raw;
+  cachedCourses = courses;
+  return true;
 }
 
 /** False when the write was refused and the course is still stored. */
 export function deleteCourse(id: string): boolean {
-  const courses = listCourses().filter((c) => c.id !== id);
-  return tryWrite(COURSES_KEY, JSON.stringify(courses));
+  const courses = readCoursesCached().filter((c) => c.id !== id);
+  const raw = JSON.stringify(courses);
+  if (!tryWrite(COURSES_KEY, raw)) return false;
+  cachedCoursesRaw = raw;
+  cachedCourses = courses;
+  return true;
 }
 
 /**
@@ -526,59 +584,93 @@ export class RestoreUndoError extends Error {
  * failed restore from a successful one and say why. If any key could not be
  * put back, throws `RestoreUndoError` instead, carrying that error as `cause`.
  */
-/** Saved recurring player crews, most recently updated first. */
-export function listCrews(): SavedCrew[] {
+function readCrewsCached(): readonly SavedCrew[] {
   try {
     const raw = kv.getItem(CREWS_KEY);
     if (!raw) return [];
+    if (raw === cachedCrewsRaw) return cachedCrews;
     const parsed = JSON.parse(raw) as SavedCrew[];
     if (!Array.isArray(parsed)) return [];
-    return parsed
+    const crews = parsed
       .filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && Array.isArray(c.members))
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    cachedCrewsRaw = raw;
+    cachedCrews = crews;
+    return crews;
   } catch {
     return [];
   }
 }
 
+/** Saved recurring player crews, most recently updated first. */
+export function listCrews(): SavedCrew[] {
+  return readCrewsCached().slice();
+}
+
 export function saveCrew(crew: SavedCrew): boolean {
-  const all = listCrews().filter((c) => c.id !== crew.id);
+  const all = readCrewsCached().filter((c) => c.id !== crew.id);
   all.unshift({ ...crew, name: crew.name.trim(), updatedAt: Date.now() });
-  return tryWrite(CREWS_KEY, JSON.stringify(all));
+  all.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const raw = JSON.stringify(all);
+  if (!tryWrite(CREWS_KEY, raw)) return false;
+  cachedCrewsRaw = raw;
+  cachedCrews = all;
+  return true;
 }
 
 export function deleteCrew(id: string): boolean {
-  const all = listCrews().filter((c) => c.id !== id);
-  return tryWrite(CREWS_KEY, JSON.stringify(all));
+  const all = readCrewsCached().filter((c) => c.id !== id);
+  const raw = JSON.stringify(all);
+  if (!tryWrite(CREWS_KEY, raw)) return false;
+  cachedCrewsRaw = raw;
+  cachedCrews = all;
+  return true;
 }
 
-/** Saved league templates (name + optional course + rules), most recently updated first. */
-export function listLeaguePresets(): SavedLeaguePreset[] {
+function readLeaguePresetsCached(): readonly SavedLeaguePreset[] {
   try {
     const raw = kv.getItem(LEAGUE_PRESETS_KEY);
     if (!raw) return [];
+    if (raw === cachedPresetsRaw) return cachedPresets;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
+    const presets = parsed
       .filter(
         (p): p is SavedLeaguePreset =>
           !!p && typeof p === 'object' && typeof (p as SavedLeaguePreset).id === 'string' && typeof (p as SavedLeaguePreset).name === 'string'
       )
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    cachedPresetsRaw = raw;
+    cachedPresets = presets;
+    return presets;
   } catch {
     return [];
   }
 }
 
+/** Saved league templates (name + optional course + rules), most recently updated first. */
+export function listLeaguePresets(): SavedLeaguePreset[] {
+  return readLeaguePresetsCached().slice();
+}
+
 export function saveLeaguePreset(preset: SavedLeaguePreset): boolean {
-  const all = listLeaguePresets().filter((p) => p.id !== preset.id);
+  const all = readLeaguePresetsCached().filter((p) => p.id !== preset.id);
   all.unshift({ ...preset, name: preset.name.trim(), updatedAt: Date.now() });
-  return tryWrite(LEAGUE_PRESETS_KEY, JSON.stringify(all));
+  all.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const raw = JSON.stringify(all);
+  if (!tryWrite(LEAGUE_PRESETS_KEY, raw)) return false;
+  cachedPresetsRaw = raw;
+  cachedPresets = all;
+  return true;
 }
 
 export function deleteLeaguePreset(id: string): boolean {
-  const all = listLeaguePresets().filter((p) => p.id !== id);
-  return tryWrite(LEAGUE_PRESETS_KEY, JSON.stringify(all));
+  const all = readLeaguePresetsCached().filter((p) => p.id !== id);
+  const raw = JSON.stringify(all);
+  if (!tryWrite(LEAGUE_PRESETS_KEY, raw)) return false;
+  cachedPresetsRaw = raw;
+  cachedPresets = all;
+  return true;
 }
 
 export function writeAll(
@@ -597,13 +689,40 @@ export function writeAll(
     // Names from the people data being written, not the old: a merge made on
     // the other phone renames this phone's rounds too.
     const aliases = people?.aliases ?? getAliases();
+    let aliasesRaw: string | null = null;
+    let distinctRaw: string | null = null;
     if (people) {
-      write(ALIASES_KEY, JSON.stringify(people.aliases));
-      write(DISTINCT_KEY, JSON.stringify(people.distinct));
+      aliasesRaw = JSON.stringify(people.aliases);
+      write(ALIASES_KEY, aliasesRaw);
+      distinctRaw = JSON.stringify(people.distinct);
+      write(DISTINCT_KEY, distinctRaw);
     }
-    write(ROUNDS_KEY, JSON.stringify(rounds.map((r) => applyAliases(r, aliases))));
-    write(COURSES_KEY, JSON.stringify(courses));
-    if (crews) write(CREWS_KEY, JSON.stringify(crews));
+    const writtenRounds = rounds.map((r) => applyAliases(r, aliases));
+    const roundsRaw = JSON.stringify(writtenRounds);
+    write(ROUNDS_KEY, roundsRaw);
+    const coursesRaw = JSON.stringify(courses);
+    write(COURSES_KEY, coursesRaw);
+    let crewsRaw: string | null = null;
+    if (crews) {
+      crewsRaw = JSON.stringify(crews);
+      write(CREWS_KEY, crewsRaw);
+    }
+    if (people && aliasesRaw !== null && distinctRaw !== null) {
+      cachedAliasesRaw = aliasesRaw;
+      cachedAliases = { ...people.aliases };
+      cachedDistinctRaw = distinctRaw;
+      cachedDistinct = new Set(people.distinct);
+    }
+    cachedRoundsRaw = roundsRaw;
+    cachedRounds = [...writtenRounds].sort(compareRoundDesc);
+    cachedCoursesRaw = coursesRaw;
+    cachedCourses = [...courses].sort((a, b) =>
+      String(a.name ?? '').localeCompare(String(b.name ?? ''))
+    );
+    if (crews && crewsRaw !== null) {
+      cachedCrewsRaw = crewsRaw;
+      cachedCrews = [...crews].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    }
   } catch (err) {
     const stuck: string[] = [];
     for (const [key, prev] of written) {

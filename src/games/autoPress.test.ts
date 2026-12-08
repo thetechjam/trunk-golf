@@ -192,4 +192,20 @@ describe('a press called by hand', () => {
     const withCalled: Round = { ...r, presses: [3] };
     expect(autoPressStarts(withCalled)).toEqual([3, 5]);
   });
+
+  it('caches autoPressStarts and nassauSegments per Round and recomputes for a new Round', () => {
+    const r1 = nassau(9, { p1: allPars(), p2: bogeysFirst(4) });
+    const starts1 = autoPressStarts(r1);
+    const segs1 = nassauSegments(r1);
+    expect(autoPressStarts(r1)).toBe(starts1);
+    expect(nassauSegments(r1)).toBe(segs1);
+    expect(starts1).toEqual([3, 5]);
+
+    const r2: Round = {
+      ...r1,
+      scores: { ...r1.scores, 4: { p1: 4, p2: 4 } },
+    };
+    expect(autoPressStarts(r2)).toEqual([3]);
+    expect(nassauSegments(r2)).not.toBe(segs1);
+  });
 });

@@ -6,6 +6,8 @@ import {
   holeScore,
   totalStrokesReceived,
   usesHandicaps,
+  courseHandicapFor,
+  playingHandicap,
 } from './handicap';
 import { makeRound, player, holes } from './testFixtures';
 import type { LeagueSetup } from '../types';
@@ -190,5 +192,49 @@ describe('formatHandicap', () => {
     expect(formatHandicap(12)).toBe('12');
     expect(formatHandicap(0)).toBe('0');
     expect(formatHandicap(-3)).toBe('+3');
+  });
+});
+
+describe('handicap memoization', () => {
+  it('memoizes strokeIndexMap by round.holes and recomputes on a new holes array', () => {
+    const hs = holes(9);
+    const r1 = makeRound({ holes: hs });
+    const r2 = makeRound({ holes: hs });
+    expect(strokeIndexMap(r1)).toBe(strokeIndexMap(r1));
+    expect(strokeIndexMap(r2)).toBe(strokeIndexMap(r1));
+
+    const r3 = makeRound({
+      holes: [
+        { number: 1, par: 4, strokeIndex: 2 },
+        { number: 2, par: 4, strokeIndex: 1 },
+      ],
+    });
+    expect(strokeIndexMap(r3)).not.toBe(strokeIndexMap(r1));
+    expect(strokeIndexMap(r3)).toEqual({ 1: 2, 2: 1 });
+  });
+
+  it('memoizes courseHandicapFor and playingHandicap per Round without stale values on new rounds', () => {
+    const hs = holes(18);
+    const p1 = { id: 'p1', name: 'Al', index: 14 };
+    const r1 = {
+      ...makeRound({
+        holes: hs,
+        players: [p1],
+        options: { allowanceByGame: { skins: 50 } },
+      }),
+      slope: 131,
+      rating: 74.2,
+    };
+    expect(courseHandicapFor(r1, p1)).toBe(18);
+    expect(courseHandicapFor(r1, p1)).toBe(18);
+    expect(playingHandicap(r1, 'p1')).toBe(18);
+    expect(playingHandicap(r1, 'p1', 'skins')).toBe(9);
+    expect(playingHandicap(r1, 'p1', 'skins')).toBe(9);
+
+    const r2 = {
+      ...r1,
+      options: { ...r1.options, allowanceByGame: { skins: 80 } },
+    };
+    expect(playingHandicap(r2, 'p1', 'skins')).toBe(14);
   });
 });

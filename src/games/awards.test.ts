@@ -906,3 +906,22 @@ describe('Press King', () => {
     expect(find(round, 'press-king')).toBeUndefined();
   });
 });
+
+describe('computeAwards memoization', () => {
+  test('returns the cached awards array for the same Round reference', () => {
+    const hs = holes18();
+    const round = makeRound({
+      players: [player('p1', 'Al'), player('p2', 'Bo')],
+      holes: hs,
+      games: ['skins'],
+      options: { stakes: { skins: 5 } },
+      scores: scoresFrom(hs, {
+        p1: [4, 4, 3, ...Array(15).fill(4)],
+        p2: Array(18).fill(4),
+      }),
+    });
+    const first = computeAwards(round);
+    expect(computeAwards(round)).toBe(first);
+    expect(first.map((a) => a.id)).toContain('highway-robbery');
+  });
+});
