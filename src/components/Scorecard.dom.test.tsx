@@ -272,11 +272,21 @@ describe('editing a cell', () => {
     expect(scores).toEqual([[1, 'p1', null]]);
   });
 
-  it('renders non-interactive spans and opens nothing on a card that cannot be edited', () => {
+  it('renders non-interactive spans with sr-only labels (no aria-label) and opens nothing on a card that cannot be edited', () => {
     render(<Scorecard round={plain()} />);
     expect(screen.queryByRole('button', { name: /^Bo, hole 1, 4/ })).toBeNull();
-    const cellSpan = screen.getByLabelText(/^Bo, hole 1, 4/);
-    expect(cellSpan.tagName).toBe('SPAN');
+    const spans = [...document.querySelectorAll<HTMLSpanElement>('span.sc-cell-btn')];
+    expect(spans.length).toBeGreaterThan(0);
+    for (const span of spans) {
+      expect(span.getAttribute('aria-label')).toBeNull();
+      expect(span.querySelector('.sr-only')?.textContent).toBeTruthy();
+    }
+    const sr = screen.getByText(/^Bo, hole 1, 4/);
+    expect(sr.classList.contains('sr-only')).toBe(true);
+    const cellSpan = sr.closest('span.sc-cell-btn')!;
+    expect(cellSpan).toBeTruthy();
+    expect(cellSpan.getAttribute('aria-label')).toBeNull();
+    expect(cellSpan.querySelector('[aria-hidden="true"]')?.textContent).toContain('4');
     fireEvent.click(cellSpan);
     expect(sheet()).toBeNull();
   });

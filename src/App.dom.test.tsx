@@ -1009,4 +1009,87 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
       spy.mockRestore();
     }
   });
+
+  it('seeds joined.live.version when Cart 2 joins via #live=CODE&edit=TOKEN', async () => {
+    const roomRound = round({ id: 'r-live', status: 'in_progress' });
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/live-room/CART2222') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: 'CART2222',
+              version: 7,
+              updatedAt: 1000,
+              expiresAt: 9e15,
+              round: roomRound,
+              scoreTs: { 1: { p1: 1000 } },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      window.history.replaceState(null, '', '/#live=CART2222&edit=tok-cart2');
+      render(<App />);
+      expect(await screen.findByRole('button', { name: 'Finish' })).toBeTruthy();
+      const saved = JSON.parse(localStorage.getItem('press.rounds.v1') ?? '[]') as Round[];
+      expect(saved).toHaveLength(1);
+      expect(saved[0].live).toEqual({
+        code: 'CART2222',
+        token: 'tok-cart2',
+        scoreTs: { 1: { p1: 1000 } },
+        version: 7,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('passes metaTs.status when flushing a pending finished live round', async () => {
+    const finishedLive = round({
+      id: 'r-pending-fin',
+      status: 'finished',
+      updatedAt: 54321,
+      live: { code: 'FIN12345', token: 'tok-fin', scoreTs: {} },
+    });
+    seed([finishedLive]);
+    window.sessionStorage.setItem('trunk.livePendingFinish', JSON.stringify([finishedLive.id]));
+    const bodies: unknown[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/live-room/FIN12345' && init?.method === 'PUT') {
+        bodies.push(JSON.parse(String(init.body)));
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: 'FIN12345',
+              version: 2,
+              updatedAt: 54321,
+              expiresAt: 9e15,
+              round: finishedLive,
+              scoreTs: {},
+              metaTs: { status: 54321 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      render(<App />);
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toMatchObject({ metaTs: { status: 54321 } });
+      await waitFor(() =>
+        expect(window.sessionStorage.getItem('trunk.livePendingFinish')).toBeNull()
+      );
+    } finally {
+      window.sessionStorage.removeItem('trunk.livePendingFinish');
+      vi.unstubAllGlobals();
+    }
+  });
 });

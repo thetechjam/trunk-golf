@@ -277,9 +277,9 @@ export function Scorecard({ round, currentHole, onJumpToHole, onScore, onPickup 
                         <span
                           className="sc-cell-btn"
                           style={{ display: 'block', cursor: 'default' }}
-                          aria-label={cellAriaLabel}
                         >
-                          {cellContent}
+                          <span className="sr-only">{cellAriaLabel}</span>
+                          <span aria-hidden="true">{cellContent}</span>
                         </span>
                       );
                     })()}

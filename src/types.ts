@@ -345,6 +345,8 @@ export interface RoundLiveRoom {
   token?: string;
   /** Per-cell LWW timestamps (holeNumber -> playerId -> ms) for conflict-free multi-cart sync. */
   scoreTs?: Record<number, Record<string, number>>;
+  /** Last observed server room version, used to seed conditional polling on join. */
+  version?: number;
 }
 
 /**

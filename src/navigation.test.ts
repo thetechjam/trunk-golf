@@ -364,4 +364,142 @@ describe('sheet history integration', () => {
     expect(view()).toBe('home');
     expect(history.state).toEqual({ view: 'home', depth: 0 });
   });
+
+  it('advances depth when replace() runs while a sheet is open so going home collapses all entries', () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    const id = nav.pushSheet(() => {});
+    // Stack: [home(0), setup(1), setup(1, sheet)]
+    nav.replace('play');
+    nav.popSheet(id);
+    expect(view()).toBe('play');
+    expect(history.state).toEqual({ view: 'play', depth: 2 });
+    expect(history.entries).toHaveLength(3);
+
+    nav.goTo('home');
+    expect(history.goCalls).toEqual([-2]);
+    history.settle();
+    expect(view()).toBe('home');
+    expect(history.index).toBe(0);
+    expect(history.state).toEqual({ view: 'home', depth: 0 });
+    expect(history.overshot).toBe(false);
+  });
+
+  it('does not bounce back when goTo() is called while popSheet history.go(-1) is still in flight', async () => {
+    const { history, nav, view } = setup();
+    const id = nav.pushSheet(() => {});
+    nav.popSheet(id);
+    await Promise.resolve();
+    // Sheet close issued history.go(-1), but popstate has not landed yet.
+    expect(history.goCalls).toEqual([-1]);
+
+    // User taps a button behind the sheet during its 200ms exit slide.
+    nav.goTo('setup');
+    expect(view()).toBe('setup');
+
+    // Now the stale sheet pop settles asynchronously.
+    history.settle();
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+    expect(history.index).toBe(1);
+    expect(history.entries).toHaveLength(2);
+
+    // Hardware Back from setup returns cleanly to home.
+    history.go(-1);
+    history.settle();
+    expect(view()).toBe('home');
+    expect(history.index).toBe(0);
+    expect(history.overshot).toBe(false);
+  });
+
+  it('reconciles replace() cleanly while popSheet history.go(-1) is still in flight', async () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    const id = nav.pushSheet(() => {});
+    nav.popSheet(id);
+    await Promise.resolve();
+    expect(history.goCalls).toEqual([-1]);
+
+    nav.replace('play');
+    expect(view()).toBe('play');
+
+    history.settle();
+    expect(view()).toBe('play');
+    expect(history.state).toEqual({ view: 'play', depth: 1 });
+    expect(history.index).toBe(1);
+
+    // Back from replacement goes straight to home.
+    history.go(-1);
+    history.settle();
+    expect(view()).toBe('home');
+    expect(history.index).toBe(0);
+    expect(history.overshot).toBe(false);
+  });
+
+  it('reconciles opening a new sheet while the previous sheet pop is still in flight', async () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    const id1 = nav.pushSheet(() => {});
+    nav.popSheet(id1);
+    await Promise.resolve();
+    expect(history.goCalls).toEqual([-1]);
+
+    let closed2 = 0;
+    const id2 = nav.pushSheet(() => {
+      closed2 += 1;
+    });
+
+    // Previous sheet's popstate lands; second sheet is flushed on top.
+    history.settle();
+    expect(closed2).toBe(0);
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1, sheet: id2 });
+    expect(history.index).toBe(2);
+
+    // Hardware Back now closes the second sheet and stays on setup.
+    history.go(-1);
+    history.settle();
+    expect(closed2).toBe(1);
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+  });
+
+  it('cancels a second sheet opened and closed before the first sheet pop settles', async () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    const id1 = nav.pushSheet(() => {});
+    nav.popSheet(id1);
+    await Promise.resolve();
+
+    const id2 = nav.pushSheet(() => {});
+    nav.popSheet(id2);
+    await Promise.resolve();
+
+    history.settle();
+    expect(history.goCalls).toEqual([-1]);
+    expect(view()).toBe('setup');
+    expect(history.state).toEqual({ view: 'setup', depth: 1 });
+    expect(history.index).toBe(1);
+    expect(history.overshot).toBe(false);
+  });
+
+  it('collapses cleanly to home without overshoot when goTo(home) lands during sheet pop', async () => {
+    const { history, nav, view } = setup();
+    nav.goTo('setup');
+    const id = nav.pushSheet(() => {});
+    nav.popSheet(id);
+    await Promise.resolve();
+    expect(history.goCalls).toEqual([-1]);
+
+    nav.goTo('home');
+    // Settle sheet pop -> flushes go(-1) for setup; settle again -> lands on home.
+    history.settle();
+    expect(history.goCalls).toEqual([-1, -1]);
+    history.settle();
+
+    expect(view()).toBe('home');
+    expect(history.index).toBe(0);
+    expect(history.state).toEqual({ view: 'home', depth: 0 });
+    expect(history.overshot).toBe(false);
+  });
 });

@@ -408,6 +408,7 @@ export default function App() {
                 code: liveTarget.code,
                 token: liveTarget.token,
                 scoreTs: res.room.scoreTs,
+                version: res.room.version,
               },
             };
             const ok = saveRound(joined);
@@ -546,7 +547,7 @@ export default function App() {
           pendingFinishesRef.current.delete(id);
           continue;
         }
-        const res = await pushLiveRoom(target);
+        const res = await pushLiveRoom(target, { status: target.updatedAt });
         if (!alive) return;
         if (res.status === 'ok' || res.status === 'expired') {
           pendingFinishesRef.current.delete(id);
@@ -671,7 +672,7 @@ export default function App() {
     if (finished.live?.code && finished.live.token) {
       pendingFinishesRef.current.add(finished.id);
       writePendingFinishes([...pendingFinishesRef.current]);
-      void pushLiveRoom(finished).then((res) => {
+      void pushLiveRoom(finished, { status: finished.updatedAt }).then((res) => {
         if (res.status === 'ok' || res.status === 'expired') {
           pendingFinishesRef.current.delete(finished.id);
           writePendingFinishes([...pendingFinishesRef.current]);

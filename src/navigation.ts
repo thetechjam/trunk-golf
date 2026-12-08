@@ -84,9 +84,50 @@ export function createNavigator<V extends string>({
   // installed PWA, out of the app entirely.
   let collapsePending = false;
 
+  type DeferredHistoryOp =
+    | { kind: 'push'; entry: NavEntry }
+    | { kind: 'replace'; entry: NavEntry }
+    | { kind: 'go'; delta: number };
+
   let nextSheetId = 1;
   let activeSheet: { id: number; onClose: () => void } | null = null;
   let pendingSheetPop: number | null = null;
+  // True while flushSheetPop()'s history.go(-1) is in flight and its popstate
+  // has not landed yet. Navigation mutations arriving in that window (such as
+  // tapping a button on the underlying screen during a sheet's 200ms exit
+  // slide) are queued and flushed once the sheet pop settles so the stale
+  // popstate can never bounce the user back or collide with pushState/replaceState.
+  let sheetPopPending = false;
+  let deferredHistoryOps: DeferredHistoryOp[] = [];
+
+  const emitPush = (entry: NavEntry) => {
+    if (sheetPopPending) {
+      deferredHistoryOps.push({ kind: 'push', entry });
+    } else {
+      history.pushState(entry, '');
+    }
+  };
+
+  const emitReplace = (entry: NavEntry) => {
+    if (sheetPopPending) {
+      const last = deferredHistoryOps[deferredHistoryOps.length - 1];
+      if (last && (last.kind === 'push' || last.kind === 'replace')) {
+        last.entry = entry;
+      } else {
+        deferredHistoryOps.push({ kind: 'replace', entry });
+      }
+    } else {
+      history.replaceState(entry, '');
+    }
+  };
+
+  const emitGo = (delta: number) => {
+    if (sheetPopPending) {
+      deferredHistoryOps.push({ kind: 'go', delta });
+    } else {
+      history.go(delta);
+    }
+  };
 
   const flushSheetPop = () => {
     if (pendingSheetPop === null) return;
@@ -94,6 +135,16 @@ export function createNavigator<V extends string>({
     pendingSheetPop = null;
     if (activeSheet?.id === id) {
       activeSheet = null;
+      if (sheetPopPending) {
+        const last = deferredHistoryOps[deferredHistoryOps.length - 1];
+        if (last?.kind === 'push' && last.entry.sheet === id) {
+          deferredHistoryOps.pop();
+        } else {
+          deferredHistoryOps.push({ kind: 'go', delta: -1 });
+        }
+        return;
+      }
+      sheetPopPending = true;
       history.go(-1);
     }
   };
@@ -105,12 +156,35 @@ export function createNavigator<V extends string>({
     collapsePending = false;
     activeSheet = null;
     pendingSheetPop = null;
+    sheetPopPending = false;
+    deferredHistoryOps = [];
   };
 
   const handlePop = (state: unknown) => {
     const entry = state as Partial<NavEntry> | null;
     const next = isView(entry?.view) ? entry.view : home;
     const entrySheet = typeof entry?.sheet === 'number' ? entry.sheet : undefined;
+
+    if (sheetPopPending) {
+      sheetPopPending = false;
+      if (deferredHistoryOps.length > 0) {
+        const ops = deferredHistoryOps;
+        deferredHistoryOps = [];
+        for (const op of ops) {
+          if (op.kind === 'push') history.pushState(op.entry, '');
+          else if (op.kind === 'replace') history.replaceState(op.entry, '');
+          else history.go(op.delta);
+        }
+        return;
+      }
+      depth = typeof entry?.depth === 'number' ? entry.depth : 0;
+      collapsePending = false;
+      if (next !== view) {
+        view = next;
+        onView(next);
+      }
+      return;
+    }
 
     if (activeSheet && entrySheet !== activeSheet.id) {
       const sheet = activeSheet;
@@ -147,11 +221,11 @@ export function createNavigator<V extends string>({
         // on the seeded bottom entry and change the screen from there. Setting
         // it directly leaves the view and history.state disagreeing, which is
         // exactly what let a stale entry be resurrected by the back button.
-        history.go(-total);
+        emitGo(-total);
       } else {
         // Nothing pushed above us, or the state was corrupted — already home.
         // Resync directly so nothing is left stale.
-        history.replaceState({ view: home, depth: 0 } satisfies NavEntry, '');
+        emitReplace({ view: home, depth: 0 } satisfies NavEntry);
         view = home;
         onView(home);
       }
@@ -167,14 +241,14 @@ export function createNavigator<V extends string>({
       view = next;
       depth += 1;
       onView(next);
-      history.replaceState({ view: next, depth } satisfies NavEntry, '');
+      emitReplace({ view: next, depth } satisfies NavEntry);
       return;
     }
 
     view = next;
     depth += 1;
     onView(next);
-    history.pushState({ view: next, depth } satisfies NavEntry, '');
+    emitPush({ view: next, depth } satisfies NavEntry);
   };
 
   const replace = (next: V) => {
@@ -182,11 +256,16 @@ export function createNavigator<V extends string>({
     // Home is the seeded bottom entry; replacing the current one with it
     // would leave the real bottom underneath. Collapse instead.
     if (next === home) return goTo(next);
+    if (activeSheet) {
+      // Replacing while a sheet is open reuses the sheet's extra history entry
+      // above `depth`, so advance depth to track all entries above home.
+      depth += 1;
+    }
     activeSheet = null;
     pendingSheetPop = null;
     view = next;
     onView(next);
-    history.replaceState({ view: next, depth } satisfies NavEntry, '');
+    emitReplace({ view: next, depth } satisfies NavEntry);
   };
 
   const pushSheet = (onClose: () => void): number => {
@@ -196,11 +275,11 @@ export function createNavigator<V extends string>({
       // reuse the existing sheet history entry instead of popping and pushing.
       pendingSheetPop = null;
       activeSheet = { id, onClose };
-      history.replaceState({ view, depth, sheet: id } satisfies NavEntry, '');
+      emitReplace({ view, depth, sheet: id } satisfies NavEntry);
       return id;
     }
     activeSheet = { id, onClose };
-    history.pushState({ view, depth, sheet: id } satisfies NavEntry, '');
+    emitPush({ view, depth, sheet: id } satisfies NavEntry);
     return id;
   };
 

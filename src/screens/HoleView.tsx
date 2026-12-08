@@ -186,7 +186,6 @@ export function HoleView({
             ) : (
               <div className="hole-par">
                 Par {hole.par}
-                <span className="hole-par-cue" aria-hidden="true"> ▾</span>
                 {si}
               </div>
             );

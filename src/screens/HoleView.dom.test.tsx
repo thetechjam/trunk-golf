@@ -49,7 +49,10 @@ describe('the hole’s par', () => {
   it('is plain text when the card cannot be edited', () => {
     show();
     expect(screen.queryByRole('button', { name: /Change this hole/ })).toBeNull();
-    expect(document.querySelector('.hole-par')?.textContent).toContain('Par 4');
+    const par = document.querySelector('.hole-par');
+    expect(par?.textContent).toContain('Par 4');
+    expect(par?.querySelector('.hole-par-cue')).toBeNull();
+    expect(par?.textContent).not.toContain('▾');
   });
 });
 
