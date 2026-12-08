@@ -47,6 +47,17 @@ describe('scanCard', () => {
     expect(await codeOf(scanCard(photo))).toBe('unavailable');
   });
 
+  it('maps non-JSON 504/408 HTML responses to timeout and 502 HTML responses to upstream', async () => {
+    stubFetch(async () => new Response('<html>504 Gateway Timeout</html>', { status: 504, headers: { 'Content-Type': 'text/html' } }));
+    expect(await codeOf(scanCard(photo))).toBe('timeout');
+
+    stubFetch(async () => new Response('<html>408 Request Timeout</html>', { status: 408, headers: { 'Content-Type': 'text/html' } }));
+    expect(await codeOf(scanCard(photo))).toBe('timeout');
+
+    stubFetch(async () => new Response('<html>502 Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }));
+    expect(await codeOf(scanCard(photo))).toBe('upstream');
+  });
+
   it('reads a bare 429 from the rate limiter as rate_limited, whatever the body', async () => {
     stubFetch(async () => new Response(null, { status: 429 }));
     expect(await codeOf(scanCard(photo))).toBe('rate_limited');

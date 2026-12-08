@@ -265,4 +265,20 @@ describe('postFeedback — Netlify field contract', () => {
     expect(posted).toBeDefined();
     expect(new Set(posted!.keys())).toEqual(declared);
   });
+
+  it('resolves /__forms.html against trunk.golf when running in the native shell', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, text: async () => 'Thanks!' };
+    });
+    (globalThis as { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true };
+    try {
+      await postFeedback(buildFeedback(draft(), ctx()));
+    } finally {
+      delete (globalThis as { Capacitor?: unknown }).Capacitor;
+      vi.unstubAllGlobals();
+    }
+    expect(urls).toEqual(['https://trunk.golf/__forms.html']);
+  });
 });

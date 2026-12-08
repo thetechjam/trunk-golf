@@ -19,6 +19,7 @@ export interface EventInfo {
   code: string;
   version: number;
   expiresAt: number;
+  syncTag?: string;
   name: string;
   course?: string;
   holes: Hole[];
@@ -111,9 +112,11 @@ export function eventField(info: EventInfo): Round {
   for (const h of info.holes) scores[h.number] = {};
   for (const g of info.groups) {
     if (!g.round) continue;
+    // Event responses strip per-group `holes` to trim payload size; fall back to the event card.
+    const roundForHcp = g.round.holes?.length ? g.round : { ...g.round, holes: info.holes };
     for (const p of g.round.players) {
       const id = `${g.room}:${p.id}`;
-      players.push({ id, name: p.name, handicap: courseHandicapFor(g.round, p) });
+      players.push({ id, name: p.name, handicap: courseHandicapFor(roundForHcp, p) });
       for (const h of info.holes) scores[h.number][id] = g.round.scores?.[h.number]?.[p.id] ?? null;
     }
   }

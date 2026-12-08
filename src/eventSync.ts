@@ -2,6 +2,40 @@ import type { EventPots, Hole, Round, RoundEvent } from './types';
 import type { EventInfo } from './event';
 import { groupLabel } from './event';
 import { createLiveRoom, initialScoreTimestamps } from './liveSync';
+import { isNative } from './native';
+import { NEW_ORIGIN } from './oldHost';
+
+const EVENT_TIMEOUT_MS = 9000;
+
+const apiUrl = (path: string) => (isNative() ? `${NEW_ORIGIN}${path}` : path);
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+function parseRetryAfterMs(res: Response): number | undefined {
+  const raw = res.headers.get('retry-after');
+  if (!raw) return undefined;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs > 0) return Math.min(60_000, secs * 1000);
+  return undefined;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = EVENT_TIMEOUT_MS,
+  outerSignal?: AbortSignal
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const onOuter = () => ctrl.abort();
+  if (outerSignal?.aborted) ctrl.abort();
+  else outerSignal?.addEventListener('abort', onOuter, { once: true });
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuter);
+  }
+}
 
 /** Parses `#event=CODE` from a URL hash. */
 export function eventFromHash(hash: string): string | null {
@@ -19,13 +53,29 @@ export function eventShareUrl(base: string, code: string): string {
 
 export type FetchEventResult =
   | { status: 'ok'; event: EventInfo }
+  | { status: 'unchanged' }
   | { status: 'expired' }
-  | { status: 'offline' };
+  | { status: 'offline'; rateLimited?: boolean; retryAfterMs?: number };
 
-export async function fetchEvent(code: string): Promise<FetchEventResult> {
+export async function fetchEvent(
+  code: string,
+  since?: string,
+  signal?: AbortSignal
+): Promise<FetchEventResult> {
+  if (isOffline()) return { status: 'offline' };
   try {
-    const res = await fetch(`/api/live-event/${encodeURIComponent(code)}`, { cache: 'no-store' });
+    const qs = since ? `?since=${encodeURIComponent(since)}` : '';
+    const res = await fetchWithTimeout(
+      apiUrl(`/api/live-event/${encodeURIComponent(code)}${qs}`),
+      { cache: 'no-store' },
+      EVENT_TIMEOUT_MS,
+      signal
+    );
+    if (res.status === 204) return { status: 'unchanged' };
     if (res.status === 404 || res.status === 400) return { status: 'expired' };
+    if (res.status === 429) {
+      return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
+    }
     if (!res.ok) return { status: 'offline' };
     const event = (await res.json()) as EventInfo;
     // The SPA shell answers this path with HTML where the function is not
@@ -50,8 +100,9 @@ interface NewEvent {
 }
 
 async function createEvent(event: NewEvent): Promise<string | null> {
+  if (isOffline()) return null;
   try {
-    const res = await fetch('/api/live-event', {
+    const res = await fetchWithTimeout(apiUrl('/api/live-event'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(event),
@@ -65,8 +116,9 @@ async function createEvent(event: NewEvent): Promise<string | null> {
 }
 
 async function joinEvent(code: string, room: string, label: string): Promise<'ok' | 'expired' | 'offline'> {
+  if (isOffline()) return 'offline';
   try {
-    const res = await fetch(`/api/live-event/${encodeURIComponent(code)}`, {
+    const res = await fetchWithTimeout(apiUrl(`/api/live-event/${encodeURIComponent(code)}`), {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ room, label }),

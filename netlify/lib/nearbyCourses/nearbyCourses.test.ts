@@ -103,11 +103,13 @@ describe('nearby-courses Netlify function handler', () => {
 
     const bad = await handler(new Request('https://trunk.golf/api/nearby-courses?lat=999&lng=0'));
     expect(bad.status).toBe(400);
+    expect(bad.headers.get('cache-control')).toBe('no-store');
 
     const ok = await handler(
       new Request('https://trunk.golf/api/nearby-courses?lat=36.568456&lng=-121.950123')
     );
     expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('public, max-age=300');
     const body = (await ok.json()) as {
       courses: { name: string }[];
       city: string | null;
@@ -116,5 +118,23 @@ describe('nearby-courses Netlify function handler', () => {
     expect(body.city).toBe('Pebble Beach');
     expect(body.state).toBe('CA');
     expect(body.courses[0].name).toBe('Pebble Beach Golf Links');
+  });
+
+  it('sets Cache-Control: no-store on empty results and 405 responses', async () => {
+    const fetchMock = vi.fn(async () => new Response('', { status: 500 }));
+    const handler = createNearbyCoursesHandler({ fetchImpl: fetchMock });
+
+    const methodNotAllowed = await handler(
+      new Request('https://trunk.golf/api/nearby-courses?lat=36.5&lng=-121.9', { method: 'POST' })
+    );
+    expect(methodNotAllowed.status).toBe(405);
+    expect(methodNotAllowed.headers.get('cache-control')).toBe('no-store');
+
+    const empty = await handler(
+      new Request('https://trunk.golf/api/nearby-courses?lat=36.568&lng=-121.95')
+    );
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get('cache-control')).toBe('no-store');
+    expect(await empty.json()).toEqual({ courses: [], city: null, state: null });
   });
 });

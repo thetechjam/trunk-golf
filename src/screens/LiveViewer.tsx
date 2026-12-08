@@ -27,10 +27,12 @@ interface Props {
 }
 
 const POLL_MS = 4000;
+const MAX_BACKOFF_MS = 60_000;
 
 /**
  * Zero-app read-only spectator screen opened via `#live=CODE`.
- * Polls the ephemeral Netlify Blobs room every 4s while visible.
+ * Polls the ephemeral Netlify Blobs room every 4s while visible, backing off
+ * on offline/429 responses and stopping once expired or finished.
  */
 export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
   const [room, setRoom] = useState<PublicLiveRoom | null>(null);
@@ -39,35 +41,89 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
 
   useEffect(() => {
     let alive = true;
+    let stopped = false;
     let version: number | undefined;
+    let failCount = 0;
+    let seq = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let activeCtrl: AbortController | null = null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const schedule = (delayMs: number) => {
+      if (!alive || stopped) return;
+      clearTimer();
+      timer = setTimeout(() => {
+        if (!alive || stopped) return;
+        if (document.visibilityState === 'visible') void load();
+        else schedule(POLL_MS);
+      }, delayMs);
+    };
 
     const load = async () => {
-      const res = await fetchLiveRoom(code, version);
-      if (!alive) return;
+      if (!alive || stopped) return;
+      const mySeq = ++seq;
+      activeCtrl?.abort();
+      const ctrl = new AbortController();
+      activeCtrl = ctrl;
+
+      const res = await fetchLiveRoom(code, version, ctrl.signal);
+      if (!alive || mySeq !== seq) return;
+
       if (res.status === 'ok') {
+        failCount = 0;
         version = res.room.version;
         setRoom(res.room);
         setState('live');
+        if (res.room.round.status === 'finished') {
+          stopped = true;
+          clearTimer();
+        } else {
+          schedule(POLL_MS);
+        }
       } else if (res.status === 'unchanged') {
+        failCount = 0;
         setState('live');
+        schedule(POLL_MS);
       } else if (res.status === 'expired') {
+        stopped = true;
+        clearTimer();
         setState('expired');
       } else {
-        setState((cur) => (cur === 'loading' ? 'offline' : 'offline'));
+        failCount += 1;
+        setState('offline');
+        const delay = res.rateLimited
+          ? Math.max(15_000, res.retryAfterMs ?? 0)
+          : Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** Math.min(failCount, 4));
+        schedule(delay);
       }
     };
 
     void load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, POLL_MS);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') void load();
+    const onOnline = () => {
+      if (stopped) return;
+      failCount = 0;
+      void load();
     };
+    const onVis = () => {
+      if (stopped) return;
+      if (document.visibilityState === 'visible') {
+        failCount = 0;
+        void load();
+      }
+    };
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
-      clearInterval(timer);
+      activeCtrl?.abort();
+      clearTimer();
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [code]);

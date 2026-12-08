@@ -5,6 +5,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CourseSearch } from './CourseSearch';
 import { CourseTimeoutError, type FetchedCourse } from '../courses/openGolfApi';
+import { resetFindCourses } from '../courses/findCourses';
 import { resetSnapshot, SNAPSHOT_URL } from '../courses/snapshot';
 
 function Harness() {
@@ -15,6 +16,7 @@ function Harness() {
 afterEach(() => {
   cleanup();
   resetSnapshot();
+  resetFindCourses();
   vi.unstubAllGlobals();
 });
 

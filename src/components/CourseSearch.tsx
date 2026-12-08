@@ -42,6 +42,17 @@ export function CourseSearch({
   // doesn't match (picking a result, loading a saved course, any external
   // set) must not open — and should close — the search dropdown.
   const typed = useRef<string | null>(null);
+  const pickSeq = useRef(0);
+  const pickCtrl = useRef<AbortController | null>(null);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      pickCtrl.current?.abort();
+      if (blurTimer.current !== null) clearTimeout(blurTimer.current);
+    },
+    []
+  );
 
   useEffect(() => {
     if (value !== typed.current) {
@@ -92,10 +103,15 @@ export function CourseSearch({
   };
 
   const pick = (hit: CourseHit) => {
+    pickCtrl.current?.abort();
+    const ctrl = new AbortController();
+    pickCtrl.current = ctrl;
+    const seq = ++pickSeq.current;
     setLoadingId(hit.id);
     setError('');
-    loadCourse(hit)
+    loadCourse(hit, ctrl.signal)
       .then((course) => {
+        if (ctrl.signal.aborted || seq !== pickSeq.current) return;
         typed.current = null;
         if (!course.holes.length) {
           onChange(hit.name);
@@ -108,14 +124,17 @@ export function CourseSearch({
         setHits([]);
         setOpen(false);
       })
-      .catch((err: unknown) =>
+      .catch((err: unknown) => {
+        if (ctrl.signal.aborted || seq !== pickSeq.current) return;
         setError(
           err instanceof CourseTimeoutError
             ? err.message
             : 'Could not load that course. Pick another or keep your typed name.'
-        )
-      )
-      .finally(() => setLoadingId(null));
+        );
+      })
+      .finally(() => {
+        if (seq === pickSeq.current) setLoadingId(null);
+      });
   };
 
   return (
@@ -126,15 +145,28 @@ export function CourseSearch({
           ref={inputRef}
           value={value}
           onChange={(e) => {
+            pickCtrl.current?.abort();
+            pickSeq.current += 1;
+            setLoadingId(null);
             typed.current = e.target.value;
             onChange(e.target.value);
+          }}
+          onFocus={() => {
+            if (blurTimer.current !== null) {
+              clearTimeout(blurTimer.current);
+              blurTimer.current = null;
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') dismiss();
           }}
           onBlur={() => {
             // Delay so a tap on a result registers before the list closes.
-            window.setTimeout(dismiss, 200);
+            if (blurTimer.current !== null) clearTimeout(blurTimer.current);
+            blurTimer.current = setTimeout(() => {
+              blurTimer.current = null;
+              dismiss();
+            }, 200);
           }}
           placeholder={placeholder}
           autoCorrect="off"

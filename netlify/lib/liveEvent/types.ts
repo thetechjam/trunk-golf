@@ -43,19 +43,32 @@ export interface LiveEventRecord {
 
 /** What a board is sent: the event, with each group's round read in beside it. */
 export interface PublicLiveEvent extends Omit<LiveEventRecord, 'groups'> {
+  /** Composite version tag across the event and all active group rooms for `?since=` 204 polling. */
+  syncTag?: string;
   groups: (EventGroupRef & {
-    /** The group's round as its room holds it, or null once that room is gone. */
+    /** The group's trimmed round as its room holds it, or null once that room is gone. */
     round: Record<string, unknown> | null;
   })[];
 }
 
+export interface StoredEventEntry<T> {
+  data: T;
+  etag?: string;
+}
+
 export interface LiveEventStore {
   get(code: string): Promise<LiveEventRecord | null>;
-  set(code: string, record: LiveEventRecord): Promise<void>;
+  getWithMetadata?(code: string): Promise<StoredEventEntry<LiveEventRecord> | null>;
+  set(
+    code: string,
+    record: LiveEventRecord,
+    options?: { onlyIfMatch?: string }
+  ): Promise<{ modified: boolean } | void>;
   delete(code: string): Promise<void>;
 }
 
-/** The one thing the event handler needs of the live-room store: reading a room. */
+/** The one thing the event handler needs of the live-room store: reading a room (or its metadata). */
 export interface RoomReader {
   get(code: string): Promise<LiveRoomRecord | null>;
+  getMetadata?(code: string): Promise<{ expiresAt?: number; version?: number } | null>;
 }

@@ -39,14 +39,14 @@ describe('readCard', () => {
     expect(content[1].type).toBe('text');
   });
 
-  it('leaves Sonnet thinking adaptive at medium effort', async () => {
+  it('leaves Sonnet thinking adaptive at low effort', async () => {
     const { client, create } = fakeClient(reply('{}'));
     await readCard(client, 'sonnet', 'AAAA', 25_000);
     const [body] = create.mock.calls[0];
     expect(body.model).toBe('claude-sonnet-5-5');
     expect(body.thinking).toBeUndefined();
     expect(body.max_tokens).toBe(4000);
-    expect(body.output_config.effort).toBe('medium');
+    expect(body.output_config.effort).toBe('low');
   });
 
   it('reads the first text block after any thinking blocks', async () => {

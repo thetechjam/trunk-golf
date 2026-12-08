@@ -1,13 +1,20 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   applyRemoteRoom,
   contentSignature,
+  fetchLiveRoom,
   initialScoreTimestamps,
   liveFromHash,
   liveShareUrl,
   stampScoreDiff,
+  stampSectionDiff,
 } from './liveSync';
 import { makeRound, holes, player, scoresFrom } from './games/testFixtures';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (globalThis as { Capacitor?: unknown }).Capacitor;
+});
 
 describe('liveSync URL and LWW timestamp helpers', () => {
   it('parses spectator and Cart 2 co-score live hashes', () => {
@@ -101,5 +108,81 @@ describe('liveSync URL and LWW timestamp helpers', () => {
       live: { code: 'ROOM1234', token: 'tok', scoreTs: { 1: { a: 1000 } } },
     };
     expect(contentSignature(r1)).toBe(contentSignature(r2));
+  });
+
+  it('merges wolf, junk, bbb, presses, and shots granularly without clobbering side-game edits', () => {
+    const hs = holes(9, 4);
+    const local = {
+      ...makeRound({
+        holes: hs,
+        players: [player('a', 'Al'), player('b', 'Bo')],
+        scores: { 1: { a: 4 } },
+        wolf: { 1: { wolfPlayerId: 'a', choice: { type: 'lone' } } },
+        junk: { 1: { a: ['greenie'] } },
+        bbb: { 1: { bingo: 'a' } },
+        presses: [3],
+      }),
+      shots: { 1: { t1: [0, 1] } },
+      updatedAt: 2000,
+    };
+    local.live = { code: 'ROOM1234', token: 'tok', scoreTs: { 1: { a: 1000 } } };
+
+    const remoteRound = {
+      ...makeRound({
+        holes: hs,
+        players: [player('a', 'Al'), player('b', 'Bo')],
+        scores: { 1: { a: 4, b: 5 } },
+        wolf: { 2: { wolfPlayerId: 'b', choice: { type: 'blind' } } },
+        junk: { 1: { b: ['sandie'] } },
+        bbb: { 1: { bango: 'b' } },
+        presses: [5],
+      }),
+      shots: { 1: { t2: [1, 0] } },
+      updatedAt: 9000,
+    };
+
+    const merged = applyRemoteRoom(local, {
+      code: 'ROOM1234',
+      version: 2,
+      updatedAt: 9000,
+      expiresAt: 99999,
+      round: remoteRound,
+      scoreTs: { 1: { a: 1000, b: 8000 } },
+    });
+
+    expect(merged.scores[1]).toEqual({ a: 4, b: 5 });
+    expect(merged.wolf).toEqual({
+      1: { wolfPlayerId: 'a', choice: { type: 'lone' } },
+      2: { wolfPlayerId: 'b', choice: { type: 'blind' } },
+    });
+    expect(merged.junk?.[1]).toEqual({ a: ['greenie'], b: ['sandie'] });
+    expect(merged.bbb?.[1]).toEqual({ bingo: 'a', bango: 'b' });
+    expect(merged.presses).toEqual([3, 5]);
+    expect(merged.shots?.[1]).toEqual({ t1: [0, 1], t2: [1, 0] });
+  });
+
+  it('stamps per-section diffs and resolves native /api/live-room against trunk.golf', async () => {
+    const hs = holes(9, 4);
+    const r1 = makeRound({ holes: hs, players: [player('a', 'Al'), player('b', 'Bo')] });
+    const r2 = {
+      ...r1,
+      wolf: { 1: { wolfPlayerId: 'a', choice: { type: 'lone' as const } } },
+      junk: { 1: { a: ['greenie' as const] } },
+      bbb: { 1: { bingo: 'a' } },
+    };
+    const metaTs = stampSectionDiff(r1, r2, {}, 4000);
+    expect(metaTs.wolf?.[1]).toBe(4000);
+    expect(metaTs.junk?.[1]?.a).toBe(4000);
+    expect(metaTs.bbb?.[1]?.bingo).toBe(4000);
+
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return new Response(null, { status: 204 });
+    });
+    (globalThis as { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true };
+    const res = await fetchLiveRoom('ROOM1234', 1);
+    expect(res).toEqual({ status: 'unchanged' });
+    expect(urls).toEqual(['https://trunk.golf/api/live-room/ROOM1234?since=1']);
   });
 });

@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Round } from './types';
+import type { BbbClaims, BbbKind, JunkClaims, JunkKind, Round, ScrambleShots, WolfHole } from './types';
+import { isNative } from './native';
+import { NEW_ORIGIN } from './oldHost';
 
 export type ScoreTimestamps = Record<number, Record<string, number>>;
+
+export interface SectionTimestamps {
+  wolf?: Record<number, number>;
+  junk?: Record<number, Record<string, number>>;
+  bbb?: Record<number, Record<string, number>>;
+  shots?: Record<number, Record<string, number>>;
+  presses?: number;
+  status?: number;
+  meta?: number;
+}
 
 export interface LiveHashTarget {
   code: string;
@@ -15,9 +27,49 @@ export interface PublicLiveRoom {
   expiresAt: number;
   round: Round;
   scoreTs: ScoreTimestamps;
+  metaTs?: SectionTimestamps;
 }
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'expired';
+
+const LIVE_TIMEOUT_MS = 9000;
+const MAX_BACKOFF_MS = 60_000;
+const RATE_LIMIT_MIN_MS = 15_000;
+
+const apiUrl = (path: string) => (isNative() ? `${NEW_ORIGIN}${path}` : path);
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+function parseRetryAfterMs(res: Response): number | undefined {
+  const raw = res.headers.get('retry-after');
+  if (!raw) return undefined;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs > 0) return Math.min(MAX_BACKOFF_MS, secs * 1000);
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) return Math.min(MAX_BACKOFF_MS, delta);
+  }
+  return undefined;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = LIVE_TIMEOUT_MS,
+  outerSignal?: AbortSignal
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const onOuter = () => ctrl.abort();
+  if (outerSignal?.aborted) ctrl.abort();
+  else outerSignal?.addEventListener('abort', onOuter, { once: true });
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuter);
+  }
+}
 
 /** Parses `#live=CODE` or `#live=CODE&edit=TOKEN` from a URL hash. */
 export function liveFromHash(hash: string): LiveHashTarget | null {
@@ -114,15 +166,123 @@ export function contentSignature(round: Round): string {
 }
 
 /**
+ * Stamps per-section / per-cell timestamps for non-score edits between `prev` and `next`.
+ */
+export function stampSectionDiff(
+  prev: Round,
+  next: Round,
+  existing: SectionTimestamps = {},
+  now: number = Date.now()
+): SectionTimestamps {
+  const out: SectionTimestamps = {
+    ...(existing.wolf ? { wolf: { ...existing.wolf } } : {}),
+    ...(existing.junk ? { junk: { ...existing.junk } } : {}),
+    ...(existing.bbb ? { bbb: { ...existing.bbb } } : {}),
+    ...(existing.shots ? { shots: { ...existing.shots } } : {}),
+    ...(existing.presses !== undefined ? { presses: existing.presses } : {}),
+    ...(existing.status !== undefined ? { status: existing.status } : {}),
+    ...(existing.meta !== undefined ? { meta: existing.meta } : {}),
+  };
+
+  // Wolf per-hole
+  const wolfHoles = new Set<number>([
+    ...Object.keys(prev.wolf ?? {}).map(Number),
+    ...Object.keys(next.wolf ?? {}).map(Number),
+  ]);
+  for (const h of wolfHoles) {
+    if (!Number.isInteger(h)) continue;
+    if (JSON.stringify(prev.wolf?.[h] ?? null) !== JSON.stringify(next.wolf?.[h] ?? null)) {
+      if (!out.wolf) out.wolf = {};
+      out.wolf[h] = Math.max(now, (out.wolf[h] ?? 0) + 1);
+    }
+  }
+
+  // Junk per-(hole, player)
+  const junkHoles = new Set<number>([
+    ...Object.keys(prev.junk ?? {}).map(Number),
+    ...Object.keys(next.junk ?? {}).map(Number),
+  ]);
+  for (const h of junkHoles) {
+    if (!Number.isInteger(h)) continue;
+    const pRow = prev.junk?.[h] ?? {};
+    const nRow = next.junk?.[h] ?? {};
+    const pids = new Set([...Object.keys(pRow), ...Object.keys(nRow)]);
+    for (const pid of pids) {
+      if (JSON.stringify(pRow[pid] ?? []) !== JSON.stringify(nRow[pid] ?? [])) {
+        if (!out.junk) out.junk = {};
+        out.junk[h] = { ...(out.junk[h] ?? {}) };
+        out.junk[h][pid] = Math.max(now, (out.junk[h][pid] ?? 0) + 1);
+      }
+    }
+  }
+
+  // BBB per-(hole, kind)
+  const bbbHoles = new Set<number>([
+    ...Object.keys(prev.bbb ?? {}).map(Number),
+    ...Object.keys(next.bbb ?? {}).map(Number),
+  ]);
+  for (const h of bbbHoles) {
+    if (!Number.isInteger(h)) continue;
+    const pRow = prev.bbb?.[h] ?? {};
+    const nRow = next.bbb?.[h] ?? {};
+    for (const kind of ['bingo', 'bango', 'bongo'] as BbbKind[]) {
+      if ((pRow[kind] ?? null) !== (nRow[kind] ?? null)) {
+        if (!out.bbb) out.bbb = {};
+        out.bbb[h] = { ...(out.bbb[h] ?? {}) };
+        out.bbb[h][kind] = Math.max(now, (out.bbb[h][kind] ?? 0) + 1);
+      }
+    }
+  }
+
+  // Shots per-(hole, teamId)
+  const shotHoles = new Set<number>([
+    ...Object.keys(prev.shots ?? {}).map(Number),
+    ...Object.keys(next.shots ?? {}).map(Number),
+  ]);
+  for (const h of shotHoles) {
+    if (!Number.isInteger(h)) continue;
+    const pRow = prev.shots?.[h] ?? {};
+    const nRow = next.shots?.[h] ?? {};
+    const tids = new Set([...Object.keys(pRow), ...Object.keys(nRow)]);
+    for (const tid of tids) {
+      if (JSON.stringify(pRow[tid] ?? []) !== JSON.stringify(nRow[tid] ?? [])) {
+        if (!out.shots) out.shots = {};
+        out.shots[h] = { ...(out.shots[h] ?? {}) };
+        out.shots[h][tid] = Math.max(now, (out.shots[h][tid] ?? 0) + 1);
+      }
+    }
+  }
+
+  if (JSON.stringify(prev.presses ?? []) !== JSON.stringify(next.presses ?? [])) {
+    out.presses = Math.max(now, (out.presses ?? 0) + 1);
+  }
+  if (prev.status !== next.status) {
+    out.status = Math.max(now, (out.status ?? 0) + 1);
+  }
+  if (
+    prev.course !== next.course ||
+    JSON.stringify(prev.players) !== JSON.stringify(next.players) ||
+    JSON.stringify(prev.options) !== JSON.stringify(next.options) ||
+    JSON.stringify(prev.games) !== JSON.stringify(next.games) ||
+    JSON.stringify(prev.paid ?? []) !== JSON.stringify(next.paid ?? [])
+  ) {
+    out.meta = Math.max(now, (out.meta ?? 0) + 1);
+  }
+
+  return out;
+}
+
+/**
  * Conflict-free client-side LWW merge of a remote room snapshot into the latest
- * local round. Local score/pickup cells whose timestamps are equal to or newer
- * than the remote snapshot are never overwritten — even if tapped while a push
- * or poll was in flight.
+ * local round. Score/pickup cells merge per-(hole, player); side games (`wolf`,
+ * `junk`, `bbb`, `shots`, `presses`) merge granularly so score edits never
+ * clobber concurrent side-game edits from another cart.
  */
 export function applyRemoteRoom(
   local: Round,
   remote: PublicLiveRoom,
-  preferLocalMeta = false
+  preferLocalMeta = false,
+  localMetaTs: SectionTimestamps = {}
 ): Round {
   const localTsMap = local.live?.scoreTs ?? {};
   const remoteTsMap = remote.scoreTs ?? {};
@@ -189,12 +349,185 @@ export function applyRemoteRoom(
     if (outPicks.length) mergedPickups[h] = outPicks;
   }
 
-  const useRemoteBase = !preferLocalMeta && (remote.round.updatedAt ?? 0) > (local.updatedAt ?? 0);
+  const remoteMetaTs = remote.metaTs ?? {};
+  const lMetaClock = localMetaTs.meta ?? 0;
+  const rMetaClock = remoteMetaTs.meta ?? 0;
+  const useRemoteBase =
+    lMetaClock || rMetaClock
+      ? !preferLocalMeta && rMetaClock > lMetaClock
+      : !preferLocalMeta && (remote.round.updatedAt ?? 0) > (local.updatedAt ?? 0);
   const base: Round = useRemoteBase ? { ...local, ...remote.round } : { ...local };
+
+  // Wolf per-hole
+  const lWolf = local.wolf ?? {};
+  const rWolf = remote.round.wolf ?? {};
+  const mergedWolf: Record<number, WolfHole> = {};
+  const wolfHoles = new Set<number>([
+    ...Object.keys(lWolf).map(Number),
+    ...Object.keys(rWolf).map(Number),
+    ...Object.keys(localMetaTs.wolf ?? {}).map(Number),
+    ...Object.keys(remoteMetaTs.wolf ?? {}).map(Number),
+  ]);
+  for (const h of wolfHoles) {
+    if (!Number.isInteger(h)) continue;
+    const lv = lWolf[h];
+    const rv = rWolf[h];
+    const lt = localMetaTs.wolf?.[h] ?? 0;
+    const rt = remoteMetaTs.wolf?.[h] ?? 0;
+    let takeRemote: boolean;
+    if (rt !== lt) {
+      takeRemote = rt > lt;
+    } else if (rv && !lv) {
+      takeRemote = true;
+    } else if (lv && !rv) {
+      takeRemote = false;
+    } else if (lv && rv) {
+      const lHas = lv.choice != null;
+      const rHas = rv.choice != null;
+      if (rHas !== lHas) takeRemote = rHas;
+      else takeRemote = useRemoteBase;
+    } else {
+      takeRemote = false;
+    }
+    const chosen = takeRemote ? rv : lv;
+    if (chosen) mergedWolf[h] = chosen;
+  }
+
+  // Junk per-(hole, player)
+  const lJunk = local.junk ?? {};
+  const rJunk = remote.round.junk ?? {};
+  const mergedJunk: JunkClaims = {};
+  const junkHoles = new Set<number>([
+    ...Object.keys(lJunk).map(Number),
+    ...Object.keys(rJunk).map(Number),
+    ...Object.keys(localMetaTs.junk ?? {}).map(Number),
+    ...Object.keys(remoteMetaTs.junk ?? {}).map(Number),
+  ]);
+  for (const h of junkHoles) {
+    if (!Number.isInteger(h)) continue;
+    const lRow = lJunk[h] ?? {};
+    const rRow = rJunk[h] ?? {};
+    const pids = new Set<string>([
+      ...Object.keys(lRow),
+      ...Object.keys(rRow),
+      ...Object.keys(localMetaTs.junk?.[h] ?? {}),
+      ...Object.keys(remoteMetaTs.junk?.[h] ?? {}),
+    ]);
+    const outRow: Record<string, JunkKind[]> = {};
+    for (const pid of pids) {
+      const lv = lRow[pid]?.length ? lRow[pid] : undefined;
+      const rv = rRow[pid]?.length ? rRow[pid] : undefined;
+      const lt = localMetaTs.junk?.[h]?.[pid] ?? 0;
+      const rt = remoteMetaTs.junk?.[h]?.[pid] ?? 0;
+      const takeRemote =
+        rt !== lt
+          ? rt > lt
+          : rv !== undefined && lv === undefined
+            ? true
+            : lv !== undefined && rv === undefined
+              ? false
+              : useRemoteBase;
+      const chosen = takeRemote ? rv : lv;
+      if (chosen?.length) outRow[pid] = chosen;
+    }
+    if (Object.keys(outRow).length) mergedJunk[h] = outRow;
+  }
+
+  // BBB per-(hole, kind)
+  const lBbb = local.bbb ?? {};
+  const rBbb = remote.round.bbb ?? {};
+  const mergedBbb: BbbClaims = {};
+  const bbbHoles = new Set<number>([
+    ...Object.keys(lBbb).map(Number),
+    ...Object.keys(rBbb).map(Number),
+    ...Object.keys(localMetaTs.bbb ?? {}).map(Number),
+    ...Object.keys(remoteMetaTs.bbb ?? {}).map(Number),
+  ]);
+  for (const h of bbbHoles) {
+    if (!Number.isInteger(h)) continue;
+    const lRow = lBbb[h] ?? {};
+    const rRow = rBbb[h] ?? {};
+    const outRow: Partial<Record<BbbKind, string>> = {};
+    for (const kind of ['bingo', 'bango', 'bongo'] as BbbKind[]) {
+      const lv = lRow[kind];
+      const rv = rRow[kind];
+      const lt = localMetaTs.bbb?.[h]?.[kind] ?? 0;
+      const rt = remoteMetaTs.bbb?.[h]?.[kind] ?? 0;
+      const takeRemote =
+        rt !== lt
+          ? rt > lt
+          : rv !== undefined && lv === undefined
+            ? true
+            : lv !== undefined && rv === undefined
+              ? false
+              : useRemoteBase;
+      const chosen = takeRemote ? rv : lv;
+      if (chosen) outRow[kind] = chosen;
+    }
+    if (Object.keys(outRow).length) mergedBbb[h] = outRow;
+  }
+
+  // Shots per-(hole, teamId)
+  const lShots = local.shots ?? {};
+  const rShots = remote.round.shots ?? {};
+  const mergedShots: ScrambleShots = {};
+  const shotHoles = new Set<number>([
+    ...Object.keys(lShots).map(Number),
+    ...Object.keys(rShots).map(Number),
+    ...Object.keys(localMetaTs.shots ?? {}).map(Number),
+    ...Object.keys(remoteMetaTs.shots ?? {}).map(Number),
+  ]);
+  for (const h of shotHoles) {
+    if (!Number.isInteger(h)) continue;
+    const lRow = lShots[h] ?? {};
+    const rRow = rShots[h] ?? {};
+    const tids = new Set<string>([
+      ...Object.keys(lRow),
+      ...Object.keys(rRow),
+      ...Object.keys(localMetaTs.shots?.[h] ?? {}),
+      ...Object.keys(remoteMetaTs.shots?.[h] ?? {}),
+    ]);
+    const outRow: Record<string, number[]> = {};
+    for (const tid of tids) {
+      const lv = lRow[tid]?.length ? lRow[tid] : undefined;
+      const rv = rRow[tid]?.length ? rRow[tid] : undefined;
+      const lt = localMetaTs.shots?.[h]?.[tid] ?? 0;
+      const rt = remoteMetaTs.shots?.[h]?.[tid] ?? 0;
+      const takeRemote =
+        rt !== lt
+          ? rt > lt
+          : rv !== undefined && lv === undefined
+            ? true
+            : lv !== undefined && rv === undefined
+              ? false
+              : useRemoteBase;
+      const chosen = takeRemote ? rv : lv;
+      if (chosen?.length) outRow[tid] = chosen;
+    }
+    if (Object.keys(outRow).length) mergedShots[h] = outRow;
+  }
+
+  // Presses by set-union
+  const hasPresses = local.presses !== undefined || remote.round.presses !== undefined;
+  const mergedPresses = hasPresses
+    ? [...new Set([...(local.presses ?? []), ...(remote.round.presses ?? [])])].sort((a, b) => a - b)
+    : undefined;
+
+  // Status
+  const lStatusTs = localMetaTs.status ?? 0;
+  const rStatusTs = remoteMetaTs.status ?? 0;
+  let mergedStatus = base.status;
+  if (lStatusTs || rStatusTs) {
+    mergedStatus = rStatusTs > lStatusTs ? remote.round.status : local.status;
+  } else if (local.status === 'finished' || remote.round.status === 'finished') {
+    mergedStatus = 'finished';
+  }
 
   const out: Round = {
     ...base,
     scores: mergedScores,
+    wolf: mergedWolf,
+    status: mergedStatus,
     live: {
       code: remote.code,
       ...(local.live?.token ? { token: local.live.token } : {}),
@@ -203,6 +536,15 @@ export function applyRemoteRoom(
   };
   if (Object.keys(mergedPickups).length) out.pickups = mergedPickups;
   else delete out.pickups;
+  if (Object.keys(mergedJunk).length) out.junk = mergedJunk;
+  else delete out.junk;
+  if (Object.keys(mergedBbb).length) out.bbb = mergedBbb;
+  else delete out.bbb;
+  if (Object.keys(mergedShots).length) out.shots = mergedShots;
+  else delete out.shots;
+  if (mergedPresses?.length) out.presses = mergedPresses;
+  else if (mergedPresses) out.presses = mergedPresses;
+  else delete out.presses;
 
   return out;
 }
@@ -213,9 +555,12 @@ export async function createLiveRoom(
   | { ok: true; code: string; writeToken: string; version: number; expiresAt: number }
   | { ok: false; error: string }
 > {
+  if (isOffline()) {
+    return { ok: false, error: 'Offline — check signal to start a live link.' };
+  }
   try {
     const scoreTs = round.live?.scoreTs ?? initialScoreTimestamps(round);
-    const res = await fetch('/api/live-room', {
+    const res = await fetchWithTimeout(apiUrl('/api/live-room'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ round: payloadRound(round), scoreTs }),
@@ -240,17 +585,30 @@ export type FetchRoomResult =
   | { status: 'ok'; room: PublicLiveRoom }
   | { status: 'unchanged' }
   | { status: 'expired' }
-  | { status: 'offline' };
+  | { status: 'offline'; rateLimited?: boolean; retryAfterMs?: number };
 
-export async function fetchLiveRoom(code: string, since?: number): Promise<FetchRoomResult> {
+export async function fetchLiveRoom(
+  code: string,
+  since?: number,
+  signal?: AbortSignal
+): Promise<FetchRoomResult> {
+  if (isOffline()) return { status: 'offline' };
   try {
     const qs = since != null ? `?since=${since}` : '';
-    const res = await fetch(`/api/live-room/${encodeURIComponent(code)}${qs}`, {
-      method: 'GET',
-      cache: 'no-store',
-    });
+    const res = await fetchWithTimeout(
+      apiUrl(`/api/live-room/${encodeURIComponent(code)}${qs}`),
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+      LIVE_TIMEOUT_MS,
+      signal
+    );
     if (res.status === 204) return { status: 'unchanged' };
     if (res.status === 404 || res.status === 400) return { status: 'expired' };
+    if (res.status === 429) {
+      return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
+    }
     if (!res.ok) return { status: 'offline' };
     const room = (await res.json()) as PublicLiveRoom;
     return { status: 'ok', room };
@@ -262,14 +620,18 @@ export async function fetchLiveRoom(code: string, since?: number): Promise<Fetch
 export type PushRoomResult =
   | { status: 'ok'; room: PublicLiveRoom }
   | { status: 'expired' }
-  | { status: 'offline' };
+  | { status: 'offline'; rateLimited?: boolean; retryAfterMs?: number };
 
-export async function pushLiveRoom(round: Round): Promise<PushRoomResult> {
+export async function pushLiveRoom(
+  round: Round,
+  metaTs?: SectionTimestamps
+): Promise<PushRoomResult> {
   const code = round.live?.code;
   const token = round.live?.token;
   if (!code || !token) return { status: 'expired' };
+  if (isOffline()) return { status: 'offline' };
   try {
-    const res = await fetch(`/api/live-room/${encodeURIComponent(code)}`, {
+    const res = await fetchWithTimeout(apiUrl(`/api/live-room/${encodeURIComponent(code)}`), {
       method: 'PUT',
       headers: {
         'content-type': 'application/json',
@@ -278,9 +640,13 @@ export async function pushLiveRoom(round: Round): Promise<PushRoomResult> {
       body: JSON.stringify({
         round: payloadRound(round),
         scoreTs: round.live?.scoreTs ?? {},
+        ...(metaTs && Object.keys(metaTs).length ? { metaTs } : {}),
       }),
     });
     if (res.status === 404 || res.status === 403) return { status: 'expired' };
+    if (res.status === 429) {
+      return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
+    }
     if (!res.ok) return { status: 'offline' };
     const room = (await res.json()) as PublicLiveRoom;
     return { status: 'ok', room };
@@ -290,8 +656,9 @@ export async function pushLiveRoom(round: Round): Promise<PushRoomResult> {
 }
 
 export async function endLiveRoom(code: string, token: string): Promise<void> {
+  if (isOffline()) return;
   try {
-    await fetch(`/api/live-room/${encodeURIComponent(code)}`, {
+    await fetchWithTimeout(apiUrl(`/api/live-room/${encodeURIComponent(code)}`), {
       method: 'DELETE',
       headers: { 'x-live-token': token },
     });
@@ -303,15 +670,23 @@ export async function endLiveRoom(code: string, token: string): Promise<void> {
 const PUSH_DEBOUNCE_MS = 650;
 const POLL_INTERVAL_MS = 5000;
 
+function nextDelayMs(failCount: number, rateLimited?: boolean, retryAfterMs?: number): number {
+  if (rateLimited) return Math.max(RATE_LIMIT_MIN_MS, retryAfterMs ?? 0);
+  if (failCount <= 0) return POLL_INTERVAL_MS;
+  return Math.min(MAX_BACKOFF_MS, POLL_INTERVAL_MS * 2 ** Math.min(failCount, 4));
+}
+
 /**
  * Offline-first live sync hook for Play screen.
  * Serializes pushes, merges incoming room updates against the latest local state
  * via per-cell LWW timestamps (so rapid taps are never dropped or overwritten),
- * queues automatically if signal drops, and polls every 5s while visible.
+ * queues automatically if signal drops, backs off on offline/429, and stops
+ * polling once expired or finished.
  */
 export function useLiveSync(
   round: Round,
-  onRemoteMerge: (merged: Round) => void
+  onRemoteMerge: (merged: Round) => void,
+  initialVersion?: number
 ): {
   status: SyncStatus;
   lastSyncedAt: number | null;
@@ -321,23 +696,54 @@ export function useLiveSync(
   const token = round.live?.token;
   const active = Boolean(code && token);
 
-  const [status, setStatus] = useState<SyncStatus>(active ? 'synced' : 'idle');
+  const [status, setStatus] = useState<SyncStatus>(active ? 'syncing' : 'idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
 
   const roundRef = useRef(round);
+  const prevRoundRef = useRef(round);
+  const statusRef = useRef(status);
   const onMergeRef = useRef(onRemoteMerge);
   useEffect(() => {
     roundRef.current = round;
+    statusRef.current = status;
     onMergeRef.current = onRemoteMerge;
   });
 
-  const versionRef = useRef<number | undefined>(undefined);
+  const seededVersion =
+    initialVersion ?? (round.live as { version?: number } | undefined)?.version;
+  const versionRef = useRef<number | undefined>(seededVersion);
+  const metaTsRef = useRef<SectionTimestamps>({});
   const dirtyRef = useRef(false);
   const pushingRef = useRef(false);
   const queuedPushRef = useRef(false);
   const editSeqRef = useRef(0);
+  const failCountRef = useRef(0);
+  const stoppedRef = useRef(false);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentSig = contentSignature(round);
   const lastRemoteSigRef = useRef<string>(contentSig);
+
+  // Reset per-room state whenever the live room code changes
+  const prevCodeRef = useRef<string | undefined>(code);
+  useEffect(() => {
+    if (prevCodeRef.current === code) return;
+    prevCodeRef.current = code;
+    versionRef.current =
+      initialVersion ?? (roundRef.current.live as { version?: number } | undefined)?.version;
+    metaTsRef.current = {};
+    failCountRef.current = 0;
+    stoppedRef.current = false;
+    setStatus(code && roundRef.current.live?.token ? 'syncing' : 'idle');
+  }, [code, initialVersion]);
+
+  const clearPollTimer = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  const schedulePollRef = useRef<(delayMs: number) => void>(() => {});
 
   const push = useCallback(async () => {
     if (pushingRef.current) {
@@ -352,24 +758,28 @@ export function useLiveSync(
         if (!cur.live?.code || !cur.live?.token) return;
         queuedPushRef.current = false;
         const pushedSeq = editSeqRef.current;
+        setStatus('syncing');
 
-        const res = await pushLiveRoom(cur);
+        const res = await pushLiveRoom(cur, metaTsRef.current);
 
         if (res.status === 'ok') {
+          failCountRef.current = 0;
           versionRef.current = res.room.version;
-          setStatus((prev) => (prev === 'synced' ? prev : 'synced'));
-          setLastSyncedAt((prev) => prev ?? Date.now());
+          if (res.room.metaTs) metaTsRef.current = res.room.metaTs;
+          setStatus('synced');
+          setLastSyncedAt(Date.now());
 
           // Always merge against the LATEST local round so taps entered while
           // this PUT was in flight are never overwritten.
           const latest = roundRef.current;
           const hadNewerLocal = editSeqRef.current !== pushedSeq;
-          const merged = applyRemoteRoom(latest, res.room, hadNewerLocal);
+          const merged = applyRemoteRoom(latest, res.room, hadNewerLocal, metaTsRef.current);
           const mergedSig = contentSignature(merged);
           const latestSig = contentSignature(latest);
 
           if (mergedSig !== latestSig) {
             lastRemoteSigRef.current = mergedSig;
+            prevRoundRef.current = merged;
             onMergeRef.current(merged);
           } else if (!hadNewerLocal) {
             lastRemoteSigRef.current = latestSig;
@@ -380,92 +790,163 @@ export function useLiveSync(
             continue;
           }
           dirtyRef.current = false;
+          if (merged.status === 'finished') {
+            stoppedRef.current = true;
+            clearPollTimer();
+          } else {
+            schedulePollRef.current(POLL_INTERVAL_MS);
+          }
           return;
         }
 
         if (res.status === 'expired') {
           dirtyRef.current = false;
           queuedPushRef.current = false;
+          stoppedRef.current = true;
+          clearPollTimer();
           setStatus('expired');
           return;
         }
 
         dirtyRef.current = true;
+        failCountRef.current += 1;
         setStatus('offline');
+        schedulePollRef.current(nextDelayMs(failCountRef.current, res.rateLimited, res.retryAfterMs));
         return;
       }
     } finally {
       pushingRef.current = false;
     }
-  }, []);
+  }, [clearPollTimer]);
 
   const poll = useCallback(async () => {
     const cur = roundRef.current;
-    if (!cur.live?.code || pushingRef.current) return;
+    if (!cur.live?.code || pushingRef.current || stoppedRef.current) return;
     if (dirtyRef.current) {
       await push();
       return;
     }
+    if (cur.status === 'finished') {
+      stoppedRef.current = true;
+      clearPollTimer();
+      return;
+    }
+    if (statusRef.current !== 'synced') setStatus('syncing');
+
     const pollSeq = editSeqRef.current;
     const res = await fetchLiveRoom(cur.live.code, versionRef.current);
     if (res.status === 'ok') {
+      failCountRef.current = 0;
       versionRef.current = res.room.version;
-      setStatus((prev) => (prev === 'synced' ? prev : 'synced'));
-      setLastSyncedAt((prev) => prev ?? Date.now());
+      if (res.room.metaTs) metaTsRef.current = res.room.metaTs;
+      setStatus('synced');
+      setLastSyncedAt(Date.now());
 
       const latest = roundRef.current;
       const hadNewerLocal = editSeqRef.current !== pollSeq || dirtyRef.current;
-      const merged = applyRemoteRoom(latest, res.room, hadNewerLocal);
+      const merged = applyRemoteRoom(latest, res.room, hadNewerLocal, metaTsRef.current);
       const mergedSig = contentSignature(merged);
       const latestSig = contentSignature(latest);
 
       if (mergedSig !== latestSig) {
         lastRemoteSigRef.current = mergedSig;
+        prevRoundRef.current = merged;
         onMergeRef.current(merged);
       }
+      if (merged.status === 'finished' && !dirtyRef.current) {
+        stoppedRef.current = true;
+        clearPollTimer();
+      } else {
+        schedulePollRef.current(POLL_INTERVAL_MS);
+      }
     } else if (res.status === 'unchanged') {
-      setStatus((prev) => (prev === 'synced' ? prev : 'synced'));
+      failCountRef.current = 0;
+      setStatus('synced');
+      setLastSyncedAt(Date.now());
+      schedulePollRef.current(POLL_INTERVAL_MS);
     } else if (res.status === 'expired') {
+      stoppedRef.current = true;
+      clearPollTimer();
       setStatus('expired');
     } else {
+      failCountRef.current += 1;
       setStatus('offline');
+      schedulePollRef.current(nextDelayMs(failCountRef.current, res.rateLimited, res.retryAfterMs));
     }
-  }, [push]);
+  }, [clearPollTimer, push]);
 
   // Debounced push on local content edits only (never on remote merges or clock-only bumps)
   useEffect(() => {
     if (!active) return;
-    if (contentSig === lastRemoteSigRef.current) return;
+    if (contentSig === lastRemoteSigRef.current) {
+      prevRoundRef.current = round;
+      return;
+    }
+    metaTsRef.current = stampSectionDiff(prevRoundRef.current, round, metaTsRef.current);
+    prevRoundRef.current = round;
     editSeqRef.current += 1;
     dirtyRef.current = true;
     const t = setTimeout(() => {
       void push();
     }, PUSH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [active, contentSig, push]);
+  }, [active, contentSig, push, round]);
 
-  // Periodic poll + immediate sync on reconnect / tab visibility restore
+  // Periodic poll with backoff + immediate sync on mount, reconnect, or tab visibility restore
   useEffect(() => {
     if (!active) return;
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') void poll();
-    }, POLL_INTERVAL_MS);
-    const onOnline = () => void push();
+    stoppedRef.current = false;
+    let disposed = false;
+
+    const schedule = (delayMs: number) => {
+      if (disposed || stoppedRef.current) return;
+      clearPollTimer();
+      pollTimerRef.current = setTimeout(() => {
+        if (disposed || stoppedRef.current) return;
+        if (document.visibilityState === 'visible') {
+          void poll();
+        } else {
+          schedule(POLL_INTERVAL_MS);
+        }
+      }, delayMs);
+    };
+    schedulePollRef.current = schedule;
+
+    if (document.visibilityState === 'visible') {
+      void poll();
+    } else {
+      schedule(POLL_INTERVAL_MS);
+    }
+
+    const onOnline = () => {
+      if (stoppedRef.current) return;
+      failCountRef.current = 0;
+      if (dirtyRef.current) void push();
+      else if (document.visibilityState === 'visible') void poll();
+    };
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void poll();
+      if (stoppedRef.current) return;
+      if (document.visibilityState === 'visible') {
+        failCountRef.current = 0;
+        void poll();
+      }
     };
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      clearInterval(interval);
+      disposed = true;
+      clearPollTimer();
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [active, poll, push]);
+  }, [active, code, clearPollTimer, poll, push]);
 
   return {
     status: active ? status : 'idle',
     lastSyncedAt,
-    syncNow: () => void push(),
+    syncNow: () => {
+      failCountRef.current = 0;
+      void push();
+    },
   };
 }

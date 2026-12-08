@@ -175,6 +175,29 @@ describe('computeEventBoard', () => {
     expect(board.lowPot).toBe(0);
     expect(board.final).toBe(false);
   });
+
+  it('computes net board cleanly when per-group holes were stripped on the wire', () => {
+    const info = event(
+      [
+        {
+          room: 'ROOMA',
+          label: 'Group 1',
+          round: {
+            id: 'r1',
+            players: [{ id: 'p1', name: 'Al', index: 18.0 }],
+            scores: { 1: { p1: 4 }, 2: { p1: 4 }, 3: { p1: 4 } },
+            slope: 113,
+            rating: 12,
+            status: 'in_progress',
+          } as unknown as Round,
+        },
+      ],
+      { net: true }
+    );
+    const board = computeEventBoard(info);
+    expect(board.rows).toHaveLength(1);
+    expect(board.rows[0].thru).toBe(3);
+  });
 });
 
 describe('event labels and text', () => {

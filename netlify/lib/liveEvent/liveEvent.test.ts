@@ -5,14 +5,33 @@ import type { LiveRoomRecord } from '../liveRoom/types';
 
 function setup() {
   let clock = 1_000_000;
-  const events = new Map<string, LiveEventRecord>();
+  let seq = 0;
+  const nextEtag = () => `etag-${++seq}`;
+  const events = new Map<string, { record: LiveEventRecord; etag: string }>();
   const rooms = new Map<string, LiveRoomRecord>();
+  let roomGetCalls = 0;
+  let injectConflicts = 0;
+
   const store: LiveEventStore = {
     async get(code) {
-      return events.get(code) ?? null;
+      return events.get(code)?.record ?? null;
     },
-    async set(code, record) {
-      events.set(code, structuredClone(record));
+    async getWithMetadata(code) {
+      const entry = events.get(code);
+      return entry ? { data: structuredClone(entry.record), etag: entry.etag } : null;
+    },
+    async set(code, record, options) {
+      const cur = events.get(code);
+      if (injectConflicts > 0 && options?.onlyIfMatch) {
+        injectConflicts -= 1;
+        if (cur) events.set(code, { record: cur.record, etag: nextEtag() });
+      }
+      const latest = events.get(code);
+      if (options?.onlyIfMatch && latest?.etag !== options.onlyIfMatch) {
+        return { modified: false };
+      }
+      events.set(code, { record: structuredClone(record), etag: nextEtag() });
+      return { modified: true };
     },
     async delete(code) {
       events.delete(code);
@@ -20,7 +39,16 @@ function setup() {
   };
   const handler = createLiveEventHandler({
     getStore: () => store,
-    getRooms: () => ({ get: async (code) => rooms.get(code) ?? null }),
+    getRooms: () => ({
+      get: async (code) => {
+        roomGetCalls += 1;
+        return rooms.get(code) ?? null;
+      },
+      getMetadata: async (code) => {
+        const r = rooms.get(code);
+        return r ? { expiresAt: r.expiresAt, version: r.version } : null;
+      },
+    }),
     now: () => clock,
   });
   const addRoom = (code: string, round: Record<string, unknown> = { id: code }) =>
@@ -39,6 +67,13 @@ function setup() {
     events,
     rooms,
     addRoom,
+    roomGetCalls: () => roomGetCalls,
+    resetRoomGetCalls: () => {
+      roomGetCalls = 0;
+    },
+    setInjectConflicts: (n: number) => {
+      injectConflicts = n;
+    },
     tick: (ms: number) => {
       clock += ms;
     },
@@ -182,5 +217,81 @@ describe('live-event Netlify function handler', () => {
         )
       ).status
     ).toBe(405);
+  });
+
+  it('strips unused round fields and supports ?since= 204 without reading room bodies', async () => {
+    const t = setup();
+    const { body } = await create(t);
+    t.addRoom('ROOMAAAA', {
+      id: 'r1',
+      players: [{ id: 'p1', name: 'Al', index: 8.4 }],
+      scores: { 1: { p1: 4 } },
+      status: 'in_progress',
+      slope: 128,
+      rating: 71.2,
+      ratingHoles: 18,
+      holes,
+      wolf: { 1: { wolfPlayerId: 'p1', choice: { type: 'lone' } } },
+      junk: { 1: { p1: ['greenie'] } },
+      bbb: { 1: { bingo: 'p1' } },
+      presses: [3],
+      shots: { 1: { p1: [0] } },
+    });
+    await t.handler(put(body.code, { room: 'ROOMAAAA' }), body.code);
+
+    t.resetRoomGetCalls();
+    const first = await t.handler(get(body.code), body.code);
+    expect(first.status).toBe(200);
+    expect(t.roomGetCalls()).toBe(1);
+    const event = (await first.json()) as PublicLiveEvent;
+    expect(event.syncTag).toBe('2:1');
+    const round = event.groups[0].round!;
+    expect(round.players).toEqual([{ id: 'p1', name: 'Al', index: 8.4 }]);
+    expect(round.scores).toEqual({ 1: { p1: 4 } });
+    expect(round.slope).toBe(128);
+    expect(round.rating).toBe(71.2);
+    expect(round.ratingHoles).toBe(18);
+    expect(round.holes).toBeUndefined();
+    expect(round.wolf).toBeUndefined();
+    expect(round.junk).toBeUndefined();
+    expect(round.bbb).toBeUndefined();
+    expect(round.presses).toBeUndefined();
+    expect(round.shots).toBeUndefined();
+
+    // Unchanged poll with ?since= returns 204 and skips rooms.get!
+    t.resetRoomGetCalls();
+    const poll = await t.handler(
+      new Request(`https://trunk.golf/api/live-event/${body.code}?since=${encodeURIComponent(event.syncTag!)}`),
+      body.code
+    );
+    expect(poll.status).toBe(204);
+    expect(t.roomGetCalls()).toBe(0);
+
+    // Bumping a group's room version invalidates syncTag and returns 200
+    const r = t.rooms.get('ROOMAAAA')!;
+    r.version = 2;
+    r.round = { ...r.round, scores: { 1: { p1: 3 } } };
+    const updated = await t.handler(
+      new Request(`https://trunk.golf/api/live-event/${body.code}?since=${encodeURIComponent(event.syncTag!)}`),
+      body.code
+    );
+    expect(updated.status).toBe(200);
+    const updatedBody = (await updated.json()) as PublicLiveEvent;
+    expect(updatedBody.syncTag).toBe('2:2');
+  });
+
+  it('retries CAS conflicts on PUT and returns 409 when retries are exhausted', async () => {
+    const t = setup();
+    const { body } = await create(t);
+    t.addRoom('ROOMAAAA');
+    t.addRoom('ROOMBBBB');
+
+    t.setInjectConflicts(2);
+    const ok = await t.handler(put(body.code, { room: 'ROOMAAAA' }), body.code);
+    expect(ok.status).toBe(200);
+
+    t.setInjectConflicts(5);
+    const conflict = await t.handler(put(body.code, { room: 'ROOMBBBB' }), body.code);
+    expect(conflict.status).toBe(409);
   });
 });

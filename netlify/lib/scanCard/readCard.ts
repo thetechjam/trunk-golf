@@ -23,7 +23,7 @@ export interface ReadResult {
  * Haiku runs with thinking off: this is transcription, not reasoning, and the
  * first pass is meant to be quick and cheap. Sonnet 5.5 rejects
  * `{type: 'disabled'}` with a 400, so its thinking is left adaptive and held
- * to medium effort; the larger max_tokens leaves room for that thinking and an
+ * to low effort; the larger max_tokens leaves room for that thinking and an
  * eighteen-hole, six-row reply.
  */
 const MODELS = {
@@ -35,7 +35,7 @@ const MODELS = {
   sonnet: {
     model: 'claude-sonnet-5-5',
     max_tokens: 4000,
-    output_config_effort: 'medium',
+    output_config_effort: 'low',
   },
 } as const;
 

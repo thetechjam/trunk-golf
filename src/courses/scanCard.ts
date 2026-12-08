@@ -136,7 +136,11 @@ export async function scanCard(photo: Blob, signal?: AbortSignal): Promise<ScanR
     } catch {
       body = undefined;
     }
-    if (typeof body !== 'object' || body === null) throw new ScanError('unavailable');
+    if (typeof body !== 'object' || body === null) {
+      if (res.status === 504 || res.status === 408) throw new ScanError('timeout');
+      if (res.status === 502) throw new ScanError('upstream');
+      throw new ScanError('unavailable');
+    }
     const b = body as Record<string, unknown>;
 
     if (res.ok && b.ok === true) {

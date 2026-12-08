@@ -276,13 +276,21 @@ async function queryOpenGolfByCity(
   }
 }
 
-const HEADERS: Record<string, string> = {
+const CACHE_HIT_HEADERS: Record<string, string> = {
   'content-type': 'application/json; charset=utf-8',
   'cache-control': 'public, max-age=300',
 };
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: HEADERS });
+const NO_STORE_HEADERS: Record<string, string> = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+};
+
+function json(body: unknown, status = 200, cacheable = false): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: cacheable && status === 200 ? CACHE_HIT_HEADERS : NO_STORE_HEADERS,
+  });
 }
 
 export interface NearbyHandlerDeps {
@@ -291,9 +299,9 @@ export interface NearbyHandlerDeps {
 
 /**
  * Pure request handler for `GET /api/nearby-courses?lat=..&lng=..`.
- * Rounds coordinates to ~110m precision, then cascades across Nominatim bounded
- * search, Overpass, and BigDataCloud reverse-geocoding + OpenGolfAPI so cloud
- * IP rate limits on any single provider never break GPS course detection.
+ * Rounds coordinates to ~110m precision, queries Overpass, Nominatim, and
+ * BigDataCloud reverse-geocoding in parallel, and falls back to OpenGolfAPI
+ * by reverse-geocoded city. Only non-empty 200 responses are CDN-cached.
  */
 export function createNearbyCoursesHandler(deps: NearbyHandlerDeps = {}) {
   const fetchFn = deps.fetchImpl ?? fetch;
@@ -319,28 +327,28 @@ export function createNearbyCoursesHandler(deps: NearbyHandlerDeps = {}) {
     const rLat = Math.round(lat * 1000) / 1000;
     const rLng = Math.round(lng * 1000) / 1000;
 
-    // Run Nominatim bounded search and reverse-city lookup in parallel.
-    const [nomCourses, place] = await Promise.all([
+    // Run Overpass, Nominatim, and reverse-city lookup in parallel.
+    const [overpassCourses, nomCourses, place] = await Promise.all([
+      queryOverpass(rLat, rLng, fetchFn),
       queryNominatim(rLat, rLng, fetchFn),
       reverseCity(rLat, rLng, fetchFn),
     ]);
 
-    if (nomCourses.length > 0) {
-      return json({ courses: nomCourses, city: place.city, state: place.state }, 200);
+    const directCourses = overpassCourses.length > 0 ? overpassCourses : nomCourses;
+    if (directCourses.length > 0) {
+      return json({ courses: directCourses, city: place.city, state: place.state }, 200, true);
     }
 
-    // Fallback 1: Overpass golf course polygons within 15 km
-    const overpassCourses = await queryOverpass(rLat, rLng, fetchFn);
-    if (overpassCourses.length > 0) {
-      return json({ courses: overpassCourses, city: place.city, state: place.state }, 200);
-    }
-
-    // Fallback 2: OpenGolfAPI search by reverse-geocoded city
+    // Fallback: OpenGolfAPI search by reverse-geocoded city
     if (place.city) {
       const cityCourses = await queryOpenGolfByCity(place.city, place.state, fetchFn);
-      return json({ courses: cityCourses, city: place.city, state: place.state }, 200);
+      return json(
+        { courses: cityCourses, city: place.city, state: place.state },
+        200,
+        cityCourses.length > 0
+      );
     }
 
-    return json({ courses: [], city: null, state: null }, 200);
+    return json({ courses: [], city: null, state: null }, 200, false);
   };
 }
