@@ -273,6 +273,78 @@ export function stampSectionDiff(
 }
 
 /**
+ * Merges two SectionTimestamps objects by taking Math.max per hole/key/section
+ * so local in-flight edits are never clobbered by an older remote snapshot.
+ */
+export function mergeSectionTimestamps(
+  local: SectionTimestamps | undefined,
+  remote: SectionTimestamps | undefined
+): SectionTimestamps {
+  const out: SectionTimestamps = {};
+
+  const mergeHoleMap = (
+    a?: Record<number, number>,
+    b?: Record<number, number>
+  ): Record<number, number> | undefined => {
+    if (!a && !b) return undefined;
+    const res: Record<number, number> = {};
+    const holes = new Set<number>([
+      ...Object.keys(a ?? {}).map(Number),
+      ...Object.keys(b ?? {}).map(Number),
+    ]);
+    for (const h of holes) {
+      if (!Number.isInteger(h)) continue;
+      const m = Math.max(a?.[h] ?? 0, b?.[h] ?? 0);
+      if (m > 0) res[h] = m;
+    }
+    return Object.keys(res).length ? res : undefined;
+  };
+
+  const mergeNestedMap = (
+    a?: Record<number, Record<string, number>>,
+    b?: Record<number, Record<string, number>>
+  ): Record<number, Record<string, number>> | undefined => {
+    if (!a && !b) return undefined;
+    const res: Record<number, Record<string, number>> = {};
+    const holes = new Set<number>([
+      ...Object.keys(a ?? {}).map(Number),
+      ...Object.keys(b ?? {}).map(Number),
+    ]);
+    for (const h of holes) {
+      if (!Number.isInteger(h)) continue;
+      const aRow = a?.[h] ?? {};
+      const bRow = b?.[h] ?? {};
+      const keys = new Set<string>([...Object.keys(aRow), ...Object.keys(bRow)]);
+      const outRow: Record<string, number> = {};
+      for (const k of keys) {
+        const m = Math.max(aRow[k] ?? 0, bRow[k] ?? 0);
+        if (m > 0) outRow[k] = m;
+      }
+      if (Object.keys(outRow).length) res[h] = outRow;
+    }
+    return Object.keys(res).length ? res : undefined;
+  };
+
+  const wolf = mergeHoleMap(local?.wolf, remote?.wolf);
+  if (wolf) out.wolf = wolf;
+  const junk = mergeNestedMap(local?.junk, remote?.junk);
+  if (junk) out.junk = junk;
+  const bbb = mergeNestedMap(local?.bbb, remote?.bbb);
+  if (bbb) out.bbb = bbb;
+  const shots = mergeNestedMap(local?.shots, remote?.shots);
+  if (shots) out.shots = shots;
+
+  const presses = Math.max(local?.presses ?? 0, remote?.presses ?? 0);
+  if (presses > 0) out.presses = presses;
+  const status = Math.max(local?.status ?? 0, remote?.status ?? 0);
+  if (status > 0) out.status = status;
+  const meta = Math.max(local?.meta ?? 0, remote?.meta ?? 0);
+  if (meta > 0) out.meta = meta;
+
+  return out;
+}
+
+/**
  * Conflict-free client-side LWW merge of a remote room snapshot into the latest
  * local round. Score/pickup cells merge per-(hole, player); side games (`wolf`,
  * `junk`, `bbb`, `shots`, `presses`) merge granularly so score edits never
@@ -507,11 +579,20 @@ export function applyRemoteRoom(
     if (Object.keys(outRow).length) mergedShots[h] = outRow;
   }
 
-  // Presses by set-union
+  // Presses: LWW when metaTs.presses differs (so removals propagate), set-union on tie/0.
+  const lPressTs = localMetaTs.presses ?? 0;
+  const rPressTs = remoteMetaTs.presses ?? 0;
   const hasPresses = local.presses !== undefined || remote.round.presses !== undefined;
-  const mergedPresses = hasPresses
-    ? [...new Set([...(local.presses ?? []), ...(remote.round.presses ?? [])])].sort((a, b) => a - b)
-    : undefined;
+  const sanitizePresses = (raw: number[] | undefined): number[] =>
+    [...new Set((raw ?? []).filter((n) => typeof n === 'number' && Number.isInteger(n)))].sort(
+      (a, b) => a - b
+    );
+  let mergedPresses: number[] | undefined;
+  if (rPressTs !== lPressTs) {
+    mergedPresses = sanitizePresses(rPressTs > lPressTs ? remote.round.presses : local.presses);
+  } else if (hasPresses) {
+    mergedPresses = sanitizePresses([...(local.presses ?? []), ...(remote.round.presses ?? [])]);
+  }
 
   // Status
   const lStatusTs = localMetaTs.status ?? 0;
@@ -542,8 +623,7 @@ export function applyRemoteRoom(
   else delete out.bbb;
   if (Object.keys(mergedShots).length) out.shots = mergedShots;
   else delete out.shots;
-  if (mergedPresses?.length) out.presses = mergedPresses;
-  else if (mergedPresses) out.presses = mergedPresses;
+  if (mergedPresses !== undefined) out.presses = mergedPresses;
   else delete out.presses;
 
   return out;
@@ -686,7 +766,8 @@ function nextDelayMs(failCount: number, rateLimited?: boolean, retryAfterMs?: nu
 export function useLiveSync(
   round: Round,
   onRemoteMerge: (merged: Round) => void,
-  initialVersion?: number
+  initialVersion?: number,
+  initialMetaTs?: SectionTimestamps
 ): {
   status: SyncStatus;
   lastSyncedAt: number | null;
@@ -712,7 +793,9 @@ export function useLiveSync(
   const seededVersion =
     initialVersion ?? (round.live as { version?: number } | undefined)?.version;
   const versionRef = useRef<number | undefined>(seededVersion);
-  const metaTsRef = useRef<SectionTimestamps>({});
+  const seededMetaTs =
+    initialMetaTs ?? (round.live as { metaTs?: SectionTimestamps } | undefined)?.metaTs;
+  const metaTsRef = useRef<SectionTimestamps>(mergeSectionTimestamps(seededMetaTs, undefined));
   const dirtyRef = useRef(false);
   const pushingRef = useRef(false);
   const queuedPushRef = useRef(false);
@@ -730,14 +813,17 @@ export function useLiveSync(
     prevCodeRef.current = code;
     versionRef.current =
       initialVersion ?? (roundRef.current.live as { version?: number } | undefined)?.version;
-    metaTsRef.current = {};
+    const nextMetaTs =
+      initialMetaTs ??
+      (roundRef.current.live as { metaTs?: SectionTimestamps } | undefined)?.metaTs;
+    metaTsRef.current = mergeSectionTimestamps(nextMetaTs, undefined);
     failCountRef.current = 0;
     stoppedRef.current = false;
     dirtyRef.current = false;
     lastRemoteSigRef.current = contentSignature(roundRef.current);
     prevRoundRef.current = roundRef.current;
     setStatus(code && roundRef.current.live?.token ? 'syncing' : 'idle');
-  }, [code, initialVersion]);
+  }, [code, initialVersion, initialMetaTs]);
 
   const clearPollTimer = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -768,7 +854,6 @@ export function useLiveSync(
         if (res.status === 'ok') {
           failCountRef.current = 0;
           versionRef.current = res.room.version;
-          if (res.room.metaTs) metaTsRef.current = res.room.metaTs;
           setStatus('synced');
           setLastSyncedAt(Date.now());
 
@@ -777,6 +862,7 @@ export function useLiveSync(
           const latest = roundRef.current;
           const hadNewerLocal = editSeqRef.current !== pushedSeq;
           const merged = applyRemoteRoom(latest, res.room, hadNewerLocal, metaTsRef.current);
+          metaTsRef.current = mergeSectionTimestamps(metaTsRef.current, res.room.metaTs);
           const mergedSig = contentSignature(merged);
           const latestSig = contentSignature(latest);
 
@@ -841,13 +927,13 @@ export function useLiveSync(
     if (res.status === 'ok') {
       failCountRef.current = 0;
       versionRef.current = res.room.version;
-      if (res.room.metaTs) metaTsRef.current = res.room.metaTs;
       setStatus('synced');
       setLastSyncedAt(Date.now());
 
       const latest = roundRef.current;
       const hadNewerLocal = editSeqRef.current !== pollSeq || dirtyRef.current;
       const merged = applyRemoteRoom(latest, res.room, hadNewerLocal, metaTsRef.current);
+      metaTsRef.current = mergeSectionTimestamps(metaTsRef.current, res.room.metaTs);
       const mergedSig = contentSignature(merged);
       const latestSig = contentSignature(latest);
 

@@ -229,6 +229,26 @@ describe('scan-card handler: the request', () => {
     const { handler } = setup({ haiku: [clean()] });
     const res = await handler(post(JPEG, { Origin: 'https://trunk.golf', 'Content-Type': 'image/jpeg; q=1' }));
     expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://trunk.golf');
+    expect(res.headers.get('vary')).toBe('Origin');
+  });
+
+  it('handles Capacitor CORS origins and OPTIONS preflight', async () => {
+    const { handler } = setup({ haiku: [clean()] });
+    const preflight = await handler(
+      new Request(URL_, { method: 'OPTIONS', headers: { Origin: 'capacitor://localhost' } })
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
+    expect(preflight.headers.get('vary')).toBe('Origin');
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('POST, OPTIONS');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type, x-live-token');
+    expect(preflight.headers.get('access-control-max-age')).toBe('86400');
+
+    const res = await handler(post(JPEG, { Origin: 'capacitor://localhost' }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
+    expect(res.headers.get('vary')).toBe('Origin');
   });
 
   it('sends the photo to the model as base64', async () => {

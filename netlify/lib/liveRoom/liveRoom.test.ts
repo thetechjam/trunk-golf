@@ -314,4 +314,134 @@ describe('live-room Netlify function handler', () => {
     expect(merged.round.presses).toEqual([3, 5]);
     expect(merged.round.shots[1]).toEqual({ t1: [0, 1], t2: [1, 0] });
   });
+
+  it('propagates manual Nassau press removal via metaTs.presses without resurrection by concurrent score edits', async () => {
+    let clock = 5_000_000;
+    const store = memoryStore();
+    const handler = createLiveRoomHandler({ getStore: () => store, now: () => clock });
+
+    // Start room with a manual press on hole 3 stamped at t=1000
+    const createRes = await handler(
+      new Request('https://trunk.golf/api/live-room', {
+        method: 'POST',
+        body: JSON.stringify({
+          round: sampleRound({ scores: { 1: { p1: 4 } }, presses: [3, 6] }),
+          scoreTs: { 1: { p1: 1000 } },
+          metaTs: { presses: 1000 },
+        }),
+      })
+    );
+    const { code, writeToken } = (await createRes.json()) as { code: string; writeToken: string };
+
+    // Cart 1 removes press on hole 3 (leaving [6]) at t=2000
+    clock += 1000;
+    const removeRes = await handler(
+      new Request(`https://trunk.golf/api/live-room/${code}`, {
+        method: 'PUT',
+        headers: { 'x-live-token': writeToken },
+        body: JSON.stringify({
+          round: sampleRound({ scores: { 1: { p1: 4 } }, presses: [6], updatedAt: 2000 }),
+          scoreTs: { 1: { p1: 1000 } },
+          metaTs: { presses: 2000 },
+        }),
+      }),
+      code
+    );
+    expect(removeRes.status).toBe(200);
+    const afterRemove = (await removeRes.json()) as {
+      round: { presses: number[] };
+      metaTs?: { presses?: number };
+    };
+    expect(afterRemove.round.presses).toEqual([6]);
+    expect(afterRemove.metaTs?.presses).toBe(2000);
+
+    // Cart 2 (stale: still has presses: [3, 6] at metaTs.presses=1000) enters p2's score at t=3000
+    clock += 1000;
+    const cart2Res = await handler(
+      new Request(`https://trunk.golf/api/live-room/${code}`, {
+        method: 'PUT',
+        headers: { 'x-live-token': writeToken },
+        body: JSON.stringify({
+          round: sampleRound({ scores: { 1: { p1: 4, p2: 5 } }, presses: [3, 6], updatedAt: 3000 }),
+          scoreTs: { 1: { p1: 1000, p2: 3000 } },
+          metaTs: { presses: 1000 },
+        }),
+      }),
+      code
+    );
+    expect(cart2Res.status).toBe(200);
+    const afterCart2 = (await cart2Res.json()) as {
+      round: { scores: Record<number, Record<string, number>>; presses: number[] };
+      metaTs?: { presses?: number };
+    };
+    // Score edit merges AND press 3 stays removed!
+    expect(afterCart2.round.scores[1]).toEqual({ p1: 4, p2: 5 });
+    expect(afterCart2.round.presses).toEqual([6]);
+    expect(afterCart2.metaTs?.presses).toBe(2000);
+
+    // Cart 1 removes the last remaining press (presses: []) at t=4000
+    clock += 1000;
+    const clearRes = await handler(
+      new Request(`https://trunk.golf/api/live-room/${code}`, {
+        method: 'PUT',
+        headers: { 'x-live-token': writeToken },
+        body: JSON.stringify({
+          round: sampleRound({ scores: { 1: { p1: 4, p2: 5 } }, presses: [], updatedAt: 4000 }),
+          scoreTs: { 1: { p1: 1000, p2: 3000 } },
+          metaTs: { presses: 4000 },
+        }),
+      }),
+      code
+    );
+    const afterClear = (await clearRes.json()) as {
+      round: { presses: number[] };
+      metaTs?: { presses?: number };
+    };
+    expect(afterClear.round.presses).toEqual([]);
+    expect(afterClear.metaTs?.presses).toBe(4000);
+  });
+
+  it('handles Capacitor CORS headers and OPTIONS preflight cleanly', async () => {
+    const store = memoryStore();
+    const handler = createLiveRoomHandler({ getStore: () => store, now: () => 1_000_000 });
+
+    // OPTIONS preflight from iOS Capacitor origin
+    const preflight = await handler(
+      new Request('https://trunk.golf/api/live-room/ROOM1234', {
+        method: 'OPTIONS',
+        headers: { Origin: 'capacitor://localhost' },
+      }),
+      'ROOM1234'
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
+    expect(preflight.headers.get('vary')).toBe('Origin');
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type, x-live-token');
+    expect(preflight.headers.get('access-control-max-age')).toBe('86400');
+
+    // Normal POST from Android Capacitor origin gets echoed ACAO + Vary: Origin
+    const createRes = await handler(
+      new Request('https://trunk.golf/api/live-room', {
+        method: 'POST',
+        headers: { Origin: 'https://localhost' },
+        body: JSON.stringify({ round: sampleRound(), scoreTs: {} }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    expect(createRes.headers.get('access-control-allow-origin')).toBe('https://localhost');
+    expect(createRes.headers.get('vary')).toBe('Origin');
+    const { code } = (await createRes.json()) as { code: string };
+
+    // Disallowed origin gets no Access-Control-Allow-Origin header
+    const evilGet = await handler(
+      new Request(`https://trunk.golf/api/live-room/${code}`, {
+        method: 'GET',
+        headers: { Origin: 'https://evil.example' },
+      }),
+      code
+    );
+    expect(evilGet.status).toBe(200);
+    expect(evilGet.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });

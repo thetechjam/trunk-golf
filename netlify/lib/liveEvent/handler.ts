@@ -9,6 +9,7 @@ import type {
   RoomReader,
   StoredEventEntry,
 } from './types';
+import { corsPreflightResponse, withCorsHeaders } from '../cors';
 
 /** An event lasts as long as a live room does: 24 hours from its last change. */
 export const EVENT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -197,7 +198,7 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
     return buildSyncTag(record.version, versions) === since;
   };
 
-  return async (req: Request, rawCode?: string): Promise<Response> => {
+  const handle = async (req: Request, rawCode?: string): Promise<Response> => {
     const store = getStore();
     const method = req.method.toUpperCase();
     const code = rawCode?.trim().toUpperCase();
@@ -327,5 +328,12 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
       return json({ error: 'Event has expired.' }, 404);
     }
     return json({ error: 'Method not allowed.' }, 405);
+  };
+
+  return async (req: Request, rawCode?: string): Promise<Response> => {
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      return corsPreflightResponse(req, 'GET, POST, PUT, OPTIONS');
+    }
+    return withCorsHeaders(req, await handle(req, rawCode));
   };
 }

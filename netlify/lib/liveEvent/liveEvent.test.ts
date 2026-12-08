@@ -294,4 +294,44 @@ describe('live-event Netlify function handler', () => {
     const conflict = await t.handler(put(body.code, { room: 'ROOMBBBB' }), body.code);
     expect(conflict.status).toBe(409);
   });
+
+  it('handles Capacitor CORS headers and OPTIONS preflight cleanly', async () => {
+    const t = setup();
+
+    const preflight = await t.handler(
+      new Request('https://trunk.golf/api/live-event', {
+        method: 'OPTIONS',
+        headers: { Origin: 'capacitor://localhost' },
+      })
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
+    expect(preflight.headers.get('vary')).toBe('Origin');
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type, x-live-token');
+    expect(preflight.headers.get('access-control-max-age')).toBe('86400');
+
+    const createRes = await t.handler(
+      new Request('https://trunk.golf/api/live-event', {
+        method: 'POST',
+        headers: { Origin: 'https://localhost' },
+        body: JSON.stringify({ name: 'Native Event', holes }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    expect(createRes.headers.get('access-control-allow-origin')).toBe('https://localhost');
+    expect(createRes.headers.get('vary')).toBe('Origin');
+    const { code } = (await createRes.json()) as { code: string };
+
+    // Disallowed origin does not receive Access-Control-Allow-Origin
+    const evilRes = await t.handler(
+      new Request(`https://trunk.golf/api/live-event/${code}`, {
+        method: 'GET',
+        headers: { Origin: 'https://evil.example' },
+      }),
+      code
+    );
+    expect(evilRes.status).toBe(200);
+    expect(evilRes.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });

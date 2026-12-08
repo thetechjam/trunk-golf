@@ -8,6 +8,7 @@ import type {
   StoredEntry,
 } from './types';
 import { mergeLiveState, sanitizeRoundForRoom } from './merge';
+import { corsPreflightResponse, withCorsHeaders } from '../cors';
 
 /** Rooms expire automatically 24 hours after last activity. */
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
@@ -163,7 +164,7 @@ export interface LiveRoomHandlerDeps {
  * Accepts an injected store so every branch can be unit-tested cleanly.
  */
 export function createLiveRoomHandler({ getStore, now = () => Date.now() }: LiveRoomHandlerDeps) {
-  return async (req: Request, rawCode?: string): Promise<Response> => {
+  const handle = async (req: Request, rawCode?: string): Promise<Response> => {
     const store = getStore();
     const method = req.method.toUpperCase();
     const code = rawCode?.trim().toUpperCase();
@@ -297,5 +298,12 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
     }
 
     return json({ error: 'Method not allowed.' }, 405);
+  };
+
+  return async (req: Request, rawCode?: string): Promise<Response> => {
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      return corsPreflightResponse(req, 'GET, POST, PUT, DELETE, OPTIONS');
+    }
+    return withCorsHeaders(req, await handle(req, rawCode));
   };
 }

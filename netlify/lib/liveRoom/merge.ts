@@ -126,18 +126,28 @@ function mergePerHoleKey<T>(
   return { data, ts };
 }
 
-function mergePresses(curRaw: unknown, incRaw: unknown): number[] | undefined {
+function sanitizePresses(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set<number>();
+  for (const n of raw) if (typeof n === 'number' && Number.isInteger(n)) set.add(n);
+  return [...set].sort((a, b) => a - b);
+}
+
+function mergePresses(
+  curRaw: unknown,
+  incRaw: unknown,
+  curTs: number,
+  incTs: number
+): number[] | undefined {
   const hasCur = Array.isArray(curRaw);
   const hasInc = Array.isArray(incRaw);
+  if (!hasCur && !hasInc && curTs === 0 && incTs === 0) return undefined;
+  if (incTs !== curTs) {
+    const winner = incTs > curTs ? incRaw : curRaw;
+    return sanitizePresses(winner);
+  }
   if (!hasCur && !hasInc) return undefined;
-  const set = new Set<number>();
-  if (hasCur) {
-    for (const n of curRaw) if (typeof n === 'number' && Number.isInteger(n)) set.add(n);
-  }
-  if (hasInc) {
-    for (const n of incRaw) if (typeof n === 'number' && Number.isInteger(n)) set.add(n);
-  }
-  return [...set].sort((a, b) => a - b);
+  return sanitizePresses([...(hasCur ? curRaw : []), ...(hasInc ? incRaw : [])]);
 }
 
 /**
@@ -145,9 +155,9 @@ function mergePresses(curRaw: unknown, incRaw: unknown): number[] | undefined {
  *
  * Score cells merge independently by `(holeNumber, playerId)` timestamp;
  * side-game state (`wolf` per-hole, `junk` per-(hole, player), `bbb`
- * per-(hole, award), `shots` per-(hole, team), and `presses` by set-union)
- * merges granularly so score edits on one cart never overwrite concurrent
- * side-game edits on another cart.
+ * per-(hole, award), `shots` per-(hole, team), and `presses` via LWW with
+ * set-union tiebreak) merges granularly so score edits on one cart never
+ * overwrite concurrent side-game edits on another cart.
  */
 export function mergeLiveState(
   current: LiveRoomRecord,
@@ -273,7 +283,9 @@ export function mergeLiveState(
     preferIncoming
   );
 
-  const mergedPresses = mergePresses(curRound.presses, incoming.presses);
+  const curPressTs = curMetaTs.presses ?? 0;
+  const incPressTs = incomingMetaTs.presses ?? 0;
+  const mergedPresses = mergePresses(curRound.presses, incoming.presses, curPressTs, incPressTs);
 
   // Status: respect explicit status timestamps when present, otherwise 'finished' sticks.
   const curStatusTs = curMetaTs.status ?? 0;
@@ -300,8 +312,7 @@ export function mergeLiveState(
   else delete mergedRound.bbb;
   if (Object.keys(shotsMerged.data).length) mergedRound.shots = shotsMerged.data;
   else delete mergedRound.shots;
-  if (mergedPresses && mergedPresses.length) mergedRound.presses = mergedPresses;
-  else if (mergedPresses) mergedRound.presses = mergedPresses;
+  if (mergedPresses !== undefined) mergedRound.presses = mergedPresses;
   else delete mergedRound.presses;
 
   const mergedMetaTs: SectionTimestamps = {};
@@ -309,6 +320,8 @@ export function mergeLiveState(
   if (Object.keys(junkMerged.ts).length) mergedMetaTs.junk = junkMerged.ts;
   if (Object.keys(bbbMerged.ts).length) mergedMetaTs.bbb = bbbMerged.ts;
   if (Object.keys(shotsMerged.ts).length) mergedMetaTs.shots = shotsMerged.ts;
+  const maxPressTs = Math.max(curPressTs, incPressTs);
+  if (maxPressTs > 0) mergedMetaTs.presses = maxPressTs;
   const maxStatusTs = Math.max(curStatusTs, incStatusTs);
   if (maxStatusTs > 0) mergedMetaTs.status = maxStatusTs;
   const maxMetaClock = Math.max(curMetaClock, incMetaClock);

@@ -137,4 +137,39 @@ describe('nearby-courses Netlify function handler', () => {
     expect(empty.headers.get('cache-control')).toBe('no-store');
     expect(await empty.json()).toEqual({ courses: [], city: null, state: null });
   });
+
+  it('handles Capacitor CORS headers and OPTIONS preflight cleanly', async () => {
+    const fetchMock = vi.fn(async () => new Response('', { status: 500 }));
+    const handler = createNearbyCoursesHandler({ fetchImpl: fetchMock });
+
+    const preflight = await handler(
+      new Request('https://trunk.golf/api/nearby-courses?lat=36.5&lng=-121.9', {
+        method: 'OPTIONS',
+        headers: { Origin: 'capacitor://localhost' },
+      })
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
+    expect(preflight.headers.get('vary')).toBe('Origin');
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET, OPTIONS');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type, x-live-token');
+    expect(preflight.headers.get('access-control-max-age')).toBe('86400');
+
+    const nativeGet = await handler(
+      new Request('https://trunk.golf/api/nearby-courses?lat=36.568&lng=-121.95', {
+        headers: { Origin: 'https://localhost' },
+      })
+    );
+    expect(nativeGet.status).toBe(200);
+    expect(nativeGet.headers.get('access-control-allow-origin')).toBe('https://localhost');
+    expect(nativeGet.headers.get('vary')).toBe('Origin');
+
+    const evilGet = await handler(
+      new Request('https://trunk.golf/api/nearby-courses?lat=36.568&lng=-121.95', {
+        headers: { Origin: 'https://evil.example' },
+      })
+    );
+    expect(evilGet.status).toBe(200);
+    expect(evilGet.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });

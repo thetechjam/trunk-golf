@@ -1,3 +1,5 @@
+import { corsPreflightResponse, withCorsHeaders } from '../cors';
+
 export interface NearbyCourse {
   name: string;
   city: string | null;
@@ -306,7 +308,7 @@ export interface NearbyHandlerDeps {
 export function createNearbyCoursesHandler(deps: NearbyHandlerDeps = {}) {
   const fetchFn = deps.fetchImpl ?? fetch;
 
-  return async function handleNearbyCourses(req: Request): Promise<Response> {
+  const handle = async (req: Request): Promise<Response> => {
     if (req.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
 
     const url = new URL(req.url);
@@ -350,5 +352,12 @@ export function createNearbyCoursesHandler(deps: NearbyHandlerDeps = {}) {
     }
 
     return json({ courses: [], city: null, state: null }, 200, false);
+  };
+
+  return async function handleNearbyCourses(req: Request): Promise<Response> {
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      return corsPreflightResponse(req, 'GET, OPTIONS');
+    }
+    return withCorsHeaders(req, await handle(req));
   };
 }
