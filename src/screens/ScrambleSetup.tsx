@@ -20,6 +20,7 @@ import { useCourse } from './setup/useCourse';
 import { courseStateFromRound } from './setup/courseState';
 import { CourseSection, HolesSection } from './setup/CourseSection';
 import type { SetupEvent } from './Setup';
+import { revealDiscardPrompt } from '../reveal';
 
 interface Props {
   onCancel: () => void;
@@ -282,7 +283,7 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
       </header>
 
       {confirmBack && (
-        <div className="same-person" role="alert">
+        <div className="same-person" role="alert" ref={revealDiscardPrompt}>
           <p>Discard your changes and leave scramble setup?</p>
           <div className="same-person-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>

@@ -59,6 +59,7 @@ import { SendRound } from '../lazyScreens';
 import { ScanCard } from '../components/ScanCard';
 import { SettingsSheet } from '../components/SettingsSheet';
 import { PillDeleteButton } from './setup/PlayersSection';
+import { revealDiscardPrompt } from '../reveal';
 
 interface Props {
   onCancel: () => void;
@@ -748,7 +749,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       </header>
 
       {confirmBack && (
-        <div className="same-person" role="alert">
+        <div className="same-person" role="alert" ref={revealDiscardPrompt}>
           <p>Discard your changes and leave league setup?</p>
           <div className="same-person-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>

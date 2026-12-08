@@ -42,6 +42,10 @@ import { PaymentList } from '../components/PaymentList';
 import { RoundCard } from '../components/RoundCard';
 import { CoinIcon, ShareIcon, StarIcon, TrophyIcon } from '../icons';
 import { renderTripCard } from '../tripCard';
+import { revealOnMount } from '../reveal';
+
+/** Rename opens above the fold when tapped from far down the trip; the name field takes focus. */
+const revealRename = revealOnMount('input');
 
 export { tripDates };
 
@@ -308,6 +312,7 @@ export function TripScreen({ tripId, onBack, onOpenRound, onStartRound }: Props)
 
       {renaming && (
         <form
+          ref={revealRename}
           className="card trip-rename"
           onSubmit={(e) => {
             e.preventDefault();

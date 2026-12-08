@@ -40,6 +40,7 @@ import { CourseNudge } from './setup/CourseNudge';
 import { QuickSetupBar } from '../components/QuickSetupBar';
 import type { ParsedRoundSetup } from '../setupParser';
 import { resolveCourseByName } from '../courses/nearbyCourses';
+import { revealDiscardPrompt } from '../reveal';
 
 /** A side pick whose mode has not been chosen yet, and so follows the players. */
 type PendingPick = Omit<SidePick, 'mode'> & { mode?: SidePick['mode'] };
@@ -766,7 +767,7 @@ export function Setup({
       </header>
 
       {confirmBack && (
-        <div className="same-person" role="alert">
+        <div className="same-person" role="alert" ref={revealDiscardPrompt}>
           <p>Discard your changes and leave setup?</p>
           <div className="same-person-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>
