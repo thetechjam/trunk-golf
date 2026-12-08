@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { bandMargin } from './boardJumpBand';
 
 export interface JumpTarget {
   id: string;
@@ -22,30 +23,43 @@ export function BoardJump({ targets }: { targets: JumpTarget[] }) {
 
   useEffect(() => {
     // Lighting the chip is a nicety; jumping works without it.
-    if (typeof IntersectionObserver === 'undefined') return;
+    const nav = navRef.current;
+    if (typeof IntersectionObserver === 'undefined' || !nav) return;
     const order = ids.split('|');
     // The card nearest the top of the viewport, below the sticky row, is the
-    // one being read. rootMargin trims the observed band to the top third.
-    // The band starts where the row ends once stuck, read from the CSS: its
-    // sticky top is the status bar inset plus the pinned header, neither of
-    // which is a constant. A fixed 64px left the card above a jump's target
-    // still "in view" behind the header, and lit its chip instead.
-    const nav = navRef.current;
-    const stuckBottom = nav ? (parseFloat(getComputedStyle(nav).top) || 0) + nav.offsetHeight : 60;
-    const seen = new Map<string, boolean>();
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((e) => seen.set(e.target.id, e.isIntersecting));
-        const first = order.find((id) => seen.get(id));
-        if (first) setCurrent(first);
-      },
-      { rootMargin: `-${Math.ceil(stuckBottom) + 4}px 0px -66% 0px` }
-    );
-    order.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) io.observe(el);
-    });
-    return () => io.disconnect();
+    // one being read. The band starts where the row ends once stuck, read from
+    // the CSS: its sticky top is the status bar inset plus the pinned header,
+    // neither of which is a constant, and both of which change when the phone
+    // turns (the header stops pinning in a short landscape). So the observer
+    // is built again whenever the viewport changes size. A fixed 64px left
+    // the card above a jump's target still "in view" behind the header, and
+    // lit its chip instead.
+    let io: IntersectionObserver | undefined;
+    const build = () => {
+      io?.disconnect();
+      const stuckBottom = (parseFloat(getComputedStyle(nav).top) || 0) + nav.offsetHeight;
+      const seen = new Map<string, boolean>();
+      io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => seen.set(e.target.id, e.isIntersecting));
+          const first = order.find((id) => seen.get(id));
+          if (first) setCurrent(first);
+        },
+        { rootMargin: bandMargin(stuckBottom, window.innerHeight) }
+      );
+      order.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) io?.observe(el);
+      });
+    };
+    build();
+    window.addEventListener('resize', build);
+    window.addEventListener('orientationchange', build);
+    return () => {
+      window.removeEventListener('resize', build);
+      window.removeEventListener('orientationchange', build);
+      io?.disconnect();
+    };
   }, [ids]);
 
   const jump = (id: string) => {
