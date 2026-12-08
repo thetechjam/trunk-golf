@@ -58,6 +58,14 @@ const CLAIMS = [
   // Installing exempts the home screen app, not the Safari tab's copy.
   'exempts it from that limit',
   "keeps its own storage, separate from Safari's",
+  // The Wolf rules page's video: nothing from YouTube until a tap, and what
+  // YouTube gets after one.
+  'Watching a rules video',
+  'www.youtube-nocookie.com',
+  'loads nothing from YouTube',
+  'Only if you tap play',
+  'https://policies.google.com/privacy',
+  'does not learn whether you watched',
 ];
 
 describe('the privacy page', () => {
@@ -81,6 +89,19 @@ describe('the privacy page', () => {
     const connect = /connect-src ([^;]+)/.exec(csp)![1].split(/\s+/).filter((s) => s.startsWith('http'));
     expect(connect).toEqual(['https://api.opengolfapi.org']);
     for (const host of connect) expect(html).toContain(host.replace('https://', ''));
+  });
+
+  it('names every host a page may frame', () => {
+    // frame-src is the rules video's player. A second framed host would be a
+    // second site that runs inside Trunk's pages; the page must say so first.
+    const toml = readFileSync(resolve(root, 'netlify.toml'), 'utf8');
+    const csp = /Content-Security-Policy = "([^"]+)"/.exec(toml)![1];
+    const frame = /frame-src ([^;]+)/.exec(csp)![1].split(/\s+/).filter((s) => s.startsWith('http'));
+    expect(frame.length).toBeGreaterThan(0);
+    for (const host of frame) {
+      expect(html, `privacy.html: ${host}`).toContain(host.replace('https://', ''));
+      expect(md, `PRIVACY.md: ${host}`).toContain(host.replace('https://', ''));
+    }
   });
 
   it('points people at the renamed GitHub repo', () => {

@@ -7,7 +7,7 @@ import { isScramble } from '../games/scramble';
 import { formatRoundDate } from '../roundDate';
 import { count } from '../plural';
 import { roundTitle, standingLine } from '../roundSummary';
-import { computeSettlement, isPaid } from '../games/settlement';
+import { computeSettlement, isPaid, settlesUp } from '../games/settlement';
 
 interface Props {
   round: Round;
@@ -39,8 +39,14 @@ export function RoundCard({ round, onOpen, onDelete, selected, onToggleSelect, h
   const result = standingLine(round);
   const league = !!round.options.league;
   const scramble = isScramble(round);
+  // A points round has no payments, so no paid or unpaid tag: one that could
+  // never be cleared stayed on the card for good. A `paid` list it may still
+  // hold from when it was played for cash is kept, and counts again if it is
+  // switched back.
   const settlement =
-    round.status === 'finished' && !league && !round.trip ? computeSettlement(round) : null;
+    round.status === 'finished' && !league && !round.trip && settlesUp(round)
+      ? computeSettlement(round)
+      : null;
   const txCount = settlement?.active ? settlement.transactions.length : 0;
   const unpaidCount =
     txCount > 0 ? settlement!.transactions.filter((tx) => !isPaid(round.paid, tx)).length : 0;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useCovered } from '../cover';
 import type { Round } from '../types';
 import { fetchLiveRoom, type PublicLiveRoom } from '../liveSync';
 import { activeResults } from '../games';
@@ -38,8 +39,11 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
   const [room, setRoom] = useState<PublicLiveRoom | null>(null);
   const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired'>('loading');
   const [tab, setTab] = useState<'board' | 'card'>('board');
+  // Under an arriving link nobody sees the board: no polling until it goes.
+  const covered = useCovered();
 
   useEffect(() => {
+    if (covered) return;
     let alive = true;
     let stopped = false;
     let version: number | undefined;
@@ -126,7 +130,7 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [code]);
+  }, [code, covered]);
 
   if (state === 'loading' && !room) {
     return (

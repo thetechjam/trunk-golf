@@ -1,5 +1,5 @@
 import type { Round } from './types';
-import { computeSettlement } from './games/settlement';
+import { computeSettlement, isCashRound } from './games/settlement';
 import { filterByYear, roundYears } from './history';
 import { nameKey } from './people';
 import { isScramble } from './games/scramble';
@@ -14,7 +14,9 @@ import { isScramble } from './games/scramble';
  *
  * League nights and scrambles are not in it. A league night settles on points,
  * and a scramble's players are teams nobody can be matched to by name — the
- * same two exclusions the trip ledger makes, for the same reasons.
+ * same two exclusions the trip ledger makes, for the same reasons. Its money
+ * is the ledger's cash side only: rounds played for drinks or points are not
+ * dollars, the same rule `computeStats` keeps for each player's money.
  */
 
 export interface SeasonPlayer {
@@ -77,7 +79,7 @@ export function seasonYear(counted: Round[], pick: number | 'all'): number | nul
   if (pick !== 'all') return pick;
   const years = roundYears(counted);
   const withMoney = years.find((y) =>
-    filterByYear(counted, y).some((r) => regular(r) && computeSettlement(r).active)
+    filterByYear(counted, y).some((r) => regular(r) && isCashRound(r) && computeSettlement(r).active)
   );
   return withMoney ?? years[0] ?? null;
 }
@@ -114,8 +116,8 @@ export function computeSeason(counted: Round[], year: number): Season {
 
   for (const r of ordered) {
     const s = computeSettlement(r);
-    const cashActive = s.active && (r.options.stakeMode ?? 'cash') === 'cash';
-    if (s.active) moneyRounds += 1;
+    const cashActive = s.active && isCashRound(r);
+    if (cashActive) moneyRounds += 1;
 
     for (const p of r.players) {
       const clean = p.name.trim();
@@ -130,8 +132,8 @@ export function computeSeason(counted: Round[], year: number): Season {
         acc.set(key, row);
       }
       row.rounds += 1;
-      if (cashActive) row.moneyRounds += 1;
-      if (s.active) {
+      if (cashActive) {
+        row.moneyRounds += 1;
         const c = Math.round((s.totals[p.id] ?? 0) * 100);
         row.totalCents += c;
         row.byRound.set(r.id, (row.byRound.get(r.id) ?? 0) + c);

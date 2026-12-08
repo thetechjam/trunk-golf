@@ -21,6 +21,9 @@
   padding: 10px 14px;
   text-align: left;
 }
+.setup-row-head.locked {
+  grid-template-columns: auto minmax(0, 1fr);
+}
 .setup-row-label {
   font-family: var(--font-display);
   font-weight: 500;

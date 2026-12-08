@@ -1,5 +1,5 @@
 import type { JunkKind, Round } from '../types';
-import { computeSettlement, formatMoney, type Settlement } from './settlement';
+import { computeSettlement, formatMoney, settlesUp, type Settlement } from './settlement';
 import { holeScore, totalStrokesReceived, usesHandicaps } from './handicap';
 import { computeSkins } from './skins';
 import { wolfOutcomes } from './wolf';
@@ -202,7 +202,8 @@ function bounceBack(round: Round): Award | null {
 }
 
 function atm(round: Round, settlement: Settlement, spread: number): Award | null {
-  if (!settlement.active) return null;
+  // Nobody funds a round played for points: there is nothing paid out.
+  if (!settlesUp(round) || !settlement.active) return null;
 
   const losers = round.players
     .map((p) => ({ id: p.id, net: settlement.totals[p.id] ?? 0 }))

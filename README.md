@@ -17,7 +17,7 @@ features talk to small Netlify serverless functions when you tap them —
 
 **▶️ Live app: [trunk.golf](https://trunk.golf)**
 
-**🎬 Promo: [youtu.be/bUL6qcGF6XI](https://youtu.be/bUL6qcGF6XI)** — Trunk in 80 seconds
+**🎬 Promo: [youtu.be/O3YKDwsGfwI](https://youtu.be/O3YKDwsGfwI)** — Trunk in 80 seconds
 
 **Landing page: [trunk.golf/welcome/](https://trunk.golf/welcome/)** — the
 page to send people who have not opened the app yet. It is a static file,
@@ -253,6 +253,12 @@ from another origin, and — like `/welcome/` — are neither precached by the
 service worker nor answered with the app shell. Each one's "Start a Wolf game"
 links to `/?game=wolf`, which opens New Round with that game picked and is
 then cleared from the address bar (`src/deepLink.ts`).
+
+A page can have a video: `video` on its entry in `src/site/content.ts`, with a
+poster file under `public/games/` (Wolf's today). It is an `<iframe>` with a
+`srcdoc` and no `src`: a link around the poster, from this site, that a tap
+swaps for YouTube's privacy-enhanced player. Still no script, nothing from
+YouTube before the tap, and `frame-src` in the CSP allows that one host.
 
 The settle-up calculator at `/calculator/` is Vite's second HTML entry,
 `calculator/index.html`, with a small plain-DOM script

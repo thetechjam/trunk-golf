@@ -8,7 +8,13 @@ import { activeResults } from '../games';
 import { computeAwards } from '../games/awards';
 import { moneyTrajectory } from '../games/money';
 import { asScrambleResult } from '../scrambleResult';
-import { computeSettlement, formatMoney, formatSignedMoney, isPaid } from '../games/settlement';
+import {
+  computeSettlement,
+  formatMoney,
+  formatSignedMoney,
+  isPaid,
+  settlesUp,
+} from '../games/settlement';
 import { computeLeague } from '../games/league';
 import { colorMap } from '../player';
 import { courseHandicapFor, usesHandicaps } from '../games/handicap';
@@ -340,11 +346,14 @@ export function Results({
                       onEditHandicaps={() => setShowHcp(true)}
                     />
                     {/* On a trip, this round's payments are not the ones to make: the
-                        trip settles once, across every round. Said right under them. */}
+                        trip settles once, across every round. Said right under them.
+                        A points round is not in the trip's money, so its link only
+                        names the trip. */}
                     {round.trip && onTrip && !unkept && (
                       <button className="trip-link" onClick={() => onTrip(round.trip!.id)}>
                         <span>
-                          Part of <strong>{round.trip.name}</strong> — settle up across the trip
+                          Part of <strong>{round.trip.name}</strong>
+                          {settlesUp(round) && ' — settle up across the trip'}
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>

@@ -72,16 +72,21 @@ async function fetchWithTimeout(
   }
 }
 
-/** Parses `#live=CODE` or `#live=CODE&edit=TOKEN` from a URL hash. */
+/**
+ * Parses `#live=CODE` or `#live=CODE&edit=TOKEN` from a URL hash. The keys in
+ * any case, as `eventFromHash` reads its own: a retyped link can arrive as
+ * `#Live=` or `&Edit=`. The token itself is kept exactly as written.
+ */
 export function liveFromHash(hash: string): LiveHashTarget | null {
   const clean = hash.trim().replace(/^#/, '');
   if (!clean) return null;
-  const params = new URLSearchParams(clean);
-  const rawCode = params.get('live') ?? params.get('LIVE');
+  const params = [...new URLSearchParams(clean)];
+  const get = (key: string) => params.find(([k]) => k.toLowerCase() === key)?.[1] ?? null;
+  const rawCode = get('live');
   if (!rawCode) return null;
   const code = rawCode.trim().toUpperCase();
   if (!/^[A-Z0-9]{6,12}$/.test(code)) return null;
-  const rawToken = params.get('edit') ?? params.get('EDIT');
+  const rawToken = get('edit');
   const token = rawToken?.trim() || undefined;
   return token ? { code, token } : { code };
 }

@@ -120,11 +120,33 @@ describe('live-event Netlify function handler', () => {
     ).toBe(400);
   });
 
-  it('drops buy-ins that are not sensible amounts of money', async () => {
+  it('supports scramble events with minDrives, strips net, and rejects invalid formats', async () => {
     const t = setup();
-    const { body } = await create(t, { pots: { skins: -5, low: 1e9, net: 'yes' } });
+    expect((await create(t, { format: 'bestball' })).res.status).toBe(400);
+
+    const { res, body } = await create(t, {
+      format: 'scramble',
+      minDrives: 2,
+      pots: { skins: 20, low: 40, net: true },
+    });
+    expect(res.status).toBe(201);
     const event = (await (await t.handler(get(body.code), body.code)).json()) as PublicLiveEvent;
-    expect(event.pots).toEqual({});
+    expect(event.format).toBe('scramble');
+    expect(event.minDrives).toBe(2);
+    expect(event.pots).toEqual({ skins: 20, low: 40 });
+  });
+
+  it('rejects buy-ins that are negative or above the cap', async () => {
+    const t = setup();
+    expect((await create(t, { pots: { skins: -5 } })).res.status).toBe(400);
+    expect((await create(t, { pots: { low: 1001 } })).res.status).toBe(400);
+    expect((await create(t, { pots: { low: 1e9 } })).res.status).toBe(400);
+    expect((await create(t, { pots: 'bad' })).res.status).toBe(400);
+
+    const { res, body } = await create(t, { pots: { skins: 0, low: 1000, net: 'yes' } });
+    expect(res.status).toBe(201);
+    const event = (await (await t.handler(get(body.code), body.code)).json()) as PublicLiveEvent;
+    expect(event.pots).toEqual({ low: 1000 });
   });
 
   it('adds a group by its live room and reads that room into the board', async () => {
@@ -203,6 +225,79 @@ describe('live-event Netlify function handler', () => {
     t.tick(2000);
     expect((await t.handler(get(body.code), body.code)).status).toBe(404);
     expect(t.events.size).toBe(0);
+  });
+
+  it('retries on ETag mismatch so concurrent group joins do not drop a group', async () => {
+    let clock = 1_000_000;
+    let etagSeq = 0;
+    const events = new Map<string, { record: LiveEventRecord; etag: string }>();
+    const rooms = new Map<string, LiveRoomRecord>();
+    let injectedRace = false;
+
+    const store: LiveEventStore = {
+      async get(code) {
+        return events.get(code)?.record ?? null;
+      },
+      async getWithEtag(code) {
+        const hit = events.get(code);
+        return hit ? { record: structuredClone(hit.record), etag: hit.etag } : null;
+      },
+      async set(code, record, onlyIfMatch) {
+        const cur = events.get(code);
+        // Simulate another group joining between our read and our write on the first attempt.
+        if (onlyIfMatch && !injectedRace && cur) {
+          injectedRace = true;
+          const raced: LiveEventRecord = {
+            ...cur.record,
+            groups: [...cur.record.groups, { room: 'ROOMBBBB', label: 'Group B' }],
+            version: cur.record.version + 1,
+          };
+          events.set(code, { record: raced, etag: `e${++etagSeq}` });
+        }
+        const latest = events.get(code);
+        if (onlyIfMatch && latest && latest.etag !== onlyIfMatch) {
+          return false;
+        }
+        events.set(code, { record: structuredClone(record), etag: `e${++etagSeq}` });
+        return true;
+      },
+      async delete(code) {
+        events.delete(code);
+      },
+    };
+
+    rooms.set('ROOMAAAA', {
+      code: 'ROOMAAAA',
+      writeToken: 's1',
+      version: 1,
+      createdAt: clock,
+      updatedAt: clock,
+      expiresAt: clock + EVENT_TTL_MS,
+      round: { id: 'a' },
+      scoreTs: {},
+    });
+    rooms.set('ROOMBBBB', {
+      code: 'ROOMBBBB',
+      writeToken: 's2',
+      version: 1,
+      createdAt: clock,
+      updatedAt: clock,
+      expiresAt: clock + EVENT_TTL_MS,
+      round: { id: 'b' },
+      scoreTs: {},
+    });
+
+    const handler = createLiveEventHandler({
+      getStore: () => store,
+      getRooms: () => ({ get: async (code) => rooms.get(code) ?? null }),
+      now: () => clock,
+    });
+
+    const created = (await (await handler(post({ name: 'Shotgun', holes }))).json()) as { code: string };
+    const res = await handler(put(created.code, { room: 'ROOMAAAA', label: 'Group A' }), created.code);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PublicLiveEvent;
+    expect(body.groups.map((g) => g.room)).toEqual(['ROOMBBBB', 'ROOMAAAA']);
   });
 
   it('answers 405 to anything else', async () => {

@@ -13,9 +13,7 @@ const loaders = {
   Setup: () => import('./screens/Setup'),
   Play: () => import('./screens/Play'),
   Results: () => import('./screens/Results'),
-  SettingsSheet: () => import('./components/SettingsSheet'),
   Walkthrough: () => import('./components/Walkthrough'),
-  ScanCard: () => import('./components/ScanCard'),
   Stats: () => import('./screens/Stats'),
   History: () => import('./screens/History'),
   LeagueSetup: () => import('./screens/LeagueSetup'),
@@ -37,13 +35,9 @@ const loaders = {
 export const Setup = lazy(() => loaders.Setup().then((m) => ({ default: m.Setup })));
 export const Play = lazy(() => loaders.Play().then((m) => ({ default: m.Play })));
 export const Results = lazy(() => loaders.Results().then((m) => ({ default: m.Results })));
-export const SettingsSheet = lazy(() =>
-  loaders.SettingsSheet().then((m) => ({ default: m.SettingsSheet }))
-);
 export const Walkthrough = lazy(() =>
   loaders.Walkthrough().then((m) => ({ default: m.Walkthrough }))
 );
-export const ScanCard = lazy(() => loaders.ScanCard().then((m) => ({ default: m.ScanCard })));
 export const Stats = lazy(() => loaders.Stats().then((m) => ({ default: m.Stats })));
 export const History = lazy(() => loaders.History().then((m) => ({ default: m.History })));
 export const LeagueSetup = lazy(() =>

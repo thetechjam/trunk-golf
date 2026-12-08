@@ -90,6 +90,13 @@ describe('reading a course link that cannot be trusted', () => {
     const result = unpackCourse({ ...packed(), v: COURSE_FORMAT + 1 });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('newer version');
+    if (!result.ok) expect(result.newer).toBe(true);
+  });
+
+  it('does not mark a damaged one as newer', () => {
+    const result = unpackCourse({ ...packed(), h: [[4, 1], ['four', 2]] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.newer).toBeUndefined();
   });
 
   it('refuses a par that is not a number', () => {

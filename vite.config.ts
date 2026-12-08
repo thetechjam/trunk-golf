@@ -186,7 +186,10 @@ export default defineConfig({
       // staleness it fixes. App.tsx starts at view 'home' with round null and
       // has no restore-on-mount, so any reload bounces the user to Home, and
       // an in-progress Setup (component state, never persisted) is lost
-      // outright. So the refresh is always the user's tap, never ours.
+      // outright. So the refresh is the user's tap, except where a reload
+      // costs nothing: on Home with nothing open, and on "Updating Trunk…"
+      // for a link only the new build can read (UpdatePrompt.tsx applies it
+      // there, and each tab decides for itself whether to reload).
       registerType: 'prompt',
       // We register from UpdatePrompt.tsx via virtual:pwa-register/react.
       // Leaving this at its 'auto' default would ALSO emit registerSW.js and

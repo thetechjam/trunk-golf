@@ -4,6 +4,7 @@ import {
   computeSettlement,
   formatMoney,
   formatSignedMoney,
+  settlesUp,
   togglePaid,
   type Transaction,
 } from '../games/settlement';
@@ -143,7 +144,7 @@ export function Settlement({ round, onChange, onEditHandicaps }: Props) {
             </div>
           )}
 
-          {mode !== 'points' && (
+          {settlesUp(round) && (
             <PaymentList
               transactions={settlement.transactions}
               paid={round.paid}

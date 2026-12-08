@@ -268,22 +268,49 @@ export function LiveRoomSheet({
             </p>
           )}
 
-          <button
-            type="button"
-            className="btn-ghost live-end-btn"
-            disabled={ending}
-            onBlur={() => setConfirmEnd(false)}
-            onClick={() => {
-              if (confirmEnd) {
-                setConfirmEnd(false);
-                void stopLive();
-              } else {
-                setConfirmEnd(true);
-              }
-            }}
-          >
-            {ending ? 'Ending…' : confirmEnd ? 'Tap again to end live link' : 'End live link'}
-          </button>
+          {confirmEnd && round.event ? (
+            <div className="live-end-confirm" role="alert">
+              <p>
+                This group’s card is feeding <strong>{round.event.name}</strong>. Ending the live
+                link removes your group from the event board.
+              </p>
+              <div className="live-end-confirm-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={ending}
+                  onClick={() => setConfirmEnd(false)}
+                >
+                  Keep link
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={ending}
+                  onClick={() => void stopLive()}
+                >
+                  {ending ? 'Ending…' : 'End link anyway'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-ghost live-end-btn"
+              disabled={ending}
+              onBlur={() => setConfirmEnd(false)}
+              onClick={() => {
+                if (confirmEnd) {
+                  setConfirmEnd(false);
+                  void stopLive();
+                } else {
+                  setConfirmEnd(true);
+                }
+              }}
+            >
+              {ending ? 'Ending…' : confirmEnd ? 'Tap again to end live link' : 'End live link'}
+            </button>
+          )}
         </div>
       )}
     </Sheet>

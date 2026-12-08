@@ -186,6 +186,232 @@ describe('Trip screen', () => {
   });
 });
 
+describe('points rounds on a trip', () => {
+  const points = (id: string, cards: Record<string, number>, over: Partial<Round> = {}) => {
+    const r = round(id, cards, over);
+    return { ...r, options: { ...r.options, stakeMode: 'points' as const } };
+  };
+
+  it('settles only the money rounds, leaving the points round out', () => {
+    store([
+      round('a', { Al: 3, Bo: 5, Cy: 5 }), // Al +90, Bo −45, Cy −45
+      points('b', { Al: 5, Bo: 3, Cy: 5 }), // would be Bo +90 as dollars
+    ]);
+    show();
+    const payments = [...document.querySelectorAll('.payment')].map((p) => p.textContent);
+    expect(payments).toEqual(['Bo pays Al$45', 'Cy pays Al$45']);
+    expect(document.querySelector('.trip-meta')?.textContent).toMatch(/^2 rounds/);
+  });
+
+  it('counts a staked points round as not for money, rather than as having no stakes', () => {
+    store([round('a', { Al: 3, Bo: 5 }), points('b', { Al: 5, Bo: 3 })]);
+    show();
+    // Both rounds had stakes; one of them was for money.
+    expect(document.querySelector('.trip-settle .board-status')?.textContent).toBe('1 of 2 for money');
+  });
+
+  it('counts a drinks round as not for money either', () => {
+    const r = round('b', { Al: 5, Bo: 3 });
+    store([round('a', { Al: 3, Bo: 5 }), { ...r, options: { ...r.options, stakeMode: 'drinks' } }]);
+    show();
+    expect(document.querySelector('.trip-settle .board-status')?.textContent).toBe('1 of 2 for money');
+  });
+
+  it('has nothing to settle on a trip of only points rounds, and says why', () => {
+    store([points('a', { Al: 3, Bo: 5 }), points('b', { Al: 5, Bo: 3 }, { status: 'in_progress' })]);
+    show();
+    expect(document.querySelector('.payment')).toBeNull();
+    expect(document.querySelector('.net-list')).toBeNull();
+    expect(document.querySelector('.trip-share')).toBeNull();
+    expect(document.querySelector('.trip-settle .board-note')?.textContent).toContain(
+      'rounds played for points are a tally'
+    );
+    expect(document.querySelector('.trip-settle')?.textContent).not.toContain('$');
+    expect(document.querySelector('.trip-meta')?.textContent).toContain('1 still in play');
+  });
+});
+
+describe('drinks rounds on a trip', () => {
+  const drinks = (id: string, cards: Record<string, number>, over: Partial<Round> = {}) => {
+    const r = round(id, cards, over);
+    // A drink a skin, so Al alone low on nine holes is owed nine drinks.
+    return { ...r, options: { ...r.options, stakes: { skins: 1 }, stakeMode: 'drinks' as const } };
+  };
+  const rows = (root: ParentNode) =>
+    [...root.querySelectorAll('.payment')].map((p) => p.textContent);
+
+  it('shows dollars from cash rounds and drinks in a block of their own (mixed trip)', () => {
+    store([round('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
+    show();
+    const money = document.querySelector('.trip-settle')!;
+    const owed = document.querySelector('.trip-drinks')!;
+    // $45 from the cash round alone, not $54.
+    expect(rows(money)).toEqual(['Bo pays Al$45']);
+    expect(money.textContent).not.toContain('drink');
+    expect(within(money as HTMLElement).getByRole('radio', { name: 'Venmo' })).toBeTruthy();
+    expect(rows(owed)).toEqual(['Bo owes Al9 drinks']);
+    expect(owed.textContent).not.toContain('$');
+    expect(owed.textContent).toContain('1 round for drinks');
+    // No payment apps or bar tab for drinks.
+    expect(within(owed as HTMLElement).queryByRole('radio', { name: 'Venmo' })).toBeNull();
+    expect(within(owed as HTMLElement).queryByText('Bar Tab')).toBeNull();
+    expect(owed.querySelector('a.pay-cta')).toBeNull();
+    expect(within(owed as HTMLElement).getByRole('heading', { name: /Drinks owed/ })).toBeTruthy();
+  });
+
+  it('marks a drinks debt settled on the trip, as a drinks round marks it', async () => {
+    store([round('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
+    show();
+    const owed = document.querySelector('.trip-drinks') as HTMLElement;
+    await userEvent.click(within(owed).getByRole('button', { name: 'Mark Bo owes Al 9 drinks as settled' }));
+    expect(within(owed).getByText('Settled')).toBeTruthy();
+    // The money is still to pay.
+    const money = document.querySelector('.trip-settle') as HTMLElement;
+    expect(within(money).queryByText('Paid')).toBeNull();
+    expect(listRounds().every((r) => r.trip?.paid?.length === 1)).toBe(true);
+  });
+
+  describe('"Bo pays Al $2" beside "Bo owes Al 2 drinks"', () => {
+    // Two holes, Al alone low on both: $1 a skin and a drink a skin.
+    const pair = (paid?: string[]) => {
+      const two = (id: string, mode: 'cash' | 'drinks') => {
+        const r = round(id, { Al: 3, Bo: 5 });
+        const hs = r.holes.slice(0, 2);
+        return {
+          ...r,
+          holes: hs,
+          scores: Object.fromEntries(hs.map((h) => [h.number, r.scores[h.number]])),
+          options: { ...r.options, stakes: { skins: 1 }, stakeMode: mode },
+          ...(paid ? { trip: { ...TRIP, paid } } : {}),
+        };
+      };
+      return [two('a', 'cash'), two('b', 'drinks')];
+    };
+    const money = () => document.querySelector('.trip-settle') as HTMLElement;
+    const owed = () => document.querySelector('.trip-drinks') as HTMLElement;
+    const savedPaid = () => listRounds().map((r) => r.trip?.paid);
+
+    it('ticks one without the other, either way round, keeping keys it does not know', async () => {
+      // An older copy's list: a plain cash key for a payment no longer on the
+      // trip, which this screen must carry along untouched.
+      store(pair(['zz>yy:100']));
+      show();
+      expect(rows(money())).toEqual(['Bo pays Al$2']);
+      expect(rows(owed())).toEqual(['Bo owes Al2 drinks']);
+
+      await userEvent.click(within(owed()).getByRole('button', { name: 'Mark Bo owes Al 2 drinks as settled' }));
+      expect(within(owed()).getByText('Settled')).toBeTruthy();
+      expect(within(money()).queryByText('Paid')).toBeNull();
+      expect(within(money()).getByRole('button', { name: 'Mark Bo pays Al $2 as paid' })).toBeTruthy();
+      for (const p of savedPaid()) expect(p).toEqual(['zz>yy:100', 'drinks|bo>al:200']);
+
+      await userEvent.click(within(money()).getByRole('button', { name: 'Mark Bo pays Al $2 as paid' }));
+      for (const p of savedPaid()) expect(p).toEqual(['zz>yy:100', 'drinks|bo>al:200', 'bo>al:200']);
+
+      await userEvent.click(within(owed()).getByRole('button', { name: /Bo owes Al 2 drinks — settled/ }));
+      expect(within(owed()).queryByText('Settled')).toBeNull();
+      expect(within(money()).getByText('Paid')).toBeTruthy();
+      for (const p of savedPaid()) expect(p).toEqual(['zz>yy:100', 'bo>al:200']);
+    });
+
+    it('still shows a cash payment marked paid before drinks had their own key', () => {
+      store(pair(['bo>al:200']));
+      show();
+      expect(within(money()).getByText('Paid')).toBeTruthy();
+      expect(within(owed()).queryByText('Settled')).toBeNull();
+    });
+
+    it('keeps both kinds of mark through a rename of the trip', async () => {
+      store(pair(['bo>al:200', 'drinks|bo>al:200']));
+      show();
+      await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      const input = screen.getByRole('textbox', { name: 'Trip name' });
+      await userEvent.clear(input);
+      await userEvent.type(input, 'Pinehurst');
+      await userEvent.click(screen.getByRole('button', { name: 'Save name' }));
+      for (const r of listRounds()) {
+        expect(r.trip).toEqual({ id: 't1', name: 'Pinehurst', paid: ['bo>al:200', 'drinks|bo>al:200'] });
+      }
+    });
+  });
+
+  it('says "Everyone\'s even" in the drinks block of a drinks-only trip that came out even', () => {
+    store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 5, Bo: 3 })]);
+    show();
+    expect(document.querySelector('.trip-drinks .all-even')?.textContent).toBe('Everyone\'s even');
+    expect(document.querySelector('.trip-settle')).toBeNull();
+  });
+
+  it('talks about drinks, not money, on a drinks trip with no stake set yet', () => {
+    const r = drinks('a', { Al: 3, Bo: 5 });
+    store([{ ...r, options: { ...r.options, stakes: {} } }]);
+    show();
+    expect(document.querySelector('.trip-settle .board-note')?.textContent).toBe(
+      'No drinks on these rounds yet. Set a stake on a round and it counts here.'
+    );
+    expect(document.body.textContent).not.toContain('No money');
+  });
+
+  it('puts a round on and takes one off without losing either kind of mark', async () => {
+    const marks = ['bo>al:4500', 'drinks|bo>al:900'];
+    const loose = round('c', { Al: 3, Bo: 5 }, { trip: undefined });
+    store([
+      round('a', { Al: 3, Bo: 5 }, { trip: { ...TRIP, paid: marks } }),
+      drinks('b', { Al: 3, Bo: 5 }, { trip: { ...TRIP, paid: marks } }),
+      loose,
+    ]);
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Add or remove' }));
+    await userEvent.click(screen.getByRole('button', { name: /Course c/ }));
+    const byId = () => Object.fromEntries(listRounds().map((r) => [r.id, r.trip]));
+    expect(byId().c).toEqual({ ...TRIP, paid: marks });
+    await userEvent.click(screen.getByRole('button', { name: /Course a/ }));
+    expect(byId().a).toBeUndefined();
+    expect(byId().b).toEqual({ ...TRIP, paid: marks });
+    expect(byId().c).toEqual({ ...TRIP, paid: marks });
+  });
+
+  it('says "Money all square", not "Everyone\'s even", when the cash is even and drinks are owed', () => {
+    store([round('a', { Al: 3, Bo: 5 }), round('b', { Al: 5, Bo: 3 }), drinks('c', { Al: 3, Bo: 5 })]);
+    show();
+    expect(document.querySelector('.trip-settle .all-even')?.textContent).toBe('Money all square');
+    expect(rows(document.querySelector('.trip-drinks')!)).toEqual(['Bo owes Al9 drinks']);
+    cleanup();
+    // Cash alone, even: as it always said.
+    store([round('a', { Al: 3, Bo: 5 }), round('b', { Al: 5, Bo: 3 })]);
+    show();
+    expect(document.querySelector('.trip-settle .all-even')?.textContent).toBe('Everyone\'s even');
+  });
+
+  it('has no money section on a trip played only for drinks', () => {
+    store([drinks('a', { Al: 3, Bo: 5 }), drinks('b', { Al: 3, Bo: 5 })]);
+    show();
+    expect(document.querySelector('.trip-settle')).toBeNull();
+    expect(document.body.textContent).not.toContain('$');
+    expect(document.body.textContent).not.toContain('No money on these rounds');
+    expect(rows(document.querySelector('.trip-drinks')!)).toEqual(['Bo owes Al18 drinks']);
+    // Still shareable, from the drinks block.
+    expect(document.querySelector('.trip-drinks .trip-share')).not.toBeNull();
+  });
+
+  it('shows no drinks block on a cash-only trip', () => {
+    store([round('a', { Al: 3, Bo: 5 })]);
+    show();
+    expect(document.querySelector('.trip-drinks')).toBeNull();
+    expect(rows(document.querySelector('.trip-settle')!)).toEqual(['Bo pays Al$45']);
+    expect(document.querySelector('.trip-settle .trip-share')).not.toBeNull();
+  });
+
+  it('shows neither money nor drinks on a points-only trip', () => {
+    const r = round('a', { Al: 3, Bo: 5 });
+    store([{ ...r, options: { ...r.options, stakeMode: 'points' } }]);
+    show();
+    expect(document.querySelector('.trip-drinks')).toBeNull();
+    expect(document.querySelector('.payment')).toBeNull();
+    expect(document.body.textContent).not.toContain('Drinks owed');
+  });
+});
+
 describe('one person under two names', () => {
   it('asks above the payments, and merging settles them as one', async () => {
     const user = userEvent.setup();

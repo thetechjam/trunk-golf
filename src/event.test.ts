@@ -9,7 +9,7 @@ import {
   payoutPlaces,
   type EventInfo,
 } from './event';
-import { eventFromHash, eventShareUrl, eventTemplate } from './eventSync';
+import { eventFromHash, eventShareUrl, eventTemplate, parseEventCode } from './eventSync';
 import { makeRound, player, holes, scoresFrom } from './games/testFixtures';
 
 const HOLES = holes(3);
@@ -63,6 +63,17 @@ describe('eventField', () => {
       event([group('ROOMA', { Al: [4, 4, 4] }), { room: 'ROOMB', label: 'Gone', round: null }])
     );
     expect(field.players.map((p) => p.name)).toEqual(['Al']);
+  });
+
+  it('copies pickups onto the field card so X holes stay ineligible for skins', () => {
+    const a = group('ROOMA', { Al: [4, 4, 4] }, { pickups: { 1: ['p0'] } });
+    const b = group('ROOMB', { Cy: [5, 4, 4] });
+    const field = eventField(event([a, b]));
+    expect(field.pickups).toEqual({ 1: ['ROOMA:p0'] });
+    const board = computeEventBoard(event([a, b]));
+    // Al picked up on hole 1, so Cy's 5 wins hole 1's skin instead.
+    expect(board.rows.find((r) => r.name === 'Cy')!.skins).toBe(1);
+    expect(board.rows.find((r) => r.name === 'Al')!.skins).toBe(0);
   });
 
   it('is finished only when every group that is still there has finished', () => {
@@ -169,6 +180,74 @@ describe('computeEventBoard', () => {
     ]);
   });
 
+  it('keeps net zero-sum when no skins have been won', () => {
+    // Every hole is tied so 0 skins are won; skins buy-ins must not leave everyone negative.
+    const board = computeEventBoard(
+      event(
+        [group('ROOMA', { Al: [4, 4, 4], Bo: [5, 5, 5] }), group('ROOMB', { Cy: [4, 4, 4], Di: [5, 5, 5] })],
+        { skins: 10, low: 5 }
+      )
+    );
+    expect(board.skinsWon).toBe(0);
+    const net = Object.fromEntries(board.rows.map((r) => [r.name, r.net]));
+    // Low pot ($20) splits between Al and Cy ($10 each), minus only the $5 low buy-in.
+    expect(net).toEqual({ Al: 5, Cy: 5, Bo: -5, Di: -5 });
+    expect(Object.values(net).reduce((a, b) => a + b, 0)).toBe(0);
+
+    const skinsOnly = computeEventBoard(
+      event(
+        [group('ROOMA', { Al: [4, 4, 4], Bo: [5, 5, 5] }), group('ROOMB', { Cy: [4, 4, 4], Di: [5, 5, 5] })],
+        { skins: 10 }
+      )
+    );
+    expect(skinsOnly.rows.every((r) => r.net === 0)).toBe(true);
+  });
+
+  it('scores a scramble event by team, showing members under each team name', () => {
+    const makeTeamRound = (id: string, teamName: string, members: string[], scores: number[]): Round => ({
+      ...makeRound({
+        players: [player('t1', teamName)],
+        holes: HOLES,
+        scores: scoresFrom(HOLES, { t1: scores }),
+      }),
+      id,
+      options: {
+        useNet: false,
+        stablefordMode: 'standard',
+        loneWolfMultiplier: 2,
+        blindWolfMultiplier: 3,
+        stakes: {},
+        scramble: { teams: [{ id: 't1', members }], minDrives: 2 },
+      },
+    });
+    const rA = makeTeamRound('rA', 'Team Eagle', ['Al', 'Bo', 'Cy', 'Di'], [3, 4, 4]);
+    const rB = makeTeamRound('rB', 'Fairway Crew', ['Ed', 'Fay', 'Gus', 'Hal'], [4, 4, 4]);
+    expect(groupLabel(rA)).toBe('Team Eagle');
+
+    const info: EventInfo = {
+      ...event(
+        [
+          { room: 'ROOMA', label: groupLabel(rA), round: rA },
+          { room: 'ROOMB', label: groupLabel(rB), round: rB },
+        ],
+        { skins: 20, low: 40 }
+      ),
+      format: 'scramble',
+      minDrives: 2,
+    };
+    const board = computeEventBoard(info);
+    expect(board.scramble).toBe(true);
+    expect(board.lowPot).toBe(80);
+    expect(board.skinsPot).toBe(40);
+    expect(board.rows.map((r) => [r.pos, r.name, r.group, r.toPar, r.skins])).toEqual([
+      ['1', 'Team Eagle', 'Al, Bo, Cy, Di', -1, 1],
+      ['2', 'Fairway Crew', 'Ed, Fay, Gus, Hal', 0, 0],
+    ]);
+
+    const summary = eventSummary(info, board);
+    expect(summary).toContain('Scramble · 2 teams');
+  });
+
   it('is an empty board, not an error, before any group has joined', () => {
     const board = computeEventBoard(event([], { skins: 10, low: 5 }));
     expect(board.rows).toEqual([]);
@@ -232,6 +311,16 @@ describe('event links', () => {
     expect(eventFromHash('#live=ABCD2345')).toBeNull();
     expect(eventFromHash('#event=no')).toBeNull();
     expect(eventFromHash('')).toBeNull();
+  });
+
+  it('extracts a code from bare input, hyphenated text, or a pasted invite URL', () => {
+    expect(parseEventCode('abcd2345')).toBe('ABCD2345');
+    expect(parseEventCode('abcd-2345')).toBe('ABCD2345');
+    expect(parseEventCode('  ab cd 2345  ')).toBe('ABCD2345');
+    expect(parseEventCode('https://trunk.golf/#event=abcd2345')).toBe('ABCD2345');
+    expect(parseEventCode('#event=ABCD2345')).toBe('ABCD2345');
+    expect(parseEventCode('bad')).toBeNull();
+    expect(parseEventCode('')).toBeNull();
   });
 
   it('builds a link that drops whatever fragment the page had', () => {

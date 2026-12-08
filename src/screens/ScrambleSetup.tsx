@@ -2,21 +2,30 @@ import { useMemo, useState, Suspense } from 'react';
 import { todayIso } from '../roundDate';
 import type { Round, Player, Stakes } from '../types';
 import { DEFAULT_OPTIONS } from '../types';
-import { uid, listRounds } from '../storage';
+import { uid, listCourses, listRounds } from '../storage';
 import { MAX_TEAMS, MIN_MEMBERS, MAX_MEMBERS, defaultTeamName } from '../games/scramble';
+import { formatMoney } from '../games/settlement';
+import { payoutPlaces } from '../event';
+import { MAX_EVENT_BUY_IN } from '../numberInput';
 import { SetupRow } from '../components/SetupRow';
+import { StakeInput } from '../components/StakeInput';
 import { RecentChips } from '../components/RosterChips';
-import { SendRound, SettingsSheet } from '../lazyScreens';
+import { SendRound } from '../lazyScreens';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { GearIcon, XIcon } from '../icons';
 import { buildRoster, type RosterEntry } from '../roster';
 import { nameKey, peopleOn } from '../people';
 import { courseSummary, holesSummary } from '../setupSummary';
 import { useCourse } from './setup/useCourse';
+import { courseStateFromRound } from './setup/courseState';
 import { CourseSection, HolesSection } from './setup/CourseSection';
+import type { SetupEvent } from './Setup';
 
 interface Props {
   onCancel: () => void;
   onStart: (round: Round) => void;
+  /** Present when this scramble card is one team/group in a multi-group scramble event. */
+  event?: SetupEvent | null;
 }
 
 interface TeamDraft {
@@ -61,15 +70,26 @@ const MINIMUMS = [undefined, 1, 2, 3, 4, 5, 6] as const;
  * Each team becomes one `Player`, named after the team, and its people ride
  * beside it in `options.scramble` — see the design note in docs/dev/specs.
  */
-export function ScrambleSetup({ onCancel, onStart }: Props) {
+export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
+  const courseLocked = Boolean(event?.template);
+  const [initialCourse] = useState(() =>
+    event?.template ? courseStateFromRound(event.template, listCourses()) : null
+  );
   // One team to start: the common case is your own team in an event, where
   // the other teams are on other phones.
   const [teams, setTeams] = useState<TeamDraft[]>(() => [newTeam()]);
   // The team whose field was last touched — where a recall chip puts a name.
   const [lastTeam, setLastTeam] = useState(0);
-  const [startHole, setStartHole] = useState(1);
-  const [minDrives, setMinDrives] = useState<number | undefined>(undefined);
+  const [startHole, setStartHole] = useState(() => initialCourse?.holes[0]?.number ?? 1);
+  const [minDrives, setMinDrives] = useState<number | undefined>(() => event?.minDrives);
   const [stake, setStake] = useState<number | undefined>(undefined);
+  // Standalone Scramble opt-in: turns this scramble into a multi-group live event
+  // without making the user back out to EventSetup or re-enter their team/course.
+  const [liveEventOpen, setLiveEventOpen] = useState(false);
+  const [eventName, setEventName] = useState('');
+  const [eventSkins, setEventSkins] = useState<number | undefined>(undefined);
+  const [eventLow, setEventLow] = useState<number | undefined>(undefined);
+  const [eventNameError, setEventNameError] = useState('');
   const [error, setError] = useState('');
   // Set by a refused Tee Off. Until then a team with one name is a team
   // being typed, not a mistake, and saying so would be nagging.
@@ -77,7 +97,9 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmBack, setConfirmBack] = useState(false);
-  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
+    course: Boolean(event && !event.template),
+  }));
   const toggleRow = (key: string) => setOpenRows((rows) => ({ ...rows, [key]: !rows[key] }));
   const openRow = (key: string) => setOpenRows((rows) => ({ ...rows, [key]: true }));
 
@@ -94,7 +116,7 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
     loadFromScan,
     saveFavorite,
     removeCourse,
-  } = useCourse({ openRow, setError });
+  } = useCourse({ openRow, setError, initial: initialCourse });
 
   const editCourse: typeof dispatch = (action) => {
     if (action.type !== 'clearNote') setDirty(true);
@@ -165,7 +187,7 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
       : shortTeams.length > 1
         ? `Every team needs at least ${inWords(MIN_MEMBERS)} players.`
         : '';
-  const footError = shortError || error;
+  const footError = shortError || eventNameError || error;
 
   // A minimum the round cannot hold: each hole has one tee shot to give, so
   // the biggest team needs minimum × members holes. Said, not refused — the
@@ -180,6 +202,29 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
 
   const teeOff = () => {
     if (shortTeams.length) return setTried(true);
+
+    let roundEvent: Round['event'] | undefined;
+    if (event) {
+      roundEvent = {
+        name: event.name,
+        format: 'scramble',
+        ...(minDrives ? { minDrives } : {}),
+        pots: event.pots,
+        ...(event.code ? { code: event.code } : {}),
+      };
+    } else if (liveEventOpen) {
+      const cleanName = eventName.replace(/\s+/g, ' ').trim();
+      if (!cleanName) return setEventNameError('Give the event a name.');
+      roundEvent = {
+        name: cleanName.slice(0, 60),
+        format: 'scramble',
+        ...(minDrives ? { minDrives } : {}),
+        pots: {
+          ...(eventSkins && eventSkins > 0 ? { skins: eventSkins } : {}),
+          ...(eventLow && eventLow > 0 ? { low: eventLow } : {}),
+        },
+      };
+    }
 
     const names = distinct(teams.map((t, i) => t.name.trim() || defaultTeamName(named(t), i)));
     const players: Player[] = teams.map((t, i) => ({ id: t.id, name: names[i] }));
@@ -213,6 +258,7 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
       scores: {},
       wolf: {},
       presses: [],
+      ...(roundEvent ? { event: roundEvent } : {}),
       status: 'in_progress',
     };
     dispatch({ type: 'clearNote' });
@@ -247,6 +293,23 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
             </button>
           </div>
         </div>
+      )}
+
+      {event && (
+        <p className="hint-inline event-hint">
+          <strong>{event.name}</strong>
+          {(() => {
+            const parts = [
+              event.pots.skins ? `${formatMoney(event.pots.skins)} skins` : '',
+              event.pots.low ? `${formatMoney(event.pots.low)} low` : '',
+            ].filter(Boolean);
+            return parts.length ? ` (${parts.join(' · ')})` : '';
+          })()}
+          .{' '}
+          {event.template
+            ? 'The course is the event’s. Enter your team and pick your starting hole.'
+            : 'Set up your team and the course. The other teams get a link once you start.'}
+        </p>
       )}
 
       {teams.map((t, ti) => {
@@ -325,7 +388,8 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
         <SetupRow
           label="Course"
           summary={courseSummary(cs.course)}
-          open={!!openRows.course}
+          open={!courseLocked && !!openRows.course}
+          locked={courseLocked}
           onToggle={() => toggleRow('course')}
         >
           <CourseSection
@@ -356,7 +420,8 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
         <SetupRow
           label="Holes & pars"
           summary={holesSummary(cs.holes)}
-          open={!!openRows.holes}
+          open={!courseLocked && !!openRows.holes}
+          locked={courseLocked}
           onToggle={() => toggleRow('holes')}
         >
           <HolesSection
@@ -399,25 +464,35 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
           </section>
           <section className="card">
             <h2>Tee shot minimum</h2>
-            <div className="start-hole-grid scramble-min" role="group" aria-label="Tee shot minimum">
-              {MINIMUMS.map((n) => (
-                <button
-                  key={n ?? 'none'}
-                  className={`seg-btn${minDrives === n ? ' active' : ''}`}
-                  onClick={() => {
-                    setDirty(true);
-                    setMinDrives(n);
-                  }}
-                  aria-pressed={minDrives === n}
-                  aria-label={n ? `At least ${n} tee shot${n > 1 ? 's' : ''} each` : 'No minimum'}
-                >
-                  {n ?? 'None'}
-                </button>
-              ))}
-            </div>
-            <p className="hint-inline">
-              If every player’s drive has to be used a set number of times. Par 3s count.
-            </p>
+            {courseLocked ? (
+              <p className="hint-inline">
+                {minDrives
+                  ? `At least ${minDrives} tee shot${minDrives > 1 ? 's' : ''} per player — set by the event.`
+                  : 'No tee shot minimum — set by the event.'}
+              </p>
+            ) : (
+              <>
+                <div className="start-hole-grid scramble-min" role="group" aria-label="Tee shot minimum">
+                  {MINIMUMS.map((n) => (
+                    <button
+                      key={n ?? 'none'}
+                      className={`seg-btn${minDrives === n ? ' active' : ''}`}
+                      onClick={() => {
+                        setDirty(true);
+                        setMinDrives(n);
+                      }}
+                      aria-pressed={minDrives === n}
+                      aria-label={n ? `At least ${n} tee shot${n > 1 ? 's' : ''} each` : 'No minimum'}
+                    >
+                      {n ?? 'None'}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint-inline">
+                  If every player’s drive has to be used a set number of times. Par 3s count.
+                </p>
+              </>
+            )}
             {minNote && (
               <p className="check-note scramble-min-note" role="status">
                 {minNote}
@@ -462,6 +537,81 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
         )}
       </div>
 
+      {!event &&
+        (liveEventOpen ? (
+          <section className="card scramble-event-card" aria-labelledby="scramble-event-h">
+            <div className="scramble-event-head">
+              <h2 id="scramble-event-h">Live event</h2>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setLiveEventOpen(false);
+                  setEventNameError('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="hint">
+              Each team scores on its own phone and shares one leaderboard and skins pot. You’ll get
+              an invite link once you tee off.
+            </p>
+            <label className="field">
+              <span>Event name</span>
+              <input
+                type="text"
+                value={eventName}
+                maxLength={60}
+                placeholder="Charity Scramble"
+                autoComplete="off"
+                onChange={(e) => {
+                  setEventName(e.target.value);
+                  setEventNameError('');
+                }}
+              />
+            </label>
+            <div className="stakes-editor">
+              <label className="stake-row">
+                <span className="stake-label">Skins across the field</span>
+                <span className="stake-input">
+                  <span className="dollar" aria-hidden="true">$</span>
+                  <StakeInput
+                    value={eventSkins}
+                    max={MAX_EVENT_BUY_IN}
+                    onCommit={setEventSkins}
+                    aria-label="Event skins buy-in per team"
+                  />
+                </span>
+              </label>
+              <label className="stake-row">
+                <span className="stake-label">Low score</span>
+                <span className="stake-input">
+                  <span className="dollar" aria-hidden="true">$</span>
+                  <StakeInput
+                    value={eventLow}
+                    max={MAX_EVENT_BUY_IN}
+                    onCommit={setEventLow}
+                    aria-label="Event low score buy-in per team"
+                  />
+                </span>
+              </label>
+            </div>
+            <p className="hint">
+              Buy-in per team (up to $1,000), or leave at 0. Low score pays 1st up to five teams,{' '}
+              {payoutPlaces(6).join('/')} from six, and {payoutPlaces(12).join('/')} from twelve.
+            </p>
+          </section>
+        ) : (
+          <button
+            type="button"
+            className="setup-trip setup-trip-line"
+            onClick={() => setLiveEventOpen(true)}
+          >
+            More teams on other phones? <strong>Make it a live event</strong>
+          </button>
+        ))}
+
       <div className="screen-foot">
         {/* In the pinned bar, and an alert, for the reasons New Round gives. */}
         {footError && (
@@ -481,16 +631,14 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
       </datalist>
 
       {showSettings && (
-        <Suspense fallback={null}>
-          <SettingsSheet
-            onClose={() => setShowSettings(false)}
-            screen="scrambleSetup"
-            onDataChanged={() => {
-              reloadCourses();
-              setSavedRounds(listRounds());
-            }}
-          />
-        </Suspense>
+        <SettingsSheet
+          onClose={() => setShowSettings(false)}
+          screen="scrambleSetup"
+          onDataChanged={() => {
+            reloadCourses();
+            setSavedRounds(listRounds());
+          }}
+        />
       )}
 
       {sendingCourse && (

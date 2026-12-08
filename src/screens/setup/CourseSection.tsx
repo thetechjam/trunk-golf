@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, type Dispatch } from 'react';
+import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { SavedCourse } from '../../types';
 import type { FetchedCourse } from '../../courses/openGolfApi';
 import {
@@ -9,7 +9,7 @@ import {
 } from '../../courses/nearbyCourses';
 import { matchingTeePreset, teePresetsFor } from '../../courses/teePresets';
 import { CourseSearch } from '../../components/CourseSearch';
-import { ScanCard } from '../../lazyScreens';
+import { ScanCard } from '../../components/ScanCard';
 import { SavedCourseList } from '../../components/SavedCourseList';
 import { ParGrid } from '../../components/ParGrid';
 import { StrokeIndexNote } from '../../components/StrokeIndexNote';
@@ -165,9 +165,7 @@ export function CourseSection({
 
       <CourseSearch value={course} onChange={onCourse} onPick={onPick} inputRef={searchInput} />
 
-      <Suspense fallback={null}>
-        <ScanCard courseName={course} onApply={onScan} />
-      </Suspense>
+      <ScanCard courseName={course} onApply={onScan} />
 
       <SavedCourseList courses={courses} onLoad={onLoad} onSend={onSend} onRemove={onRemove} />
 

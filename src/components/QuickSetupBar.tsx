@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { gameMeta } from '../games';
 import { formatMoney } from '../games/settlement';
 import { hasParsedContent, parseQuickSetup, type ParsedRoundSetup } from '../setupParser';
+import { useCovered } from '../cover';
 
 interface SpeechRecognitionResultLike {
   isFinal?: boolean;
@@ -128,6 +129,15 @@ export function QuickSetupBar({ onApply, courseStatus, onEdit }: Props) {
       recRef.current = null;
     }
   };
+
+  // A link laid over New Round: what is said now is not for this bar, and
+  // its stop button is out of reach under the link.
+  const covered = useCovered();
+  useEffect(() => {
+    if (covered && recRef.current) stopVoice();
+    // stopVoice reads only refs and a state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [covered]);
 
   const apply = () => {
     if (!ready) return;

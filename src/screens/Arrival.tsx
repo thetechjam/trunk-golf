@@ -18,6 +18,11 @@ interface Props {
   incoming: Round;
   arrival: ArrivalState;
   onResolve: (resolution: Resolution) => void;
+  /**
+   * Leave the round for now: nothing is written or opened, and the screen
+   * the link arrived over is back as it was.
+   */
+  onNotNow: () => void;
 }
 
 /**
@@ -34,7 +39,7 @@ interface Props {
  * that cannot be decided safely is the one case that gets asked about, and the
  * first answer offered keeps both.
  */
-export function Arrival({ incoming, arrival, onResolve }: Props) {
+export function Arrival({ incoming, arrival, onResolve, onNotNow }: Props) {
   const heading =
     arrival.kind === 'diverged' ? 'Two versions of this round' : 'You already have this round';
 
@@ -94,6 +99,10 @@ export function Arrival({ incoming, arrival, onResolve }: Props) {
           </button>
         </>
       )}
+
+      <button className="btn-ghost" onClick={onNotNow}>
+        Not now
+      </button>
     </div>
   );
 }

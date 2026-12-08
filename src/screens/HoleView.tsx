@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useCovered } from '../cover';
 import type { Round, Hole, JunkClaims, BbbClaims, WolfChoice } from '../types';
 import { PlayerScoreRow } from '../components/PlayerScoreRow';
 import { WolfControls } from '../components/WolfControls';
@@ -69,8 +70,10 @@ export function HoleView({
     setShowStrokes(false);
     setOpenOverflowPlayerId(null);
   }, [hole.number]);
+  // Escape under an arriving link is the link's, not this picker's.
+  const covered = useCovered();
   useEffect(() => {
-    if (!pickingPar && !showStrokes) return;
+    if (covered || (!pickingPar && !showStrokes)) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPickingPar(false);
@@ -79,7 +82,7 @@ export function HoleView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pickingPar, showStrokes]);
+  }, [pickingPar, showStrokes, covered]);
   // One ref serves both jobs: keeping the current dot centred, and measuring
   // which edge still hides holes.
   const { ref: dotsRef, edge: dotsEdge } = useEdgeFade<HTMLDivElement>();

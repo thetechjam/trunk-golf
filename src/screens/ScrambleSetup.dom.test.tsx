@@ -369,3 +369,47 @@ describe('Back confirmation', () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('inline live event opt-in', () => {
+  it('can promote a standalone scramble into a live event, validate the name, or cancel back', async () => {
+    const user = userEvent.setup();
+    const started = show();
+    await user.type(members(1)[0], 'Jesse');
+    await user.type(members(1)[1], 'Sam');
+
+    await user.click(screen.getByRole('button', { name: /Make it a live event/ }));
+    // Empty event name is refused.
+    await user.click(screen.getByRole('button', { name: /Tee Off/ }));
+    expect(screen.getByRole('alert').textContent).toBe('Give the event a name.');
+    expect(started).toHaveLength(0);
+
+    // Cancelling drops back to a plain scramble.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Event name')).toBeNull();
+
+    // Re-open, fill name & pots, and Tee Off.
+    await user.click(screen.getByRole('button', { name: /Make it a live event/ }));
+    await user.type(screen.getByLabelText('Event name'), 'Club Outing');
+    await user.type(screen.getByLabelText('Event skins buy-in per team'), '25');
+    await user.type(screen.getByLabelText('Event low score buy-in per team'), '50');
+    await user.click(screen.getByRole('button', { name: /Tee Off/ }));
+
+    expect(started).toHaveLength(1);
+    expect(started[0].event).toEqual({
+      name: 'Club Outing',
+      format: 'scramble',
+      pots: { skins: 25, low: 50 },
+    });
+  });
+
+  it('does not show the opt-in line when already setting up or joining an event', () => {
+    render(
+      <ScrambleSetup
+        onCancel={vi.fn()}
+        onStart={vi.fn()}
+        event={{ name: 'Charity Scramble', format: 'scramble', pots: { skins: 20 } }}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Make it a live event/ })).toBeNull();
+  });
+});

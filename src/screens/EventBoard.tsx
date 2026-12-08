@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useCovered } from '../cover';
 import type { Round } from '../types';
 import { fetchEvent, eventShareUrl } from '../eventSync';
 import { computeEventBoard, eventSummary, groupProgress, type EventInfo } from '../event';
@@ -28,7 +29,7 @@ interface Props {
 }
 
 /** Slower than a single live round: one read here fetches every group's room. */
-const POLL_MS = 8000;
+const POLL_MS = 12_000;
 const MAX_BACKOFF_MS = 60_000;
 
 /**
@@ -53,8 +54,11 @@ export function EventBoard({
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState<'link' | 'text' | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  // Under an arriving link nobody sees the board: no polling until it goes.
+  const covered = useCovered();
 
   useEffect(() => {
+    if (covered) return;
     let alive = true;
     let stopped = false;
     let since: string | undefined;
@@ -136,7 +140,7 @@ export function EventBoard({
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [code]);
+  }, [code, covered]);
 
   const board = useMemo(() => (event ? computeEventBoard(event) : null), [event]);
   const url = eventShareUrl(shareBase(window.location.href), code);
@@ -198,6 +202,8 @@ export function EventBoard({
   const skinWinners = board.rows.filter((r) => r.skins > 0).sort((a, b) => b.skins - a.skins);
   const money = board.lowPot > 0 || board.skinsPot > 0;
   const projected = board.final ? '' : ' if it ended now';
+  const scramble = board.scramble;
+  const unit = scramble ? 'team' : 'group';
 
   return (
     <div className="screen event-board">
@@ -209,7 +215,15 @@ export function EventBoard({
           {board.final ? 'Final' : state === 'offline' ? 'Reconnecting…' : 'Live'}
         </span>
         <span className="live-viewer-meta">
-          {[event.course, count(board.players, 'player'), count(event.groups.length, 'group')]
+          {(scramble
+            ? [
+                event.course,
+                'Scramble',
+                count(board.players, 'team'),
+                event.minDrives ? `${event.minDrives} drive${event.minDrives > 1 ? 's' : ''} each` : '',
+              ]
+            : [event.course, count(board.players, 'player'), count(event.groups.length, 'group')]
+          )
             .filter(Boolean)
             .join(' · ')}
         </span>
@@ -221,18 +235,18 @@ export function EventBoard({
         </button>
       ) : (
         <button type="button" className="btn-primary big" onClick={() => onJoin(event)}>
-          Score my group
+          Score my {unit}
         </button>
       )}
 
       {mineMissing && onLinkMine && (
         <div className="unkept" role="status">
           <div className="unkept-text">
-            <strong>Your group isn’t on the board yet</strong>
+            <strong>Your {unit} isn’t on the board yet</strong>
             <span>It needs signal once to join.</span>
           </div>
           <button type="button" className="btn-secondary" onClick={onLinkMine}>
-            Add my group
+            Add my {unit}
           </button>
         </div>
       )}
@@ -247,7 +261,7 @@ export function EventBoard({
         {ranked.length === 0 ? (
           <p className="hint">
             {board.players === 0
-              ? 'No groups yet. Share the link below and each group adds itself.'
+              ? `No ${unit}s yet. Share the link below and each ${unit} adds itself.`
               : 'Nobody has scored a hole yet.'}
           </p>
         ) : (
@@ -290,7 +304,13 @@ export function EventBoard({
         </div>
         {skinWinners.length === 0 ? (
           <p className="hint">
-            No skins yet. A hole pays once every group has played it and one player has it alone.
+            {board.final
+              ? board.skinsPot > 0
+                ? 'No skins were won — skins buy-ins return.'
+                : 'No skins were won.'
+              : scramble
+                ? 'No skins yet. A hole pays once every team has played it and one team has it alone.'
+                : 'No skins yet. A hole pays once every group has played it and one player has it alone.'}
           </p>
         ) : (
           <>
@@ -307,7 +327,7 @@ export function EventBoard({
               ))}
             </ol>
             <p className="hint">
-              {board.skinsStatus}. A hole counts once every group has played it.
+              {board.skinsStatus}. A hole counts once every {unit} has played it.
             </p>
           </>
         )}
@@ -335,14 +355,19 @@ export function EventBoard({
               ))}
           </ol>
           <p className="hint">
-            {board.final ? 'Final.' : 'As it stands.'} Each group’s own games are settled on its own
-            card and are not in these figures.
+            {board.final ? 'Final.' : 'As it stands.'}
+            {board.skinsPot > 0 && board.skinsWon === 0
+              ? board.final
+                ? ' No skins were won, so skins buy-ins return.'
+                : ' Skins buy-ins are held out until a skin is won.'
+              : ''}
+            {!scramble && ' Each group’s own games are settled on its own card and are not in these figures.'}
           </p>
         </section>
       )}
 
       <section className="card event-groups" aria-labelledby="event-groups-h">
-        <h2 id="event-groups-h">Groups</h2>
+        <h2 id="event-groups-h">{scramble ? 'Teams' : 'Groups'}</h2>
         {event.groups.length === 0 ? (
           <p className="hint">None yet.</p>
         ) : (
@@ -351,7 +376,11 @@ export function EventBoard({
               <li key={g.room}>
                 <span className="event-name">{g.label}</span>
                 <span className="event-group">
-                  {g.round ? g.round.players.map((p) => p.name).join(', ') : ''}
+                  {g.round
+                    ? scramble && g.round.options.scramble?.teams.length
+                      ? g.round.options.scramble.teams.flatMap((t) => t.members).join(', ')
+                      : g.round.players.map((p) => p.name).join(', ')
+                    : ''}
                 </span>
                 <span className="event-thru">{groupProgress(g.round, event.holes)}</span>
               </li>
@@ -359,10 +388,11 @@ export function EventBoard({
           </ul>
         )}
 
-        <h3>Invite a group</h3>
+        <h3>Invite a {unit}</h3>
         <p className="hint">
-          Send this link to one person in each group. They tap “Score my group” and their card
-          joins this board. Anyone else with it can watch. Code {code}.
+          {scramble
+            ? `Send this link to one person on each team. They tap “Score my team” and their card joins this board. Anyone else with it can watch. Code ${code}.`
+            : `Send this link to one person in each group. They tap “Score my group” and their card joins this board. Anyone else with it can watch. Code ${code}.`}
         </p>
         <div className="live-actions">
           <button

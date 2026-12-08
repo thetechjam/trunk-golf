@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GAMES, activeResults } from '../games';
 import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
 import { computeSettlement, formatMoney, formatSignedMoney } from '../games/settlement';
 import { DEFAULT_OPTIONS } from '../types';
+import { CHANNEL_URL } from '../videos';
+import { webpSize } from '../testWebp';
 import { isScramble } from '../games/scramble';
 import { vegasReady } from '../games/vegas';
 import { nassauSegments } from '../games/nassau';
@@ -23,7 +25,16 @@ import {
   sitemapXml,
   type PageGame,
 } from './pages';
-import { fillCalculatorHtml, renderSite, rulesParagraphs } from './render';
+import {
+  VIDEO_FRAME_ORIGIN,
+  fillCalculatorHtml,
+  formatOf,
+  renderSite,
+  rulesParagraphs,
+  videoEmbedUrl,
+  videoPosterDoc,
+  videoWatchUrl,
+} from './render';
 
 /**
  * The rules pages, the games index and the sitemap, as the build writes
@@ -65,6 +76,18 @@ const meta = (html: string, attr: 'property' | 'name', key: string) =>
 const titleOf = (html: string) => decode(/<title>([^<]*)<\/title>/.exec(html)?.[1] ?? '');
 const hrefs = (html: string) => [...html.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map((m) => decode(m[1]));
 const pageOf = (id: PageGame) => site.get(gamePath(GAME_PAGES.find((p) => p.id === id)!.slug))!;
+
+/** The video a page at this path carries, if any: only a rules page can. */
+const videoAt = (path: string) => {
+  const p = GAME_PAGES.find((g) => gamePath(g.slug) === path);
+  return p ? COPY[p.id].video : undefined;
+};
+
+/** One tag's attributes as a map, values as written (still escaped). */
+const attrsOf = (tag: string): Record<string, string> =>
+  Object.fromEntries(
+    [...tag.matchAll(/\s([\w:-]+)(?:\s*=\s*"([^"]*)")?/g)].map(([, k, v]) => [k.toLowerCase(), v ?? ''])
+  );
 
 /** The same game result the page shows: as the app titles it. */
 const resultOf = (id: PageGame) => activeResults(EXAMPLES[id].round)[0];
@@ -141,7 +164,7 @@ describe('every generated page', () => {
     expect(html).not.toMatch(/application\/ld\+json/);
   });
 
-  it.each(allPages)('%s loads nothing from another origin', (_, html) => {
+  it.each(allPages)('%s loads nothing from another origin', (path, html) => {
     const external = (u: string) => /^(?:[a-z][\w+.-]*:|\/\/)/i.test(u) && !u.startsWith('data:');
     const loads = [
       ...[...html.matchAll(/\s(?:src|srcset)\s*=\s*"([^"]*)"/gi)].map((m) => m[1]),
@@ -150,13 +173,21 @@ describe('every generated page', () => {
     ];
     expect(loads.length).toBeGreaterThan(0);
     expect(loads.filter(external)).toEqual([]);
-    expect(html).not.toMatch(/<(?:iframe|object|embed|video|audio)\b/i);
+    expect(html).not.toMatch(/<(?:object|embed|video|audio)\b/i);
+    // A frame only where the page's copy has a video, and then exactly one:
+    // its poster is from this site and nothing else loads before a tap (see
+    // 'a rules page with a video' below).
+    expect(html.match(/<iframe\b/gi)?.length ?? 0).toBe(videoAt(path) ? 1 : 0);
   });
 
-  it.each(allPages)('%s links only to pages that exist', (_, html) => {
+  it.each(allPages)('%s links only to pages that exist', (path, html) => {
     const known = new Set([...site.keys(), '/', '/welcome/', CALCULATOR_PATH, '/privacy.html']);
+    const video = videoAt(path);
+    // The only other sites: the source, Trunk's channel, and this page's video.
+    const outside = new Set([CHANNEL_URL, ...(video ? [videoWatchUrl(video.id)] : [])]);
     const bad = hrefs(html)
       .filter((h) => !/^https:\/\/github\.com\/thetechjam\/trunk-golf$/.test(h))
+      .filter((h) => !outside.has(h))
       .filter((h) => {
         const game = /^\/\?game=([^&#]+)$/.exec(h);
         if (game) return !isPageGame(decodeURIComponent(game[1]));
@@ -177,6 +208,7 @@ describe('every generated page', () => {
     const footer = /<footer class="site-foot">[\s\S]*?<\/footer>/.exec(html)?.[0] ?? '';
     expect(footer).toContain('Scored with Trunk &middot; trunk.golf');
     expect(footer).toContain('href="/privacy.html"');
+    expect(footer).toContain(`<a href="${CHANNEL_URL}" rel="noopener">YouTube</a>`);
     // No course data on these pages, so no course-data credit.
     expect(html).not.toMatch(/OpenStreetMap|OpenGolfAPI/);
   });
@@ -248,6 +280,87 @@ describe('each rules page', () => {
     expect(COPY.wolf.faq.map((q) => q.a).join(' ')).toContain(
       `a lone wolf wins ${DEFAULT_OPTIONS.loneWolfMultiplier} points and a blind wolf ${DEFAULT_OPTIONS.blindWolfMultiplier}`
     );
+  });
+});
+
+describe('a rules page with a video', () => {
+  const withVideo = GAME_PAGES.filter((p) => COPY[p.id].video);
+  const cases = withVideo.map((p) => [p.slug, p.id] as const);
+  const frameOf = (html: string) => attrsOf(/<iframe\b[^>]*>/.exec(html)![0]);
+
+  it('is Wolf’s, and only Wolf’s, today', () => {
+    // Adding a video to another page is a decision; it should fail here first.
+    expect(withVideo.map((p) => p.id)).toEqual(['wolf']);
+  });
+
+  it.each(cases)('%s frames no address until a tap, and lets only the player have its features', (_, id) => {
+    const frame = frameOf(pageOf(id));
+    // A src would make the browser contact YouTube as the page loads.
+    expect(frame).not.toHaveProperty('src');
+    expect(frame.srcdoc).toBeTruthy();
+    expect(frame.title).toBeTruthy();
+    expect(frame.loading).toBe('lazy');
+    const allow = decode(frame.allow).split(';').map((e) => e.trim().split(/\s+/));
+    expect(allow.length).toBeGreaterThan(0);
+    for (const [feature, ...origins] of allow) expect(origins, feature).toEqual([VIDEO_FRAME_ORIGIN]);
+  });
+
+  it.each(cases)('%s shows a poster from this site, and a link to the player around it', (_, id) => {
+    const video = COPY[id].video!;
+    const doc = decode(frameOf(pageOf(id)).srcdoc);
+    expect(doc).toBe(videoPosterDoc(video));
+    expect(doc).not.toMatch(/<script/i);
+    expect(doc).not.toMatch(/\son\w+\s*=/i);
+    expect(doc).not.toMatch(/javascript:/i);
+    const links = doc.match(/<a\b[^>]*>/g) ?? [];
+    expect(links).toHaveLength(1);
+    expect(decode(attrsOf(links[0]).href)).toBe(videoEmbedUrl(video.id));
+    const srcs = [...doc.matchAll(/\ssrc="([^"]*)"/g)].map((m) => decode(m[1]));
+    expect(srcs.length).toBeGreaterThan(0);
+    for (const src of srcs) {
+      expect(src).toMatch(/^\/(?!\/)/);
+      const file = resolve(root, 'public', `.${src}`);
+      expect(existsSync(file) && statSync(file).isFile(), src).toBe(true);
+      expect(webpSize(readFileSync(file), src), src).toEqual([video.poster.width, video.poster.height]);
+    }
+  });
+
+  it.each(cases)('%s names YouTube only in the frame, the caption and the footer, and loads nothing from it', (_, id) => {
+    const html = pageOf(id);
+    const frame = frameOf(html);
+    const rest = html
+      .replace(`srcdoc="${frame.srcdoc}"`, '')
+      .replace(`allow="${frame.allow}"`, '')
+      .replace(/<figcaption>[\s\S]*?<\/figcaption>/, '')
+      .replace(`<a href="${CHANNEL_URL}" rel="noopener">YouTube</a>`, '');
+    expect(rest).not.toMatch(/youtube/i);
+    for (const doc of [html, decode(frame.srcdoc)]) {
+      const loads = [
+        ...[...doc.matchAll(/\s(?:src|srcset)\s*=\s*"([^"]*)"/gi)].map((m) => m[1]),
+        ...[...doc.matchAll(/<link\b[^>]*\shref="([^"]*)"/gi)].map((m) => m[1]),
+        ...[...doc.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)].map((m) => m[1]),
+      ];
+      expect(loads.filter((u) => /youtube/i.test(u))).toEqual([]);
+    }
+  });
+
+  it.each(cases)('%s says nothing loads before play, and links the video on YouTube', (_, id) => {
+    const video = COPY[id].video!;
+    const caption = /<figcaption>([\s\S]*?)<\/figcaption>/.exec(pageOf(id))![1];
+    expect(textOf(caption)).toContain(video.caption);
+    expect(textOf(caption)).toContain('Nothing loads from YouTube until you tap play.');
+    expect(caption).toContain(`<a href="${videoWatchUrl(video.id)}" rel="noopener">`);
+  });
+
+  it.each(cases)('%s sits in the rules section, after the rules', (_, id) => {
+    const html = pageOf(id);
+    const section = /<section aria-labelledby="rules">[\s\S]*?<\/section>/.exec(html)![0];
+    expect(html.match(/<figure\b/g)).toHaveLength(1);
+    const at = section.indexOf('<figure class="video">');
+    expect(at).toBeGreaterThan(-1);
+    const before = section.slice(0, at);
+    expect(before.match(/<p>/g)).toHaveLength(rulesParagraphs(formatOf(id).rules).length);
+    expect(section.slice(at)).not.toMatch(/<p\b/);
   });
 });
 
@@ -440,10 +553,26 @@ describe('the build', () => {
 });
 
 describe('netlify.toml', () => {
+  const toml = readFileSync(resolve(root, 'netlify.toml'), 'utf8');
+  const csp = /Content-Security-Policy = "([^"]+)"/.exec(toml)![1];
+  /** One directive's sources, in order; [] when the directive is absent. */
+  const sources = (name: string) =>
+    csp
+      .split(';')
+      .map((d) => d.trim().split(/\s+/))
+      .find(([n]) => n === name)
+      ?.slice(1) ?? [];
+
+  it('lets a page frame only the video player, and still runs only its own scripts', () => {
+    // The rules video swaps its poster for YouTube's player inside the frame;
+    // that is the one thing anywhere on the site that may be framed.
+    expect(sources('frame-src')).toEqual([VIDEO_FRAME_ORIGIN]);
+    expect(sources('script-src')).toEqual(["'self'"]);
+  });
+
   it('serves the generated files ahead of the SPA catch-all', () => {
     // Netlify serves a file that exists before a rewrite that is not forced;
     // a `force = true` on the catch-all would swallow every page here.
-    const toml = readFileSync(resolve(root, 'netlify.toml'), 'utf8');
     const catchAll = /\[\[redirects\]\]\s*from = "\/\*"[\s\S]*?(?=\n\[|\n#|$)/.exec(toml)![0];
     expect(catchAll).toContain('to = "/index.html"');
     expect(catchAll).not.toMatch(/force\s*=\s*true/);

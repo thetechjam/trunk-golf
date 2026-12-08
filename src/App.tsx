@@ -1,7 +1,18 @@
-import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
-import type { GameType, Round, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  Suspense,
+  type ReactNode,
+} from 'react';
+import type { GameType, Round, RoundEvent, RoundTrip, SavedCourse, SavedLeaguePreset } from './types';
 import type { SetupEvent } from './screens/Setup';
-import { eventFromHash, eventTemplate, linkRoundToEvent } from './eventSync';
+import { eventFromHash, eventShareUrl, eventTemplate, linkRoundToEvent } from './eventSync';
+import { shareBase } from './oldHost';
+import { sendLink } from './shareTarget';
 import { sampleRound } from './sampleRound';
 import { gameFromSearch, withoutGame } from './deepLink';
 import { Home } from './screens/Home';
@@ -23,9 +34,18 @@ import { isNative } from './native';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { useAnySheetOpen } from './components/Sheet';
+import { setCovered } from './cover';
+import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
-import { createNavigator, NavContext, type Navigator } from './navigation';
-import { sharedFromHash, type SharedThing } from './shareHash';
+import { createNavigator, fragmentWatch, NavContext, type Navigator } from './navigation';
+import {
+  COURSE_KEY,
+  LEAGUE_KEY,
+  SHARE_KEY,
+  sharedFromHash,
+  type SharedThing,
+} from './shareHash';
 import { fetchLiveRoom, liveFromHash, pushLiveRoom, type LiveHashTarget } from './liveSync';
 import type { CourseClash } from './shareCourse';
 import type { LeaguePresetClash } from './shareLeague';
@@ -68,6 +88,11 @@ const VIEWS = [
   'event',
 ] as const;
 type View = (typeof VIEWS)[number];
+/** A screen as ArrivalLayer tells them apart: its view, and what it shows. */
+interface ScreenShown {
+  view: string;
+  key: string;
+}
 
 const isView = (v: unknown): v is View =>
   typeof v === 'string' && (VIEWS as readonly string[]).includes(v);
@@ -114,7 +139,44 @@ type Incoming =
   | { state: 'course'; course: SavedCourse; clash: CourseClash }
   /** A league preset arrived; it is previewed and saved/opened when asked for. */
   | { state: 'league'; preset: SavedLeaguePreset; clash: LeaguePresetClash }
+  /**
+   * A link this copy cannot read, left in the address bar while a newer build
+   * is fetched and applied: the reload opens it. `fallback` is what to say if
+   * the server has nothing newer; null lands on Home without a word, for a
+   * fragment that may be nobody's link.
+   */
+  | { state: 'updating'; fallback: string | null }
   | null;
+
+/**
+ * What one of Trunk's own kinds of link turns out to be when the server has
+ * nothing newer to read it; what to say when there is no signal to ask; and
+ * when the asking failed or took too long, which says nothing about the link.
+ */
+const DAMAGED_LINK = 'That link is damaged or incomplete.';
+const OFFLINE_LINK =
+  'This link needs a newer version of Trunk than this phone has saved. Connect to the internet and open the link again.';
+const UNCHECKED_LINK =
+  'Trunk could not check for an update this link may need. Open the link again where you have a better signal.';
+
+/**
+ * What waiting on a newer build for an unreadable fragment ends in when there
+ * is none: one of Trunk's own kinds of link is damaged; anything else may be a
+ * fragment some other site put there, and was ignored before links waited.
+ */
+const unreadableFallback = (hash: string) => (ourLinkKind(hash) ? DAMAGED_LINK : null);
+/** A fragment the link effect in App acts on: a link this copy reads, or one shaped like one. */
+const isLinkFragment = (hash: string) =>
+  !!(sharedFromHash(hash) || liveFromHash(hash) || eventFromHash(hash)) || unreadableLink(hash);
+/**
+ * How long "Updating Trunk…" stands before it offers a way out to Home: as
+ * long as the app gives a check for a newer build to answer. A build found
+ * in that time may take longer to arrive, and that wait is the user's to cut.
+ */
+const SLOW_UPDATE = 10 * 1000;
+/** The same link arriving while a reload would cost the user something. */
+const BUSY_LINK =
+  'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
 
 export default function App() {
   const [view, setView] = useState<View>('home');
@@ -126,6 +188,12 @@ export default function App() {
   const [standingsBack, setStandingsBack] = useState<'leagueSetup' | 'results' | 'history'>('leagueSetup');
   /** League preset arriving from a `#l=` link to load straight into LeagueSetup. */
   const [initialLeaguePreset, setInitialLeaguePreset] = useState<SavedLeaguePreset | null>(null);
+  /**
+   * Counts league setups opened from a link. Golf League reads its preset on
+   * mount, and it may already be the screen under the link: a new key mounts
+   * it again on the one just opened.
+   */
+  const [leagueOpens, setLeagueOpens] = useState(0);
   const [liveCode, setLiveCode] = useState<string | null>(null);
   /** Which event the Event board shows. */
   const [eventCode, setEventCode] = useState<string | null>(null);
@@ -134,8 +202,16 @@ export default function App() {
    * Event, or one being joined from its board. App state, never stored.
    */
   const [setupEvent, setSetupEvent] = useState<SetupEvent | null>(null);
+  /** Preserved New Event form values if the organizer taps Back from Step 2. */
+  const [eventDraft, setEventDraft] = useState<RoundEvent | null>(null);
   /** Why a round could not be put on its event's board, until it is. */
   const [eventError, setEventError] = useState<string | null>(null);
+  /** Newly created event waiting for the organizer to share its invite link. */
+  const [eventReady, setEventReady] = useState<{ code: string; name: string } | null>(null);
+  const [eventReadyCopied, setEventReadyCopied] = useState(false);
+  /** Round id currently linking to an event, so concurrent taps share one request. */
+  const [linkingEventId, setLinkingEventId] = useState<string | null>(null);
+  const linkingEventRef = useRef<Map<string, Promise<Round>>>(new Map());
   const [round, setRound] = useState<Round | null>(null);
   /**
    * The finished round New Round fills itself in from, after Home's "Play
@@ -151,13 +227,16 @@ export default function App() {
   /** Opened from a Trip screen's "Start next round": locks New Round onto that trip. */
   const [initialTrip, setInitialTrip] = useState<RoundTrip | null>(null);
   // Read synchronously so the first paint is the shared round opening rather
-  // than the Home screen flashing up and being replaced a frame later.
+  // than the Home screen flashing up and being replaced a frame later. The
+  // same goes for a link this copy cannot read, which waits on a newer build.
   const [incoming, setIncoming] = useState<Incoming>(() =>
     sharedFromHash(window.location.hash) ||
     liveFromHash(window.location.hash) ||
     eventFromHash(window.location.hash)
       ? { state: 'opening' }
-      : null
+      : unreadableLink(window.location.hash)
+        ? { state: 'updating', fallback: unreadableFallback(window.location.hash) }
+        : null
   );
   /**
    * The format a `?game=` link asked for (deepLink.ts), read once at load.
@@ -201,6 +280,93 @@ export default function App() {
   // `unsaved`, which is about the round: a course write succeeding says
   // nothing about whether the round on the card is kept.
   const [courseUnsaved, setCourseUnsaved] = useState(false);
+  /**
+   * A link this copy cannot read that arrived in the middle of something.
+   * Shown as a notice on the current screen rather than as a screen of its
+   * own: waiting on a newer build there would end in a reload that loses what
+   * was typed — for a link that, before newer links were waited on, was
+   * simply ignored.
+   */
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  /**
+   * Counts the links refused with BUSY_LINK. Each asks UpdatePrompt to look
+   * for the newer build now, so the Update that notice promises is offered —
+   * never applied while the golfer is busy, which only a tap or idle Home does.
+   */
+  const [checkNow, setCheckNow] = useState(0);
+  /**
+   * The wait on "Updating Trunk…" that has gone past SLOW_UPDATE, which then
+   * offers a way out. Held as the wait itself, so the next one starts over.
+   */
+  const [slowUpdate, setSlowUpdate] = useState<Incoming>(null);
+  useEffect(() => {
+    if (incoming?.state !== 'updating') return;
+    const t = window.setTimeout(() => setSlowUpdate(incoming), SLOW_UPDATE);
+    return () => window.clearTimeout(t);
+  }, [incoming]);
+  const anySheetOpen = useAnySheetOpen();
+  /**
+   * Nothing would be lost by a reload: Home, with no sheet up (Settings,
+   * How Trunk works, Wrapped — the only overlays Home has); no failed save
+   * whose round or course exists only in memory; no round being put on an
+   * event's board; and no arriving course, league or round on screen waiting
+   * for a choice. A link still opening, one that failed, or one itself
+   * waiting on a newer build holds nothing the user chose or typed. The
+   * screens stay mounted under an arriving link, and `view` and the sheet
+   * count are theirs, so New Round under one is never idle. Also read
+   * through a ref by the link effect below, which depends on `nav` alone.
+   */
+  const idle =
+    view === 'home' &&
+    !anySheetOpen &&
+    !unsaved &&
+    !courseUnsaved &&
+    !linkingEventId &&
+    !(incoming?.state === 'deciding' || incoming?.state === 'course' || incoming?.state === 'league');
+  const idleRef = useRef(idle);
+  // A layout effect, so a link arriving in the moment after a commit that left
+  // Home, or opened a sheet, never reads the Home that was.
+  useLayoutEffect(() => {
+    idleRef.current = idle;
+  }, [idle]);
+
+  /**
+   * The app's own screens have been on screen. From then on they stay
+   * mounted under an arriving link, which is laid over them rather than put
+   * in their place: New Round half filled in, a sheet with something typed in
+   * it, edits to a round not yet kept — all of it lives in those screens, and
+   * a link that fails, or one the golfer turns down, now goes back to it as
+   * it was. Before that, at launch on a link, there is nothing to keep, and
+   * Home is not mounted under it only to run its first-open effects unseen.
+   */
+  const [screensShown, setScreensShown] = useState(incoming === null);
+  if (incoming === null && !screensShown) setScreensShown(true);
+  const covered = incoming !== null && screensShown;
+  /**
+   * The screen after each commit, for ArrivalLayer's focus on close: its view,
+   * and which round, trip, room, event or league setup it shows, so another
+   * of the same view (Results for the round a link opened) is a new screen.
+   */
+  const screenKey =
+    view === 'play' || view === 'results'
+      ? (round?.id ?? '')
+      : view === 'trip'
+        ? (tripId ?? '')
+        : view === 'live'
+          ? (liveCode ?? '')
+          : view === 'event'
+            ? (eventCode ?? '')
+            : view === 'leagueSetup'
+              ? String(leagueOpens)
+              : '';
+  const screenRef = useRef<ScreenShown>({ view, key: screenKey });
+  useLayoutEffect(() => {
+    screenRef.current = { view, key: screenKey };
+  }, [view, screenKey]);
+  const currentScreen = useCallback(() => screenRef.current, []);
+  useLayoutEffect(() => setCovered(covered), [covered]);
+  // Not left covered for whatever mounts next (a test, a remount after an error).
+  useLayoutEffect(() => () => setCovered(false), []);
 
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM
@@ -209,11 +375,21 @@ export default function App() {
   // a ref: it owns mutable state that must not be rebuilt on a render.
   const navRef = useRef<ReturnType<typeof createNavigator<View>> | null>(null);
   if (navRef.current === null) {
+    // The view the navigator last showed. Home calls onView('home') again
+    // when a sheet or link card over it closes; that is no way back to Home.
+    let lastView: View = 'home';
     navRef.current = createNavigator<View>({
       history: window.history,
       home: 'home',
       isView,
-      onView: setView,
+      // Every view change comes through here, so this is where the notice
+      // above is let go of on the way back to Home — from another screen
+      // only: one raised on Home over a sheet stays when the sheet closes.
+      onView: (next) => {
+        setView(next);
+        if (next === 'home' && lastView !== 'home') setLinkNotice(null);
+        lastView = next;
+      },
     });
   }
   const nav = navRef.current;
@@ -244,8 +420,50 @@ export default function App() {
   const pendingLive = useRef<LiveHashTarget | null>(null);
   const shareCourseRef = useRef<typeof import('./shareCourse') | null>(null);
   const shareLeagueRef = useRef<typeof import('./shareLeague') | null>(null);
-  const linkingEventRef = useRef<Promise<Round> | null>(null);
   const pendingFinishesRef = useRef<Set<string>>(new Set(readPendingFinishes()));
+  /** A fragment put back in the address bar to wait on a newer build — see below. */
+  const heldLink = useRef<string | null>(null);
+  /**
+   * Counts links arriving, and Back closing one: a decode that finishes after
+   * either is for a link no longer on screen, and is dropped.
+   */
+  const arrivals = useRef(0);
+  /** `incoming`, for the popstate listener, which is registered once. */
+  const incomingRef = useRef(incoming);
+  useLayoutEffect(() => {
+    incomingRef.current = incoming;
+  }, [incoming]);
+  /**
+   * The link that has been closed, until the next one: set at once, so a
+   * second close in the same moment (Escape's cancel and then close, a
+   * double tap) does nothing before React has taken the first one in.
+   */
+  const closed = useRef<Incoming>(null);
+  /**
+   * Whether the round's "not saved" banner was up before an answer about a
+   * round this phone has failed to write. Put back when that link is left.
+   */
+  const unsavedBefore = useRef<boolean | null>(null);
+  /**
+   * The link on screen is closed as Back closes it: a decode still under way
+   * is let go of, a link waiting on a newer build no longer waits, and a
+   * course or round the link could not save is no longer this screen's to
+   * warn about. False if it was closed already.
+   */
+  const letLinkGo = useCallback(() => {
+    const was = incomingRef.current;
+    if (!was || closed.current === was) return false;
+    closed.current = was;
+    arrivals.current += 1;
+    pendingShare.current = null;
+    pendingLive.current = null;
+    heldLink.current = null;
+    setCourseUnsaved(false);
+    if (unsavedBefore.current !== null) setUnsaved(unsavedBefore.current);
+    unsavedBefore.current = null;
+    setIncoming(null);
+    return true;
+  }, []);
   useEffect(() => {
     // Not on first paint — nothing has been navigated away from yet, and
     // taking focus on load only fights whatever the user is already doing.
@@ -284,10 +502,47 @@ export default function App() {
   // Without this, the Android back gesture exits an installed PWA mid-round.
   useEffect(() => {
     nav.start();
-    const onPop = (e: PopStateEvent) => nav.handlePop(e.state);
+    // A link followed with Trunk open in this tab changes only the fragment.
+    // The browser pushes an entry for it, with no state, and pops to it
+    // before the hashchange the link effect below answers. That is not Back:
+    // read as one it went Home, and New Round, or whatever else was open, was
+    // gone before the link was even read.
+    // An anchor that is no link (`#top`, a cut-off `#r=`) is a fragment
+    // navigation too, and keeps the screen just the same.
+    const watch = fragmentWatch(nav, isLinkFragment);
+    const onPop = (e: PopStateEvent) => {
+      // A popstate with no state onto an entry that has one now was the
+      // fragment navigation's, and its hashchange came first and marked it.
+      if (e.state === null && (window.location.hash || window.history.state !== null)) {
+        if (window.location.hash) watch.pop(window.location.hash, window.history.state);
+        return;
+      }
+      // Back with a link on screen closes the link and nothing else (a jump
+      // the navigator made itself, dropping a link's entry, is no Back): the pop
+      // lands on the entry of the screen under it, or on a link's, which
+      // goes on down to it. A link waiting on a newer build is out of the
+      // address bar with its entry.
+      if (nav.handlePop(e.state)) {
+        if (incomingRef.current) letLinkGo();
+      } else if (heldLink.current && window.location.hash !== heldLink.current) {
+        // A jump of the navigator's landed under "Updating Trunk…" and put
+        // the link's entry back on top without its fragment: back in the
+        // address bar, for the reload it waits on.
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + heldLink.current);
+      }
+    };
+    // Back from the back/forward cache: a jump on its way when the page was
+    // put away may never land.
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) nav.resync();
+    };
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [nav]);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('pageshow', onShow);
+    };
+  }, [nav, letLinkGo]);
 
   /**
    * A screen whose round or trip is not in memory goes Home.
@@ -365,20 +620,76 @@ export default function App() {
    * hundreds of characters long, a refresh would re-open it over whatever the
    * user had moved on to, and it would otherwise be carried into the next link
    * shared from this page. Decoding is asynchronous, so the navigation below
-   * lands after the effect above has seeded the history stack.
+   * lands after the effect above has seeded the history stack. The entry
+   * keeps its state when the fragment goes: it is the screen's (see the
+   * popstate listener above), and Back to it lands there.
    */
   useEffect(() => {
     let live = true;
-    let reqSeq = 0;
+    // The first open() is the launch: nothing on screen yet, so nothing a
+    // reload could take away.
+    let launch = true;
 
-    const open = () => {
-      const seq = ++reqSeq;
-      const stale = () => !live || seq !== reqSeq;
+    /**
+     * `hash`: the fragment the link brought, as its hashchange carried it.
+     * The address bar may have moved on since (a jump of the navigator's
+     * landing in between), so it is read from there only at launch, and
+     * cleaned only if the fragment is still in it.
+     */
+    const open = (hash: string) => {
+      const strip = () => {
+        if (window.location.hash !== hash) return;
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      };
+      // The link this page has already decoded and put back for the reload.
+      // Nothing here should arrive twice for it, but opening it again would
+      // put it back again: a loop, if anything ever did. Any other link lets
+      // the held one go: arriving again later, it is a new arrival.
+      if (hash && hash === heldLink.current) return;
+      // An anchor that is no link (`#top`) leaves everything as it is,
+      // a link still opening included.
+      if (hash && !isLinkFragment(hash)) return;
+      // Shaped like one of ours, but not a kind this copy knows, while a
+      // reload would cost something (New Round half filled in, a round that
+      // did not save, another link waiting for an answer): refused with a
+      // notice on the screen, leaving the update to the user's tap. Before
+      // anything else, so a link still opening or waiting for an answer over
+      // the screen is left as it is. Its entry goes now; with a link over
+      // the screen it is that link's, and goes when that one does.
+      if (
+        hash &&
+        !eventFromHash(hash) &&
+        !liveFromHash(hash) &&
+        !sharedFromHash(hash) &&
+        unreadableLink(hash) &&
+        !(launch || idleRef.current)
+      ) {
+        strip();
+        setLinkNotice(BUSY_LINK);
+        setCheckNow((n) => n + 1);
+        if (!incomingRef.current) nav.dropLinks();
+        return;
+      }
+      heldLink.current = null;
+      if (hash) {
+        // A new link: whatever the last one left is let go of. The payloads
+        // held for a remount are the last link's, and only read with the
+        // address bar empty (see below); its notice and its failed save are
+        // its own.
+        pendingShare.current = null;
+        pendingLive.current = null;
+        setLinkNotice(null);
+        setCourseUnsaved(false);
+        if (unsavedBefore.current !== null) setUnsaved(unsavedBefore.current);
+        unsavedBefore.current = null;
+      }
+      const seq = ++arrivals.current;
 
-      // An event's board (`#event=CODE`). Keep the hash until the board loads
-      // so an offline reload preserves the invite link.
-      const event = eventFromHash(window.location.hash);
+      // An event's board (`#event=CODE`). Strip the fragment at arrival so a
+      // reload or shared link never re-opens it.
+      const event = eventFromHash(hash);
       if (event) {
+        strip();
         setEventCode(event);
         setIncoming(null);
         nav.goTo('event');
@@ -386,10 +697,11 @@ export default function App() {
       }
 
       // Live Link (`#live=CODE` for spectators, `#live=CODE&edit=TOKEN` for Cart 2).
-      const liveTarget = liveFromHash(window.location.hash) ?? pendingLive.current;
+      const liveTarget = liveFromHash(hash) ?? pendingLive.current;
       if (liveTarget) {
         pendingLive.current = liveTarget;
         if (!liveTarget.token) {
+          strip();
           pendingLive.current = null;
           setLiveCode(liveTarget.code);
           setIncoming(null);
@@ -398,7 +710,7 @@ export default function App() {
         }
         setIncoming({ state: 'opening' });
         void fetchLiveRoom(liveTarget.code).then((res) => {
-          if (stale()) return;
+          if (!live || seq !== arrivals.current) return;
           pendingLive.current = null;
           if (res.status === 'ok') {
             stripLocationHash();
@@ -439,23 +751,65 @@ export default function App() {
       // result was discarded as stale, so the second found nothing to open
       // and a shared link sat on "Opening round…" for good. The second run
       // now picks the payload up from here and finishes the job.
-      const shared = sharedFromHash(window.location.hash) ?? pendingShare.current;
-      if (!shared) return;
+      // Waiting on a newer build ends in a reload, which is only free at
+      // launch or on an idle Home. Anywhere else — New Round half filled in,
+      // a round that did not save — the link is refused with a way forward
+      // that leaves the update to the user's tap. Read now, as the link
+      // arrives, not when a decode finishes.
+      const mayReload = launch || idleRef.current;
+
+      const shared = sharedFromHash(hash) ?? pendingShare.current;
+      if (!shared) {
+        // Shaped like one of ours, but not a kind this copy knows: most likely
+        // made by a newer Trunk than the one saved on this phone. It stays in
+        // the address bar for the reload a newer build brings.
+        if (unreadableLink(hash)) {
+          // Waited on (a reload is free here, see above), held for the
+          // reload: back in the address bar if a jump took it out.
+          heldLink.current = hash;
+          if (window.location.hash !== hash) {
+            window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + hash);
+          }
+          setIncoming({ state: 'updating', fallback: unreadableFallback(hash) });
+        }
+        return;
+      }
       pendingShare.current = shared;
-      window.history.replaceState(
-        window.history.state,
-        '',
-        window.location.pathname + window.location.search
-      );
+      strip();
       setIncoming({ state: 'opening' });
+
+      /**
+       * A decoder's refusal. One that says the link was made by a newer Trunk
+       * puts the fragment back in the address bar and waits on that newer
+       * build, whose reload then opens it; every other refusal is final. Put
+       * back with replaceState, which fires no hashchange, pendingShare is
+       * already cleared, and heldLink makes open() pass over it — so nothing
+       * in this page opens it again.
+       */
+      const refused = (result: { error: string; newer?: true }) => {
+        if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
+        if (!mayReload) {
+          setCheckNow((n) => n + 1);
+          return setIncoming({ state: 'failed', message: BUSY_LINK });
+        }
+        const key =
+          shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
+        heldLink.current = `#${key}=${shared.payload}`;
+        window.history.replaceState(
+          window.history.state,
+          '',
+          window.location.pathname + window.location.search + heldLink.current
+        );
+        setIncoming({ state: 'updating', fallback: result.error });
+      };
 
       if (shared.kind === 'course') {
         void import('./shareCourse').then((mod) => {
           shareCourseRef.current = mod;
           return mod.decodeCourse(shared.payload).then((result) => {
-            if (stale()) return;
+            if (!live || seq !== arrivals.current) return;
             pendingShare.current = null;
-            if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+            if (!result.ok) return refused(result);
             setIncoming({
               state: 'course',
               course: result.course,
@@ -470,9 +824,9 @@ export default function App() {
         void import('./shareLeague').then((mod) => {
           shareLeagueRef.current = mod;
           return mod.decodeLeaguePreset(shared.payload).then((result) => {
-            if (stale()) return;
+            if (!live || seq !== arrivals.current) return;
             pendingShare.current = null;
-            if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+            if (!result.ok) return refused(result);
             setIncoming({
               state: 'league',
               preset: result.preset,
@@ -485,9 +839,9 @@ export default function App() {
 
       void import('./shareLink').then(({ decodeRound }) =>
         decodeRound(shared.payload).then((result) => {
-          if (stale()) return;
+          if (!live || seq !== arrivals.current) return;
           pendingShare.current = null;
-          if (!result.ok) return setIncoming({ state: 'failed', message: result.error });
+          if (!result.ok) return refused(result);
 
           // A round this device has never seen is simply shown, unkept. One it
           // already has is a question about the user's own data, and gets asked
@@ -505,13 +859,24 @@ export default function App() {
       );
     };
 
-    open();
-    window.addEventListener('hashchange', open);
+    const watch = fragmentWatch(nav, isLinkFragment);
+    // A link arriving, not a fragment a traversal brought back (see
+    // createFragmentWatch). The fragment going lets a link held for a newer
+    // build go: arriving again later, it is a new arrival.
+    const onHash = (e: HashChangeEvent) => {
+      const hash = e.newURL ? new URL(e.newURL).hash : window.location.hash;
+      if (!window.location.hash) heldLink.current = null;
+      if (watch.change(hash, { hash: window.location.hash, entry: window.history.state })) open(hash);
+    };
+
+    open(window.location.hash);
+    launch = false;
+    window.addEventListener('hashchange', onHash);
     return () => {
       live = false;
-      window.removeEventListener('hashchange', open);
+      window.removeEventListener('hashchange', onHash);
     };
-  }, [nav]);
+  }, [nav, letLinkGo]);
 
   // Strip #event= / #live= only once the board/viewer has successfully fetched
   // and mounted its live view, so an offline reload does not lose the link.
@@ -698,6 +1063,17 @@ export default function App() {
     goTo('setup');
   };
 
+  /** Scramble Setup with nothing carried over, optionally attached to a scramble event. */
+  const startNewScramble = (event: SetupEvent | null = null) => {
+    setAgain(null);
+    setStartTrip(false);
+    setInitialTrip(null);
+    setSetupGame(null);
+    setSetupEvent(event);
+    load(null);
+    goTo('scrambleSetup');
+  };
+
   /**
    * Puts a round on its event's board: its live room, the event, and its
    * place in it. Run when the round starts and again from the card's Event
@@ -708,8 +1084,11 @@ export default function App() {
    * began — a score entered meanwhile must not be undone by the answer.
    */
   const linkEvent = (started: Round): Promise<Round> => {
-    if (linkingEventRef.current) return linkingEventRef.current;
-    const promise = (async () => {
+    const inflight = linkingEventRef.current.get(started.id);
+    if (inflight) return inflight;
+    const creating = !started.event?.code;
+    setLinkingEventId(started.id);
+    const task = (async () => {
       try {
         const res = await linkRoundToEvent(started);
         const latest = getRound(started.id) ?? started;
@@ -717,13 +1096,18 @@ export default function App() {
         setUnsaved(!saveRound(linked));
         setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
         setEventError(res.ok ? null : res.error);
+        if (creating && res.ok && res.link.event?.code) {
+          setEventReady({ code: res.link.event.code, name: res.link.event.name });
+          setEventReadyCopied(false);
+        }
         return linked;
       } finally {
-        linkingEventRef.current = null;
+        linkingEventRef.current.delete(started.id);
+        setLinkingEventId((cur) => (cur === started.id ? null : cur));
       }
     })();
-    linkingEventRef.current = promise;
-    return promise;
+    linkingEventRef.current.set(started.id, task);
+    return task;
   };
 
   const openEvent = (code: string) => {
@@ -735,10 +1119,36 @@ export default function App() {
   const eventFromCard = () => {
     if (!round?.event) return;
     if (round.event.code && round.live?.code) return openEvent(round.event.code);
-    if (linkingEventRef.current) return;
-    void linkEvent(round).then((linked) => {
+    const task = linkingEventRef.current.get(round.id) ?? linkEvent(round);
+    void task.then((linked) => {
       if (linked.event?.code && linked.live?.code) openEvent(linked.event.code);
     });
+  };
+
+  /**
+   * The link is done with and the screen under it stays as it was: turned
+   * down, failed, or waited on for nothing. The history entry it pushed goes
+   * with it, so the next Back leaves the screen.
+   */
+  const dismiss = () => {
+    if (letLinkGo()) {
+      const hadLinks = nav.peek().links > 0;
+      nav.dropLinks();
+      if (!hadLinks) stripLocationHash();
+    }
+  };
+
+  /**
+   * A close asked of the layer by the system rather than by an answer:
+   * Escape, or Android's Back gesture, which goes to an open dialog before
+   * history. It is Back, and does what Back does with a link on screen —
+   * except that history has not moved, so the link's entry is dropped here,
+   * and a fragment waiting on a newer build comes out of the address bar.
+   */
+  const backOut = () => {
+    if (!letLinkGo()) return;
+    dropLink();
+    nav.dropLinks();
   };
 
   /** Applies what the user chose about a round that this device already had. */
@@ -749,6 +1159,7 @@ export default function App() {
       // banner would claim the stored round is not saved.
       const mine = getRound(incomingRound.id);
       setUnsaved(false);
+      unsavedBefore.current = null;
       setIncoming(null);
       load(mine ?? incomingRound);
       nav.goTo('results');
@@ -758,7 +1169,9 @@ export default function App() {
     // the arriving card is still in `incoming` — rather than dropping it and
     // pretending the phone now holds it.
     const next = resolution.action === 'replace' ? incomingRound : forkRound(incomingRound);
+    if (unsavedBefore.current === null) unsavedBefore.current = unsaved;
     if (!persistRound(next)) return;
+    unsavedBefore.current = null;
     setIncoming(null);
     load(next);
     nav.goTo('results');
@@ -768,7 +1181,7 @@ export default function App() {
   const resolveCourse = (course: SavedCourse, choice: CourseChoice) => {
     if (choice === 'skip') {
       setCourseUnsaved(false);
-      setIncoming(null);
+      dismiss();
       return;
     }
     // `saveCourse` upserts by id, so replacing means reusing the local record's
@@ -792,7 +1205,7 @@ export default function App() {
       return;
     }
     setCourseUnsaved(false);
-    setIncoming(null);
+    dismiss();
   };
 
   // This phone's own round in the event on screen, so the board can offer the
@@ -809,7 +1222,7 @@ export default function App() {
   const resolveLeaguePreset = (preset: SavedLeaguePreset, choice: LeaguePresetChoice) => {
     if (choice === 'skip') {
       setCourseUnsaved(false);
-      setIncoming(null);
+      dismiss();
       return;
     }
     let active = preset;
@@ -842,6 +1255,7 @@ export default function App() {
     setCourseUnsaved(false);
     setIncoming(null);
     setInitialLeaguePreset(active);
+    setLeagueOpens((n) => n + 1);
     load(null);
     nav.goTo('leagueSetup');
   };
@@ -850,128 +1264,176 @@ export default function App() {
     setIncoming(null);
     setEventError(null);
     stripLocationHash();
-    setView('home');
     nav.goTo('home');
   };
 
-  if (incoming?.state === 'league') {
-    return (
-      <NavContext.Provider value={nav as Navigator<string>}>
-        <ErrorBoundary onResetHome={resetToHome}>
-          <div className="app">
-            {courseUnsaved && <NotSavedBanner what="league" />}
-            <Suspense fallback={null}>
-              <ArrivingLeague
-                preset={incoming.preset}
-                clash={incoming.clash}
-                onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
-              />
-            </Suspense>
-          </div>
-        </ErrorBoundary>
-      </NavContext.Provider>
-    );
-  }
+  // The link is let go of either way: out of the address bar, so a reload
+  // does not wait on it again, and no longer held.
+  const dropLink = () => {
+    heldLink.current = null;
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  };
 
-  if (incoming?.state === 'course') {
-    return (
-      <NavContext.Provider value={nav as Navigator<string>}>
-        <ErrorBoundary onResetHome={resetToHome}>
-          <div className="app">
-            {courseUnsaved && <NotSavedBanner what="course" />}
-            <Suspense fallback={null}>
-              <ArrivingCourse
-                course={incoming.course}
-                clash={incoming.clash}
-                onChoose={(choice) => resolveCourse(incoming.course, choice)}
-              />
-            </Suspense>
-          </div>
-        </ErrorBoundary>
-      </NavContext.Provider>
-    );
-  }
+  /** What an arriving link puts on screen: over the app's screens, or at launch alone. */
+  const arrivingScreen = () => {
+    if (incoming?.state === 'league') {
+      return (
+        <>
+          {courseUnsaved && <NotSavedBanner what="league" />}
+          <Suspense fallback={null}>
+            <ArrivingLeague
+              preset={incoming.preset}
+              clash={incoming.clash}
+              onChoose={(choice) => resolveLeaguePreset(incoming.preset, choice)}
+            />
+          </Suspense>
+        </>
+      );
+    }
 
-  if (incoming?.state === 'deciding') {
-    return (
-      <NavContext.Provider value={nav as Navigator<string>}>
-        <ErrorBoundary onResetHome={resetToHome}>
-          <div className="app">
-            {unsaved && <NotSavedBanner />}
-            <Suspense fallback={null}>
-              <Arrival
-                incoming={incoming.round}
-                arrival={incoming.arrival}
-                onResolve={(resolution) => resolve(incoming.round, resolution)}
-              />
-            </Suspense>
-          </div>
-        </ErrorBoundary>
-      </NavContext.Provider>
-    );
-  }
+    if (incoming?.state === 'course') {
+      return (
+        <>
+          {courseUnsaved && <NotSavedBanner what="course" />}
+          <Suspense fallback={null}>
+            <ArrivingCourse
+              course={incoming.course}
+              clash={incoming.clash}
+              onChoose={(choice) => resolveCourse(incoming.course, choice)}
+            />
+          </Suspense>
+        </>
+      );
+    }
 
-  if (incoming) {
-    return (
-      <div className="app">
+    if (incoming?.state === 'deciding') {
+      return (
+        <>
+          {unsaved && <NotSavedBanner />}
+          <Suspense fallback={null}>
+            <Arrival
+              incoming={incoming.round}
+              arrival={incoming.arrival}
+              onResolve={(resolution) => resolve(incoming.round, resolution)}
+              onNotNow={dismiss}
+            />
+          </Suspense>
+        </>
+      );
+    }
+
+    if (incoming?.state === 'updating') {
+      return (
         <div className="screen arriving">
-          <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening round…' : 'Can’t open that link'}</h1>
-          {incoming.state === 'failed' && (
-            <>
-              <p className="arriving-note">{incoming.message}</p>
-              <button
-                className="btn-primary big"
-                onClick={() => {
-                  stripLocationHash();
-                  setIncoming(null);
-                }}
-              >
-                Go to Trunk
-              </button>
-            </>
+          <h1 tabIndex={-1}>Updating Trunk…</h1>
+          <p className="arriving-note">This link needs the newest version of Trunk. One moment.</p>
+          {slowUpdate === incoming && (
+            <button
+              className="btn-primary big"
+              onClick={() => {
+                dropLink();
+                dismiss();
+              }}
+            >
+              Go to Trunk
+            </button>
           )}
         </div>
+      );
+    }
+
+    if (!incoming) return null;
+    return (
+      <div className="screen arriving">
+        <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening round…' : 'Can’t open that link'}</h1>
+        {incoming.state === 'failed' && (
+          <>
+            <p className="arriving-note">{incoming.message}</p>
+            <button className="btn-primary big" onClick={dismiss}>
+              Go to Trunk
+            </button>
+          </>
+        )}
       </div>
     );
-  }
+  };
 
-  const suppressUpdate =
-    view === 'play' ||
-    view === 'setup' ||
-    view === 'leagueSetup' ||
-    view === 'scrambleSetup' ||
-    view === 'eventSetup';
+  /** The link "Updating Trunk…" is waiting on a newer build for, if it is up. */
+  const waitingLink = incoming?.state === 'updating' ? incoming : null;
 
-  return (
-    <NavContext.Provider value={nav as Navigator<string>}>
-      <div className="app">
-        {/* Mounted on web views so the service worker registers on every load;
-            suppressed while scoring or setting up a round, and never mounted in native. */}
-        {!isNative() && <UpdatePrompt suppressed={suppressUpdate} />}
+  const screens = (
+    <>
+      {unsaved && <NotSavedBanner />}
 
-        {unsaved && <NotSavedBanner />}
+      {linkNotice && (
+        <div className="sample-banner event-ready-banner" role="alert">
+          <span>{linkNotice}</span>
+          <button
+            type="button"
+            className="btn-ghost event-ready-dismiss"
+            aria-label="Dismiss link notice"
+            onClick={() => setLinkNotice(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
-        {eventError && view === 'play' && round?.event && (
-          <div className="unsaved event-unlinked" role="alert">
-            <strong>Not on the event board yet.</strong> {eventError} Your scores are safe on this
-            phone. Tap Event at the top to try again.
-          </div>
-        )}
+      {eventError && view === 'play' && round?.event && (
+        <div className="unsaved event-unlinked" role="alert">
+          <strong>Not on the event board yet.</strong> {eventError} Your scores are safe on this
+          phone. Tap Event at the top to try again.
+        </div>
+      )}
 
-        {round?.sample && (view === 'play' || view === 'results') && (
-          <div className="sample-banner" role="status">
-            <span>
-              <strong>Sample round.</strong>{' '}
-              {view === 'results'
-                ? 'This is the settle-up every round ends on.'
-                : 'Tap in the last three holes, then Finish.'}{' '}
-              Nothing here is saved.
-            </span>
-            <button type="button" className="btn-secondary" onClick={() => startNew()}>
-              Start a real round
+      {eventReady && view === 'play' && round?.event?.code === eventReady.code && (
+        <div className="sample-banner event-ready-banner" role="status">
+          <span>
+            <strong>{eventReady.name} is live.</strong> Code {eventReady.code} — send the link to
+            the other {round.event.format === 'scramble' ? 'teams' : 'groups'}.
+          </span>
+          <div className="event-ready-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                const shareUrl = eventShareUrl(shareBase(window.location.href), eventReady.code);
+                void sendLink(shareUrl).then((copied) => {
+                  if (copied) {
+                    setEventReadyCopied(true);
+                    setTimeout(() => setEventReadyCopied(false), 2000);
+                  }
+                });
+              }}
+            >
+              {eventReadyCopied ? 'Copied!' : 'Share link'}
+            </button>
+            <button
+              type="button"
+              className="btn-ghost event-ready-dismiss"
+              aria-label="Dismiss event invite banner"
+              onClick={() => setEventReady(null)}
+            >
+              ×
             </button>
           </div>
-        )}
+        </div>
+      )}
+
+      {round?.sample && (view === 'play' || view === 'results') && (
+        <div className="sample-banner" role="status">
+          <span>
+            <strong>Sample round.</strong>{' '}
+            {view === 'results'
+              ? 'This is the settle-up every round ends on.'
+              : 'Tap in the last three holes, then Finish.'}{' '}
+            Nothing here is saved.
+          </span>
+          <button type="button" className="btn-secondary" onClick={() => startNew()}>
+            Start a real round
+          </button>
+        </div>
+      )}
 
         {/* No fallback: the chunks are preloaded at idle, so the wait is a frame
             or two at most, and a spinner flashing for that long is worse than
@@ -982,7 +1444,10 @@ export default function App() {
       {view === 'home' && (
         <Home
           onNew={() => startNew()}
-          onNewEvent={() => goTo('eventSetup')}
+          onNewEvent={() => {
+            setEventDraft(null);
+            goTo('eventSetup');
+          }}
           onSample={() => {
             setPlayBack('home');
             load(sampleRound());
@@ -1014,13 +1479,7 @@ export default function App() {
             load(null);
             goTo('leagueSetup');
           }}
-          onNewScramble={() => {
-            setAgain(null);
-            setStartTrip(false);
-            setInitialTrip(null);
-            load(null);
-            goTo('scrambleSetup');
-          }}
+          onNewScramble={() => startNewScramble()}
           onResume={(r) => {
             setPlayBack('home');
             load(r);
@@ -1099,14 +1558,28 @@ export default function App() {
           initialTrip={initialTrip}
           event={setupEvent}
           game={setupGame}
-          onCancel={() => goTo('home')}
+          onCancel={() => {
+            if (setupEvent?.code) {
+              setEventCode(setupEvent.code);
+              setSetupEvent(null);
+              goTo('event');
+            } else if (setupEvent) {
+              setEventDraft({ name: setupEvent.name, pots: setupEvent.pots });
+              setSetupEvent(null);
+              goTo('eventSetup');
+            } else {
+              goTo('home');
+            }
+          }}
           onStart={(r) => {
             setPlayBack('home');
             load(r);
             persistRound(r);
             setSetupEvent(null);
+            setEventDraft(null);
             setSetupGame(null);
             setEventError(null);
+            setEventReady(null);
             // The card opens at once; the event's rooms are made behind it.
             if (r.event) void linkEvent(r);
             // In place of Setup: Back from a round just started goes Home.
@@ -1120,6 +1593,7 @@ export default function App() {
 
       {view === 'leagueSetup' && (
         <LeagueSetup
+          key={leagueOpens}
           initialPreset={initialLeaguePreset}
           onCancel={() => {
             setInitialLeaguePreset(null);
@@ -1141,11 +1615,34 @@ export default function App() {
 
       {view === 'scrambleSetup' && (
         <ScrambleSetup
-          onCancel={() => goTo('home')}
+          event={setupEvent}
+          onCancel={() => {
+            if (setupEvent?.code) {
+              setEventCode(setupEvent.code);
+              setSetupEvent(null);
+              goTo('event');
+            } else if (setupEvent) {
+              setEventDraft({
+                name: setupEvent.name,
+                format: setupEvent.format,
+                minDrives: setupEvent.minDrives,
+                pots: setupEvent.pots,
+              });
+              setSetupEvent(null);
+              goTo('eventSetup');
+            } else {
+              goTo('home');
+            }
+          }}
           onStart={(r) => {
             setPlayBack('home');
             load(r);
             persistRound(r);
+            setSetupEvent(null);
+            setEventDraft(null);
+            setEventError(null);
+            setEventReady(null);
+            if (r.event) void linkEvent(r);
             nav.replace('play');
           }}
         />
@@ -1164,14 +1661,26 @@ export default function App() {
             )
           }
           onEvent={eventFromCard}
+          linkingEvent={linkingEventId === round.id}
         />
       )}
 
       {view === 'eventSetup' && (
         <EventSetup
-          onCancel={() => goTo('home')}
-          onNext={(event) => startNew(event)}
-          onOpenCode={openEvent}
+          initial={eventDraft}
+          onCancel={() => {
+            setEventDraft(null);
+            goTo('home');
+          }}
+          onNext={(event) => {
+            setEventDraft(event);
+            if (event.format === 'scramble') startNewScramble(event);
+            else startNew(event);
+          }}
+          onOpenCode={(code) => {
+            setEventDraft(null);
+            openEvent(code);
+          }}
         />
       )}
 
@@ -1189,14 +1698,18 @@ export default function App() {
             load(myEventRound);
             goTo(myEventRound.status === 'finished' ? 'results' : 'play');
           }}
-          onJoin={(info) =>
-            startNew({
+          onJoin={(info) => {
+            const next: SetupEvent = {
               name: info.name,
+              ...(info.format === 'scramble' ? { format: 'scramble' } : {}),
+              ...(info.minDrives ? { minDrives: info.minDrives } : {}),
               pots: info.pots,
               code: info.code,
               template: eventTemplate(info),
-            })
-          }
+            };
+            if (info.format === 'scramble') startNewScramble(next);
+            else startNew(next);
+          }}
           onStartOwn={() => startNew()}
           onLinkMine={() => {
             if (myEventRound) void linkEvent(myEventRound);
@@ -1245,8 +1758,172 @@ export default function App() {
       )}
           </Suspense>
         </ErrorBoundary>
+    </>
+  );
+
+  return (
+    <NavContext.Provider value={nav as Navigator<string>}>
+      {/* Under an arriving link the screens stay as they were, out of reach:
+          inert takes them out of the tab order and, with aria-hidden, out of
+          what a screen reader reads, while ArrivalLayer covers them. */}
+      <div className="app" inert={covered} aria-hidden={covered || undefined}>
+        {/* Mounted on web views so the service worker registers on every load,
+            and never mounted in native. */}
+        {!isNative() && (
+          <UpdatePrompt
+            suppressed={view === 'play' || incoming !== null}
+            idle={idle && incoming === null}
+            view={view}
+            linkWaiting={waitingLink !== null}
+            checkNow={checkNow}
+            onNoUpdate={(why) => {
+              if (!waitingLink) return;
+              dropLink();
+              const message =
+                navigator.onLine === false
+                  ? OFFLINE_LINK
+                  : why === 'failed'
+                    ? UNCHECKED_LINK
+                    : waitingLink.fallback;
+              if (message) setIncoming({ state: 'failed', message });
+              else dismiss();
+            }}
+          />
+        )}
+        {screensShown ? screens : <ErrorBoundary onResetHome={resetToHome}>{arrivingScreen()}</ErrorBoundary>}
       </div>
+      {incoming && screensShown && (
+        <ArrivalLayer step={incoming.state} currentScreen={currentScreen} onBack={backOut}>
+          <div className="app">
+            <ErrorBoundary onResetHome={resetToHome}>{arrivingScreen()}</ErrorBoundary>
+          </div>
+        </ArrivalLayer>
+      )}
     </NavContext.Provider>
+  );
+}
+
+/**
+ * An arriving link laid over the app's screens, which stay mounted under it.
+ *
+ * A modal <dialog>, for the same reasons Sheet is one, and one more: a sheet
+ * left open on the screen underneath is itself a modal dialog in the top
+ * layer, which nothing with a z-index can cover and which would make anything
+ * outside it inert. Opened after it, this one is on top, and the sheet waits
+ * under it as it was. App also marks the screens inert, for browsers and
+ * tools that do not take that from the dialog.
+ *
+ * Focus goes to the screen's heading, again whenever the link moves on to
+ * another step ("Opening round…" to the question about it), and on close back
+ * to where it was on the screen underneath — or that screen's heading, if that
+ * is gone — without scrolling: the page under the layer was never moved.
+ */
+function ArrivalLayer({
+  step,
+  currentScreen,
+  onBack,
+  children,
+}: {
+  step: string;
+  /** The screen under the layer, as App has it after the latest commit. */
+  currentScreen: () => ScreenShown;
+  /** Escape, or Android's Back gesture: the layer is closed as Back closes it. */
+  onBack: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  /** On screen, and not on its way out. */
+  const up = useRef(false);
+  /** Where focus was on the screen underneath when the link arrived. */
+  const returnTo = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    // Taken once. StrictMode runs this twice, and by the second time focus is
+    // in the heading below, or (the trial close having taken it out of the
+    // dialog) on <body>, which is nowhere to go back to.
+    const active = document.activeElement;
+    if (!returnTo.current && active instanceof HTMLElement && active !== document.body && !d.contains(active)) {
+      returnTo.current = active;
+    }
+    const openedOn = currentScreen();
+    up.current = true;
+    if (!d.open) d.showModal();
+    document.documentElement.classList.add('arrival-open');
+    return () => {
+      up.current = false;
+      document.documentElement.classList.remove('arrival-open');
+      if (d.open) d.close();
+      // After the commit, once the screens underneath are no longer inert.
+      // A choice that went to another screen (Open it, Save & open) leaves
+      // focus to App, which puts it on that screen's heading and so scrolls
+      // the screen to its top.
+      queueMicrotask(() => {
+        if (up.current) return;
+        const shown = currentScreen();
+        if (shown.view !== openedOn.view) return;
+        // The same view, showing something else (Results for the round the
+        // link opened, Golf League set up again from one): a new screen all
+        // the same, which App's focus on a view change does not see.
+        if (shown.key !== openedOn.key) {
+          document.querySelector<HTMLElement>('.app .screen h1')?.focus();
+          return;
+        }
+        const now = document.activeElement;
+        if (now && now !== document.body && now.isConnected) return;
+        const back = returnTo.current;
+        if (back?.isConnected) back.focus({ preventScroll: true });
+        // A control that cannot take focus now (disabled while a scan runs,
+        // say) leaves it on <body>: the screen's heading instead — or the
+        // sheet open over it, which leaves the heading out of reach.
+        if (!back || document.activeElement !== back) {
+          const sheet = document.querySelector<HTMLElement>('.app dialog.sheet-backdrop[open] .sheet');
+          (sheet ?? document.querySelector<HTMLElement>('.app .screen h1'))?.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [currentScreen]);
+
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    // The arrival screens are lazy, and on a cold cache the heading may be a
+    // frame behind the layer.
+    const focusHeading = () => {
+      const h = d.querySelector<HTMLElement>('h1');
+      h?.focus({ preventScroll: true });
+      return !!h;
+    };
+    if (focusHeading()) return;
+    const watch = new MutationObserver(() => {
+      if (focusHeading()) watch.disconnect();
+    });
+    watch.observe(d, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [step]);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="arrival-layer"
+      // Escape, and on Android the Back gesture, which goes to an open
+      // dialog before history: Back, closing the link. Not left to the dialog,
+      // which would close itself and leave App none the wiser.
+      onCancel={(e) => {
+        e.preventDefault();
+        if (up.current) onBack();
+      }}
+      // A browser may close a modal without a cancellable `cancel` (a second
+      // Escape, Android's Back). Back all the same. `up` is down once App
+      // has closed the layer itself, so a popstate and this cannot both act.
+      onClose={(e) => {
+        const d = e.currentTarget;
+        if (up.current && d.isConnected && !d.open) onBack();
+      }}
+    >
+      {children}
+    </dialog>
   );
 }
 

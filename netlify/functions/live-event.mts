@@ -22,10 +22,16 @@ function makeEventStore(context: Context): LiveEventStore {
       if (!entry?.data) return null;
       return { data: entry.data as LiveEventRecord, etag: entry.etag };
     },
-    async set(code, record, options) {
+    async getWithEtag(code) {
+      const entry = await store.getWithMetadata(code, { type: 'json', consistency: 'strong' });
+      if (!entry?.data) return null;
+      return { record: entry.data as LiveEventRecord, etag: entry.etag };
+    },
+    async set(code, record, optionsOrEtag) {
+      const onlyIfMatch = typeof optionsOrEtag === 'string' ? optionsOrEtag : optionsOrEtag?.onlyIfMatch;
       const res = await store.setJSON(code, record, {
         metadata: { expiresAt: record.expiresAt, version: record.version },
-        ...(options?.onlyIfMatch ? { onlyIfMatch: options.onlyIfMatch } : {}),
+        ...(onlyIfMatch ? { onlyIfMatch } : {}),
       });
       return { modified: res.modified };
     },
@@ -66,5 +72,5 @@ export default (req: Request, context: Context) => {
 
 export const config: Config = {
   path: ['/api/live-event', '/api/live-event/:code'],
-  rateLimit: { windowLimit: 60, windowSize: 60, aggregateBy: ['ip', 'domain'] },
+  rateLimit: { windowLimit: 180, windowSize: 60, aggregateBy: ['ip', 'domain'] },
 };

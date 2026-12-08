@@ -3,7 +3,8 @@ import { GAMES, activeResults } from '../games';
 import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
 import { computeSettlement, formatMoney, formatSignedMoney, STAKE_UNIT } from '../games/settlement';
 import { MAX_MEMBERS, MAX_TEAMS, MIN_MEMBERS } from '../games/scramble';
-import { COPY } from './content';
+import { CHANNEL_URL } from '../videos';
+import { COPY, type PageVideo } from './content';
 import { EXAMPLES, type Example } from './examples';
 import {
   CALCULATOR_PATH,
@@ -107,6 +108,7 @@ export function siteFooter(): string {
       <a href="${GAMES_INDEX_PATH}">Rules</a>
       <a href="${CALCULATOR_PATH}">Calculator</a>
       <a href="/privacy.html">Privacy</a>
+      <a href="${CHANNEL_URL}" rel="noopener">YouTube</a>
       <a href="https://github.com/thetechjam/trunk-golf" rel="noopener">Source</a>
     </nav>
   </div>
@@ -191,6 +193,69 @@ export function rulesParagraphs(text: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < sentences.length; i += 2) out.push(sentences.slice(i, i + 2).join(' '));
   return out;
+}
+
+// --- A rules video ---------------------------------------------------------
+
+/** The only host a rules page ever frames, and only after a tap. Must match frame-src in netlify.toml. */
+export const VIDEO_FRAME_ORIGIN = 'https://www.youtube-nocookie.com';
+export const videoWatchUrl = (id: string): string => `https://youtu.be/${id}`;
+export const videoEmbedUrl = (id: string): string => `${VIDEO_FRAME_ORIGIN}/embed/${id}?autoplay=1&rel=0`;
+
+/**
+ * The poster's look: the picture filling the frame and a gold play button on
+ * it. Inline, because this document has no address of its own to link a
+ * stylesheet from, and the CSP allows inline styles (never inline scripts).
+ */
+const POSTER_STYLE = [
+  'html,body{height:100%;margin:0;background:#0b3d2e}',
+  'a{display:block;position:relative;height:100%}',
+  'img{display:block;width:100%;height:100%;object-fit:cover}',
+  'span{position:absolute;inset:0;margin:auto;width:76px;height:76px;border-radius:50%;background:rgba(7,42,32,.86);border:3px solid #e7b53c}',
+  'span::after{content:"";position:absolute;left:29px;top:21px;border-style:solid;border-width:16px 0 16px 26px;border-color:transparent transparent transparent #e7b53c}',
+  'a:focus-visible span{outline:4px solid #fff;outline-offset:4px}',
+].join('');
+
+/**
+ * The document inside the frame before the tap: a link around the poster.
+ * Unescaped HTML; videoFigure escapes it once more as the srcdoc value.
+ *
+ * The link is the whole play button and needs no script: tapping it
+ * navigates the frame itself to YouTube's player, which starts playing.
+ * Until then the only file this loads is the poster, from this site.
+ */
+export function videoPosterDoc(video: PageVideo): string {
+  const { src, width, height } = video.poster;
+  return (
+    `<!doctype html><html lang="en"><meta charset="utf-8"><title>Play the video</title>` +
+    `<style>${POSTER_STYLE}</style>` +
+    `<a href="${esc(videoEmbedUrl(video.id))}" aria-label="${esc(`Play the video: ${video.title}`)}">` +
+    `<img src="${esc(src)}" width="${esc(String(width))}" height="${esc(String(height))}" alt=""><span></span></a></html>`
+  );
+}
+
+/**
+ * The figure: the frame and its caption.
+ *
+ * - No `src` on the frame, ever: with one, the browser would contact YouTube
+ *   as the page loads, before anybody asked to watch anything. `srcdoc` holds
+ *   the poster instead, and only a tap on it leaves this site.
+ * - The `allow` list names the player's origin. A `srcdoc` frame's default
+ *   `allow` target is this site, so a bare `allow="autoplay"` would not reach
+ *   the player the frame navigates to (picture-in-picture was refused that way).
+ * - `referrerpolicy`: YouTube's player refuses to play when it gets no
+ *   referrer, so the frame sends this site's origin: the same policy the
+ *   site's Referrer-Policy header (netlify.toml) sets everywhere else.
+ *
+ * The caption's plain link is for a browser that shows no frame at all.
+ */
+export function videoFigure(video: PageVideo): string {
+  const o = VIDEO_FRAME_ORIGIN;
+  const allow = `autoplay ${o}; encrypted-media ${o}; picture-in-picture ${o}; fullscreen ${o}`;
+  return `<figure class="video">
+<iframe class="video-frame" title="${esc(`Video: ${video.title}`)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="${esc(allow)}" srcdoc="${esc(videoPosterDoc(video))}"></iframe>
+<figcaption>${esc(video.caption)} Nothing loads from YouTube until you tap play. <a href="${esc(videoWatchUrl(video.id))}" rel="noopener">Watch it on YouTube</a></figcaption>
+</figure>`;
 }
 
 const startLabel = (f: Format): string =>
@@ -336,6 +401,7 @@ export function renderGamePage(p: GamePage): string {
 <section aria-labelledby="rules">
 <h2 id="rules">The rules</h2>
 ${rulesParagraphs(f.rules).map((t) => `<p>${esc(t)}</p>`).join('\n')}
+${copy.video ? videoFigure(copy.video) : ''}
 </section>
 
 <section aria-labelledby="money">

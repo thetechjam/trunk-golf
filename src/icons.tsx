@@ -72,6 +72,7 @@ export const AwardTroubleArt = (props: IconProps) => <ArtImg file="award-trouble
 export const ModeTripArt = (props: IconProps) => <ArtImg file="mode-trip.webp" {...props} />;
 export const ModeScrambleArt = (props: IconProps) => <ArtImg file="mode-scramble.webp" {...props} />;
 export const ModeLeagueArt = (props: IconProps) => <ArtImg file="mode-league.webp" {...props} />;
+export const ModeEventArt = (props: IconProps) => <ArtImg file="mode-event.webp" {...props} />;
 
 /** Golf flag on its pole. */
 export const FlagIcon = ({ size = 18, className }: IconProps) => (

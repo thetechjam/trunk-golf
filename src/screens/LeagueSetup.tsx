@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { todayIso } from '../roundDate';
+import { useCovered } from '../cover';
 import type {
   Round,
   Player,
@@ -54,7 +55,9 @@ import { leagueHistory } from '../games/leagueHandicap';
 import { leagueCourseSummary } from '../setupSummary';
 import { buildRoster, type RosterEntry } from '../roster';
 import { wholeStrokes } from '../numberInput';
-import { ScanCard, SendRound, SettingsSheet } from '../lazyScreens';
+import { SendRound } from '../lazyScreens';
+import { ScanCard } from '../components/ScanCard';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { PillDeleteButton } from './setup/PlayersSection';
 
 interface Props {
@@ -190,6 +193,17 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   const [pastRounds] = useState<Round[]>(() => listRounds());
   const [courses, setCourses] = useState<SavedCourse[]>(() => listCourses());
   const [presets, setPresets] = useState<SavedLeaguePreset[]>(() => listLeaguePresets());
+  // Read again as an arriving link goes: it may have saved a course or a
+  // league setup while this screen stayed mounted under it.
+  const covered = useCovered();
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (wasCovered !== covered) {
+    setWasCovered(covered);
+    if (!covered) {
+      setCourses(listCourses());
+      setPresets(listLeaguePresets());
+    }
+  }
   const aliases = useMemo(() => getAliases(), []);
 
   const leagueNights = useMemo(
@@ -1100,9 +1114,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
               placeholder="Course name (e.g. Deerfield)"
             />
 
-            <Suspense fallback={null}>
-              <ScanCard courseName={course} onApply={loadFromScan} />
-            </Suspense>
+            <ScanCard courseName={course} onApply={loadFromScan} />
 
             <SavedCourseList
               courses={courses}
@@ -1350,16 +1362,14 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       </div>
 
       {showSettings && (
-        <Suspense fallback={null}>
-          <SettingsSheet
-            onClose={() => setShowSettings(false)}
-            screen="leagueSetup"
-            onDataChanged={() => {
-              setCourses(listCourses());
-              setPresets(listLeaguePresets());
-            }}
-          />
-        </Suspense>
+        <SettingsSheet
+          onClose={() => setShowSettings(false)}
+          screen="leagueSetup"
+          onDataChanged={() => {
+            setCourses(listCourses());
+            setPresets(listLeaguePresets());
+          }}
+        />
       )}
       {sendingCourse && (
         <Suspense fallback={null}>

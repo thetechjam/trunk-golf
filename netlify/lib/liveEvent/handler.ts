@@ -15,8 +15,9 @@ import { corsPreflightResponse, withCorsHeaders } from '../cors';
 export const EVENT_TTL_MS = 24 * 60 * 60 * 1000;
 /** Sixteen foursomes is a full shotgun; past that this is a tournament, not a game. */
 export const MAX_GROUPS = 16;
+/** Retry budget for concurrent group joins colliding on ETag compare-and-swap. */
+const MAX_CAS_RETRIES = 4;
 const MAX_BODY_BYTES = 16 * 1024;
-const MAX_CAS_RETRIES = 3;
 const MAX_BUY_IN = 1000;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[A-Z0-9]{6,12}$/;
@@ -36,6 +37,8 @@ const KEEP_ROUND_KEYS = [
   'id',
   'players',
   'scores',
+  'pickups',
+  'options',
   'status',
   'slope',
   'rating',
@@ -60,6 +63,10 @@ async function readEventEntry(
   code: string
 ): Promise<StoredEventEntry<LiveEventRecord> | null> {
   if (store.getWithMetadata) return store.getWithMetadata(code);
+  if (store.getWithEtag) {
+    const entry = await store.getWithEtag(code);
+    return entry ? { data: entry.record, etag: entry.etag } : null;
+  }
   const data = await store.get(code);
   return data ? { data } : null;
 }
@@ -102,20 +109,38 @@ function readHoles(v: unknown): EventHoleRecord[] | null {
   return new Set(out.map((h) => h.number)).size === out.length ? out : null;
 }
 
-const buyIn = (v: unknown): number | undefined =>
-  typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_BUY_IN
-    ? Math.round(v * 100) / 100
-    : undefined;
+type BuyInResult = { ok: true; value: number | undefined } | { ok: false; error: string };
 
-function readPots(v: unknown): EventPotsRecord {
-  if (!isObj(v)) return {};
+function readBuyIn(v: unknown): BuyInResult {
+  if (v === undefined || v === null || v === 0) return { ok: true, value: undefined };
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > MAX_BUY_IN) {
+    return { ok: false, error: `Buy-ins must be between $0 and $${MAX_BUY_IN.toLocaleString('en-US')}.` };
+  }
+  return { ok: true, value: Math.round(v * 100) / 100 };
+}
+
+function readPots(v: unknown): { ok: true; pots: EventPotsRecord } | { ok: false; error: string } {
+  if (v === undefined || v === null) return { ok: true, pots: {} };
+  if (!isObj(v)) return { ok: false, error: 'Invalid event pots.' };
   const pots: EventPotsRecord = {};
-  const skins = buyIn(v.skins);
-  const low = buyIn(v.low);
-  if (skins !== undefined) pots.skins = skins;
-  if (low !== undefined) pots.low = low;
+  const skins = readBuyIn(v.skins);
+  if (!skins.ok) return skins;
+  const low = readBuyIn(v.low);
+  if (!low.ok) return low;
+  if (skins.value !== undefined) pots.skins = skins.value;
+  if (low.value !== undefined) pots.low = low.value;
   if (v.net === true) pots.net = true;
-  return pots;
+  return { ok: true, pots };
+}
+
+function readFormat(v: unknown): { ok: true; format?: 'scramble' } | { ok: false; error: string } {
+  if (v === undefined || v === null || v === 'individual') return { ok: true };
+  if (v === 'scramble') return { ok: true, format: 'scramble' };
+  return { ok: false, error: 'Invalid event format.' };
+}
+
+function readMinDrives(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 18 ? v : undefined;
 }
 
 const finite = (v: unknown): number | undefined =>
@@ -211,8 +236,21 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
       if (!body.ok) return body.res;
       const name = cleanText(body.data.name, 60);
       const holes = readHoles(body.data.holes);
+      const pots = readPots(body.data.pots);
+      const fmt = readFormat(body.data.format);
       if (!name) return json({ error: 'An event needs a name.' }, 400);
       if (!holes) return json({ error: 'Invalid holes.' }, 400);
+      if (!pots.ok) return json({ error: pots.error }, 400);
+      if (!fmt.ok) return json({ error: fmt.error }, 400);
+
+      // Scramble events are always gross; strip `net` if sent.
+      const cleanPots: EventPotsRecord = fmt.format === 'scramble'
+        ? {
+            ...(pots.pots.skins !== undefined ? { skins: pots.pots.skins } : {}),
+            ...(pots.pots.low !== undefined ? { low: pots.pots.low } : {}),
+          }
+        : pots.pots;
+      const minDrives = fmt.format === 'scramble' ? readMinDrives(body.data.minDrives) : undefined;
 
       const course = cleanText(body.data.course, 80);
       const record: LiveEventRecord = {
@@ -222,9 +260,11 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
         updatedAt: ts,
         expiresAt: ts + EVENT_TTL_MS,
         name,
+        ...(fmt.format ? { format: fmt.format } : {}),
+        ...(minDrives !== undefined ? { minDrives } : {}),
         ...(course ? { course } : {}),
         holes,
-        pots: readPots(body.data.pots),
+        pots: cleanPots,
         groups: [],
       };
       const slope = finite(body.data.slope);
@@ -273,6 +313,7 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
       if (!live || live.expiresAt < ts) return json({ error: 'That live room has ended.' }, 404);
 
       const label = cleanText(body.data.label, 40);
+      const usesOptionsApi = !!store.getWithMetadata || !store.getWithEtag;
 
       for (let attempt = 0; attempt <= MAX_CAS_RETRIES; attempt += 1) {
         const entry = await readEventEntry(store, code);
@@ -304,12 +345,18 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
         };
 
         try {
-          const writeRes = await store.set(
-            code,
-            next,
-            entry.etag ? { onlyIfMatch: entry.etag } : undefined
-          );
-          if (writeRes && writeRes.modified === false) continue;
+          const onlyIfMatchArg = entry.etag
+            ? usesOptionsApi
+              ? { onlyIfMatch: entry.etag }
+              : entry.etag
+            : undefined;
+          const writeRes = await store.set(code, next, onlyIfMatchArg);
+          if (
+            writeRes === false ||
+            (typeof writeRes === 'object' && writeRes !== null && writeRes.modified === false)
+          ) {
+            continue;
+          }
           const pub = await toPublic(next, ts);
           return json(pub, 200, pub.syncTag ? { etag: pub.syncTag } : undefined);
         } catch (err) {

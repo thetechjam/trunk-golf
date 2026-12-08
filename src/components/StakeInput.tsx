@@ -6,6 +6,8 @@ interface Props {
   value: number | undefined;
   /** Called with a settleable amount only — always a stakeAmount() result. */
   onCommit: (amount: number) => void;
+  /** Optional upper cap (defaults to MAX_STAKE). */
+  max?: number;
   'aria-label'?: string;
 }
 
@@ -19,13 +21,13 @@ interface Props {
  * has focus, so two fields bound to the same stake (a game tile and the Money
  * row) always agree once neither is being typed in.
  */
-export function StakeInput({ value, onCommit, 'aria-label': ariaLabel }: Props) {
+export function StakeInput({ value, onCommit, max = MAX_STAKE, 'aria-label': ariaLabel }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       type="number"
       min={0}
-      max={MAX_STAKE}
+      max={max}
       inputMode="decimal"
       value={draft ?? value ?? ''}
       placeholder="0"
@@ -33,7 +35,7 @@ export function StakeInput({ value, onCommit, 'aria-label': ariaLabel }: Props) 
       onChange={(e) => {
         const raw = e.target.value;
         setDraft(raw);
-        const v = stakeAmount(raw);
+        const v = stakeAmount(raw, max);
         if (v != null) onCommit(v);
       }}
       onBlur={() => setDraft(null)}

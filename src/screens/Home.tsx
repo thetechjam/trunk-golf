@@ -19,14 +19,15 @@ import {
   ChartIcon,
   ModeScrambleArt,
   ModeTripArt,
-  TrophyIcon,
+  ModeEventArt,
 } from '../icons';
 import { KeepRoundsPrompt, keepRoundsPromptDue } from '../components/KeepRoundsPrompt';
 import { MovedNotice } from '../components/MovedNotice';
 import { BringRoundsOver } from '../components/BringRoundsOver';
 import { countsForStats } from '../stats';
 import { computeWrapped, wrappedYearDue } from '../wrapped';
-import { SettingsSheet, Walkthrough, WrappedSheet } from '../lazyScreens';
+import { Walkthrough, WrappedSheet } from '../lazyScreens';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { formatMoney } from '../games/settlement';
 
 /**
@@ -273,20 +274,18 @@ export function Home({
       )}
 
       {showSettings && (
-        <Suspense fallback={null}>
-          <SettingsSheet
-            onClose={() => setShowSettings(false)}
-            screen="home"
-            initialView={settingsView}
-            // A restore from this sheet used to leave "No rounds yet" on the
-            // screen behind it until the next navigation.
-            onDataChanged={() => {
-              setRounds(listRounds());
-              setNudgeKey((k) => k + 1);
-              setSurface(pickSurface());
-            }}
-          />
-        </Suspense>
+        <SettingsSheet
+          onClose={() => setShowSettings(false)}
+          screen="home"
+          initialView={settingsView}
+          // A restore from this sheet used to leave "No rounds yet" on the
+          // screen behind it until the next navigation.
+          onDataChanged={() => {
+            setRounds(listRounds());
+            setNudgeKey((k) => k + 1);
+            setSurface(pickSurface());
+          }}
+        />
       )}
     </div>
   );
@@ -374,9 +373,9 @@ function StartSomethingElse({ live, onNewTrip, onNewScramble, onNewLeague, onNew
             <MoreRow
               id="home-event-sub"
               label="Event"
-              icon={<TrophyIcon size={30} />}
+              icon={<ModeEventArt size={36} className="art-lift" />}
               name="Event"
-              sub="Several groups, one leaderboard and one skins pot."
+              sub="Several groups or scramble teams, one leaderboard and skins pot."
               onClick={onNewEvent}
             />
           )}

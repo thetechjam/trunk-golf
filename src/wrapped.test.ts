@@ -73,6 +73,28 @@ describe('computeWrapped', () => {
   });
 });
 
+describe('a year with a drinks round in it', () => {
+  // Bo takes all nine skins at ten drinks a skin, 90 drinks: added in as
+  // dollars they made Bo the Bank.
+  const drinks: Round = {
+    ...round('d', '2026-09-05', { Al: 5, Bo: 3 }),
+    options: { ...round('d', '2026-09-05', {}).options, stakes: { skins: 10 }, stakeMode: 'drinks' },
+  };
+
+  it('keeps every dollar figure to the cash rounds, so the Bank and Moved agree', () => {
+    const w = computeWrapped([...YEAR, drinks], 2026)!;
+    expect(w.rounds).toBe(4);
+    expect(w.moneyMoved).toBe(135);
+    expect(w.bank).toEqual({ name: 'Al', value: 45 });
+    expect(w.atm).toEqual({ name: 'Bo', value: -45 });
+    // The drinks round is not a money round between them either.
+    expect(w.rivalry).toMatchObject({ shared: 3, aWins: 2, bWins: 1 });
+    // The same card as the year without it, but for the round count.
+    expect(wrappedRows(w)).toEqual(wrappedRows(computeWrapped(YEAR, 2026)!));
+    expect(wrappedTotals(w).map((t) => `${t.n} ${t.label}`)).toEqual(['4 Rounds', '36 Holes', '$135 Moved']);
+  });
+});
+
 describe('wrappedYearDue', () => {
   it('offers this year from mid-November and last year through January', () => {
     expect(wrappedYearDue(YEAR, new Date(2026, 10, 14))).toBeNull();

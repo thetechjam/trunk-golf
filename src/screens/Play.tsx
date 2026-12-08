@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import type { BbbClaims, JunkClaims, Round, WolfChoice } from '../types';
-import { computeSettlement } from '../games/settlement';
+import { computeSettlement, moneyBoardTitle } from '../games/settlement';
 import { leagueMaxScoreFor, pickedUp } from '../games/league';
 import { canEditGames, setFirstNightHandicap } from '../games/roundEdits';
 import { Leaderboard } from '../components/Leaderboard';
@@ -24,7 +24,8 @@ import { useWakeLock } from '../useWakeLock';
 import { GearIcon, PencilIcon } from '../icons';
 import { EditHandicaps } from '../components/EditHandicaps';
 import { EditGames } from '../components/EditGames';
-import { LiveRoomSheet, SendRound, SettingsSheet } from '../lazyScreens';
+import { LiveRoomSheet, SendRound } from '../lazyScreens';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { stampScoreDiff, useLiveSync } from '../liveSync';
 import {
   cellState,
@@ -77,9 +78,11 @@ interface Props {
    * round is not on it yet, tries again to put it there.
    */
   onEvent?: () => void;
+  /** True while the round is actively creating/joining its event board. */
+  linkingEvent?: boolean;
 }
 
-export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
+export function Play({ round, onChange, onFinish, onExit, onEvent, linkingEvent = false }: Props) {
   // Resume where scoring left off, not on hole 1.
   const [idx, setIdx] = useState(() => resumeHole(round));
   // A finished round opens on the scorecard — you're reviewing, not scoring.
@@ -443,7 +446,8 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
   // means anything, so no card asking for one.
   const showMoney = !round.options.league && !(scramble && round.players.length < 2);
   const jumpTargets = [
-    ...(showMoney ? [{ id: 'board-money', label: 'Money' }] : []),
+    // Named as the card it jumps to names itself (MoneyBoard).
+    ...(showMoney ? [{ id: 'board-money', label: moneyBoardTitle(round) }] : []),
     ...results.map((r) => ({ id: `board-${r.gameType}`, label: r.title })),
     ...(scramble ? [{ id: TEE_SHOTS_ID, label: 'Tee shots' }] : []),
   ];
@@ -485,12 +489,15 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
             {round.event && onEvent && (
               <button
                 type="button"
-                className={`live-pill event-pill${round.event.code ? ' active' : ' offline'}`}
+                className={`live-pill event-pill${round.event.code ? ' active' : linkingEvent ? '' : ' offline'}`}
+                aria-busy={linkingEvent || undefined}
                 onClick={onEvent}
                 aria-label={
                   round.event.code
                     ? `${round.event.name} event board`
-                    : `${round.event.name}: not on the event board yet. Try again`
+                    : linkingEvent
+                      ? `${round.event.name}: connecting to the event board`
+                      : `${round.event.name}: not on the event board yet. Try again`
                 }
               >
                 Event
@@ -790,23 +797,21 @@ export function Play({ round, onChange, onFinish, onExit, onEvent }: Props) {
       </div>
 
       {showSettings && (
-        <Suspense fallback={null}>
-          <SettingsSheet
-            onClose={closeSettings}
-            screen="play"
-            round={round}
-            // Only while the round is live: handing over a finished card is what
-            // the Send button on Results is for, and it says something different.
-            onHandOver={
-              round.status === 'finished'
-                ? undefined
-                : () => {
-                    closeSettings();
-                    setHandingOver(true);
-                  }
-            }
-          />
-        </Suspense>
+        <SettingsSheet
+          onClose={closeSettings}
+          screen="play"
+          round={round}
+          // Only while the round is live: handing over a finished card is what
+          // the Send button on Results is for, and it says something different.
+          onHandOver={
+            round.status === 'finished'
+              ? undefined
+              : () => {
+                  closeSettings();
+                  setHandingOver(true);
+                }
+          }
+        />
       )}
 
       {showLive && (

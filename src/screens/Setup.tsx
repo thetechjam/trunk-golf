@@ -21,10 +21,11 @@ import {
 import { notSavedReason } from '../notSaved';
 import { SetupRow } from '../components/SetupRow';
 import { TripPicker } from '../components/TripPicker';
-import { activeTrip, listTrips } from '../trips';
+import { activeTrip, findTrip, listTrips, tripMeta } from '../trips';
 import { courseSummary, holesSummary, gamesSummary, gamesStakes, eventPotsSummary } from '../setupSummary';
 import { buildRoster, lastCrew, isFirstEverRound, type RosterEntry, placePlayer } from '../roster';
-import { SendRound, SettingsSheet } from '../lazyScreens';
+import { SendRound } from '../lazyScreens';
+import { SettingsSheet } from '../components/SettingsSheet';
 import { GearIcon } from '../icons';
 import { nameKey, nearMatches, resolveName, peopleOn } from '../people';
 import { lastSetup, lastSetupFor } from '../lastSetup';
@@ -133,12 +134,15 @@ export function Setup({
   const [allowanceByGame, setAllowanceByGame] = useState<Partial<Record<GameType, number>>>(
     () => (useEventDefaults ? {} : remembered?.allowanceByGame ?? {})
   );
+  // In an event, the whole-field leaderboard & pots are already the main
+  // action — start the group cleanly with optional side games empty (falling
+  // back to unstaked Stroke Play on start) rather than carrying over private stakes.
   const [games, setGames] = useState<GameType[]>(() =>
     game ? [game] : useEventDefaults ? [] : remembered?.games ?? ['skins']
   );
   const [options, setOptions] = useState(() => {
     const o = useEventDefaults
-      ? { ...DEFAULT_OPTIONS }
+      ? { ...DEFAULT_OPTIONS, stakes: {} }
       : { ...DEFAULT_OPTIONS, ...(remembered?.options ?? {}) };
     // A round saved before the multiplier fields were checked can carry a 0,
     // a negative or a fraction; last time is remembered, not its typos.
@@ -200,7 +204,7 @@ export function Setup({
   const [trip, setTrip] = useState<RoundTrip | null>(() => {
     if (initialTrip) return initialTrip;
     const t = activeTrip(savedRounds);
-    return t ? { id: t.id, name: t.name } : null;
+    return t ? tripMeta(t) : null;
   });
   // The trip block: a single quiet line (or "On the … trip") until asked for,
   // then the picker for the rest of the visit, so the chips show the choice.
@@ -226,7 +230,10 @@ export function Setup({
   // this session must not reshuffle the screen underneath the user.
   // Open too when a rules page sent the user here for one game: the stake is
   // the next thing they will want, and it lives in that row.
+  // When creating a new event, expand Course so the organizer confirms the
+  // card that will become immutable for every group that joins.
   const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
+    course: Boolean(event && !event.template),
     games: isFirstEverRound(savedRounds) || game != null,
   }));
 
@@ -286,6 +293,9 @@ export function Setup({
   const crew = lastCrew(savedRounds);
   const roster = buildRoster(savedRounds);
 
+  const eventNet = Boolean(event?.pots.net);
+  const courseLocked = Boolean(event?.template);
+
   /** Applies a parsed natural-language quick setup prompt onto the form. */
   const applyQuickSetup = (parsed: ParsedRoundSetup) => {
     setDirty(true);
@@ -333,14 +343,14 @@ export function Setup({
       }));
     }
 
-    if (parsed.holeCount !== undefined) {
+    if (!courseLocked && parsed.holeCount !== undefined) {
       dispatch({ type: 'holeCount', count: parsed.holeCount });
       if (parsed.holeCount === 9 && parsed.nine) {
         dispatch({ type: 'nine', nine: parsed.nine });
       }
     }
 
-    if (parsed.course) {
+    if (!courseLocked && parsed.course) {
       const targetName = parsed.course;
       const seq = ++quickLookupSeq.current;
       const ctrl = new AbortController();
@@ -474,13 +484,14 @@ export function Setup({
   // a collapsed row is not a place a warning can live.
   //
   // Only when an Index could matter: some selected game uses handicaps and
-  // has not had net scoring switched off. Otherwise the missing slope costs
-  // nothing and the warning is noise.
-  const showNet = games.some(usesHandicap) || Boolean(event?.pots.net);
-  // Quota has no gross/net choice and always spends the handicap.
+  // has not had net scoring switched off, or the event's pots are scored net.
+  // Otherwise the missing slope costs nothing and the warning is noise.
+  const showNet = eventNet || games.some(usesHandicap);
+  // Quota has no gross/net choice and always spends the handicap; a net event
+  // always spends handicaps on the field board too.
   const netMatters =
-    games.some((g) => usesHandicap(g) && (!canScoreNet(g) || netByGame[g] !== false)) ||
-    Boolean(event?.pots.net);
+    eventNet ||
+    games.some((g) => usesHandicap(g) && (!canScoreNet(g) || netByGame[g] !== false));
   const indexWaiting =
     !rated &&
     showNet &&
@@ -493,19 +504,23 @@ export function Setup({
   // Strokes that land on particular holes, and no hole has a stroke index to
   // say which: they fall in hole order (games/handicap.ts strokeIndexMap). A
   // net stroke-play total is the same whichever holes they fall on, so it
-  // alone does not count. A partial or broken set has its own note.
+  // alone does not count. A net event always scores field skins per hole, so
+  // stroke indexes matter there too. A partial or broken set has its own note.
   const strokesPerHole =
-    games.some(
-      (g) =>
-        g !== 'strokePlay' &&
-        usesHandicap(g) &&
-        (!canScoreNet(g) || netByGame[g] !== false)
-    ) &&
+    (eventNet ||
+      games.some(
+        (g) =>
+          g !== 'strokePlay' &&
+          usesHandicap(g) &&
+          (!canScoreNet(g) || netByGame[g] !== false)
+      )) &&
     namedPlayers.some((p) => (p.handicap ?? 0) !== 0 || (rated && p.index != null));
   // Indexes still exactly in hole order count as not set: opening the
   // stroke-index editor seeds 1..N, which places the strokes no differently
   // from having none, so the note stays until an index is actually changed.
+  // Suppressed when joining an event whose card is locked.
   const showCourseNudge =
+    !courseLocked &&
     strokesPerHole &&
     cs.holes.every((h, i) => typeof h.strokeIndex !== 'number' || h.strokeIndex === i + 1);
   const fixCourse = () => {
@@ -640,6 +655,18 @@ export function Setup({
     const effectiveGames: GameType[] = event && games.length === 0 ? ['strokePlay'] : games;
     const effectiveOptions = event && games.length === 0 ? { ...options, stakes: {} } : options;
 
+    // The trip's paid marks and cup as they are stored now, never as this
+    // screen last read them: another tab or a restore may have marked,
+    // cleared or turned something off since, and the new round, as the
+    // trip's newest, is the one the trip reads them from. A trip not in
+    // storage (being named now, or removed meanwhile) is its id and name.
+    const savedTrip = trip ? findTrip(listRounds(), trip.id) : null;
+    const tripOn: RoundTrip | null = savedTrip
+      ? tripMeta(savedTrip)
+      : trip
+        ? { id: trip.id, name: trip.name.trim() }
+        : null;
+
     const round: Round = {
       id: uid(),
       course: cs.course.trim() || undefined,
@@ -666,7 +693,7 @@ export function Setup({
       scores: {},
       wolf: {},
       presses: [],
-      ...(trip ? { trip } : {}),
+      ...(tripOn ? { trip: tripOn } : {}),
       ...(event
         ? { event: { name: event.name, pots: event.pots, ...(event.code ? { code: event.code } : {}) } }
         : {}),
@@ -812,7 +839,8 @@ export function Setup({
         <SetupRow
           label="Course"
           summary={courseSummary(cs.course)}
-          open={!!openRows.course}
+          open={!courseLocked && !!openRows.course}
+          locked={courseLocked}
           onToggle={() => toggleRow('course')}
         >
           <CourseSection
@@ -927,7 +955,8 @@ export function Setup({
         <SetupRow
           label="Holes & pars"
           summary={holesSummary(cs.holes)}
-          open={!!openRows.holes}
+          open={!courseLocked && !!openRows.holes}
+          locked={courseLocked}
           onToggle={() => toggleRow('holes')}
         >
           <HolesSection
@@ -1006,18 +1035,24 @@ export function Setup({
       </datalist>
 
       {showSettings && (
-        <Suspense fallback={null}>
-          <SettingsSheet
-            onClose={() => setShowSettings(false)}
-            screen="setup"
-            // A restore from here brings courses and past players; the saved
-            // course list and the recall chips read them again.
-            onDataChanged={() => {
-              reloadCourses();
-              setSavedRounds(listRounds());
-            }}
-          />
-        </Suspense>
+        <SettingsSheet
+          onClose={() => setShowSettings(false)}
+          screen="setup"
+          // A restore from here brings courses and past players; the saved
+          // course list and the recall chips read them again.
+          onDataChanged={() => {
+            reloadCourses();
+            const fresh = listRounds();
+            setSavedRounds(fresh);
+            // A restore can change the chosen trip's paid marks and cup; the
+            // round would otherwise start with the ones from before it. A
+            // trip being named right now is in no saved round and stays.
+            setTrip((cur) => {
+              const saved = cur && findTrip(fresh, cur.id);
+              return saved ? tripMeta(saved) : cur;
+            });
+          }}
+        />
       )}
 
       {sendingCourse && (

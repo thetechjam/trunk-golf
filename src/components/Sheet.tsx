@@ -1,7 +1,8 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { XIcon } from '../icons';
 import { useNav } from '../navigation';
+import { useCovered } from '../cover';
 
 interface Props {
   title: string;
@@ -124,6 +125,32 @@ function popStandaloneSheet(id: number) {
 }
 
 /**
+ * How many sheets are mounted, for anything outside them that has to know
+ * whether one is up. Kept apart from `scrollLocks` on purpose: that one is
+ * about a class on <html>, this one is a question other code asks, and the
+ * update prompt asks it before applying a new build without a tap — a sheet
+ * holds a question or something half typed, and a reload would drop it.
+ */
+let openSheets = 0;
+const sheetWatchers = new Set<() => void>();
+const sheetsChanged = () => sheetWatchers.forEach((fn) => fn());
+const watchSheets = (fn: () => void) => {
+  sheetWatchers.add(fn);
+  return () => {
+    sheetWatchers.delete(fn);
+  };
+};
+
+/** True while any Sheet is mounted, including during its exit. */
+export function useAnySheetOpen(): boolean {
+  return useSyncExternalStore(
+    watchSheets,
+    () => openSheets > 0,
+    () => false
+  );
+}
+
+/**
  * Bottom sheet: scrim, Escape to dismiss, focus moved in on open.
  *
  * It is a real `<dialog>` opened with showModal(), which is what makes its
@@ -154,6 +181,18 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
   const closingRef = useRef(false);
   // Read through a ref so close() keeps one identity and the touch handlers
   // see the current value without re-subscribing.
+  /**
+   * An arriving link is laid over the screen this sheet is on. Opened now,
+   * the sheet would go into the top layer above the link and make it inert,
+   * while the screen it belongs to is inert under the link: nothing on the
+   * page could be reached. So a sheet that mounts then waits, closed, and
+   * opens once the link is gone. One already open stays as it is, under it.
+   */
+  const covered = useCovered();
+  const coveredRef = useRef(covered);
+  useLayoutEffect(() => {
+    coveredRef.current = covered;
+  }, [covered]);
   const lockedRef = useRef(locked);
   useLayoutEffect(() => {
     lockedRef.current = locked;
@@ -197,24 +236,46 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
     if (!d) return;
     // `if (!d.open)`: StrictMode invokes this twice, and showModal() on an
     // already-open dialog throws InvalidStateError.
-    if (!d.open) d.showModal();
+    if (!d.open && !covered) d.showModal();
     // showModal() alone does not reliably stop the page behind from scrolling,
     // and a short sheet over a long Setup screen chains its scroll straight
     // through to the page: the sheet holds still while the world moves under it.
     if (scrollLocks++ === 0) document.documentElement.classList.add('sheet-open');
-    const id = nav ? nav.pushSheet(closeFromBack) : pushStandaloneSheet(closeFromBack);
-    sheetIdRef.current = id;
+    if (!covered) {
+      const id = nav ? nav.pushSheet(closeFromBack) : pushStandaloneSheet(closeFromBack);
+      sheetIdRef.current = id;
+    }
+    openSheets += 1;
+    sheetsChanged();
     return () => {
       if (--scrollLocks === 0) document.documentElement.classList.remove('sheet-open');
+      openSheets -= 1;
+      sheetsChanged();
       clearTimeout(exitTimer.current);
-      if (sheetIdRef.current === id) {
+      const id = sheetIdRef.current;
+      if (id !== null) {
         sheetIdRef.current = null;
         if (nav) nav.popSheet(id);
         else popStandaloneSheet(id);
       }
       if (d.open) d.close();
     };
+    // Mount only; `covered` is read here for the first open, and the effect
+    // below opens a sheet that had to wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, closeFromBack]);
+
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!d || covered || closingRef.current) return;
+    if (!d.open) {
+      d.showModal();
+      panel.current?.focus({ preventScroll: true });
+    }
+    if (sheetIdRef.current === null) {
+      sheetIdRef.current = nav ? nav.pushSheet(closeFromBack) : pushStandaloneSheet(closeFromBack);
+    }
+  }, [covered, nav, closeFromBack]);
 
   /**
    * Put focus at the top of the panel, on open and again whenever the sheet
@@ -353,10 +414,13 @@ export function Sheet({ title, onClose, children, locked = false }: Props) {
       // A browser may close a modal on a repeated Escape without asking via
       // `cancel` first. While locked, put it straight back: a closed dialog
       // is display: none, and the sheet would be hiding what it is held open
-      // to show.
+      // to show. Not with a link laid over the screen, where it would go
+      // above the link; the effect above opens it again when the link goes.
       onClose={(e) => {
         const d = e.currentTarget;
-        if (lockedRef.current && !closingRef.current && d.isConnected && !d.open) d.showModal();
+        if (lockedRef.current && !closingRef.current && !coveredRef.current && d.isConnected && !d.open) {
+          d.showModal();
+        }
       }}
       // A click on the scrim lands on the dialog itself; one inside the sheet
       // lands on a descendant. Comparing target to currentTarget is what

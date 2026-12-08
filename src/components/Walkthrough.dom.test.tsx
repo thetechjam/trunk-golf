@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { Walkthrough } from './Walkthrough';
+import { PROMO_VIDEO_URL } from '../videos';
 
 /**
  * "How Trunk works": three cards from "New here?" on an empty Home, moved by
@@ -137,7 +138,7 @@ describe('Walkthrough', () => {
     setup();
     for (let i = 0; i < 3; i++) {
       const link = screen.getByRole('link', { name: 'Watch the 80-second video ↗' });
-      expect(link.getAttribute('href')).toBe('https://youtu.be/bUL6qcGF6XI');
+      expect(link.getAttribute('href')).toBe(PROMO_VIDEO_URL);
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
       if (i < 2) next();
