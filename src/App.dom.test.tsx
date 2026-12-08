@@ -142,6 +142,36 @@ describe('App navigation', () => {
     expect(onHome()).toBe(true);
   });
 
+  it('opens each new screen at its top, and leaves the scroll alone for a sheet', async () => {
+    // The screen heading is in the pinned header, so focusing it no longer
+    // scrolls anything: a screen opened from halfway down the last one used to
+    // open halfway down too.
+    seed([round()]);
+    const user = userEvent.setup();
+    render(<App />);
+    try {
+      window.scrollTo(0, 400);
+      expect(window.scrollY).toBe(400);
+      await user.click(screen.getByText('Test Links'));
+      await screen.findByRole('button', { name: 'Finish' });
+      await waitFor(() => expect(window.scrollY).toBe(0));
+
+      // A sheet opens over the screen where it is.
+      window.scrollTo(0, 300);
+      await user.click(screen.getByRole('button', { name: 'Share live link' }));
+      expect(await screen.findByRole('dialog')).toBeTruthy();
+      expect(window.scrollY).toBe(300);
+
+      // And Back is a screen change like any other.
+      await goBack();
+      await goBack();
+      await waitFor(() => expect(onHome()).toBe(true));
+      expect(window.scrollY).toBe(0);
+    } finally {
+      window.scrollTo(0, 0);
+    }
+  });
+
   it('takes a saved round straight to Play, and back out again', async () => {
     seed([round()]);
     const user = userEvent.setup();

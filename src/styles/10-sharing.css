@@ -149,7 +149,9 @@
    short question and reads better narrow. */
 .screen.arriving.arriving-wide {
   min-height: 0;
-  padding-top: 24px;
+  /* Below the status bar, which the arrival layer runs under as the page
+     does; see .screen's own padding. */
+  padding-top: calc(24px + env(safe-area-inset-top));
   justify-content: flex-start;
 }
 

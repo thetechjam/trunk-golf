@@ -1729,6 +1729,16 @@ describe('live game eligibility, Estimate HCP selector, Quick Setup feedback, an
       await user.click(screen.getByRole('button', { name: 'Back' }));
       expect(onCancel).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('alert').textContent).toContain('Discard your changes');
+      // Back is in the pinned header, so the prompt can open above the fold:
+      // focus goes into it, on the answer that loses nothing.
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
+      // Tapped again with the prompt already open (say, scrolled away): still one
+      // prompt, and focus is back on it rather than nothing happening.
+      (document.querySelector('.course-search input') as HTMLElement).focus();
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
       await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
       expect(onCancel).toHaveBeenCalledTimes(2);
 

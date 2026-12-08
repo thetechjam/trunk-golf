@@ -146,6 +146,11 @@
   /* Width of each pinned scorecard total column (Tot, +/−). Fits "118" and
      "+35" at 0.85rem tabular-nums with 4px side padding. */
   --sc-total-w: 46px;
+  /* Height of a screen header once it is pinned (.bar in 04-layout.css): the
+     44px header buttons plus its 6px of padding above and 2px below. Whatever
+     sticks or lands beneath the header offsets by this, under the status bar
+     inset. 0 in a short landscape, where the header is not pinned. */
+  --bar-pinned-h: 52px;
   /* Scoring mix (Stats): diverging out from par, greens under and reds over.
      Lightness moves away from the grey midpoint by roughly equal steps on
      each arm (OKLab L .47/.65 · .84 · .72/.55), so the order reads without
@@ -279,6 +284,44 @@ body {
   background-size: 420px 420px;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+}
+/* A solid strip behind the iPhone status bar. The page is viewport-fit=cover
+   with a black-translucent status bar, so anything scrolled up past the clock
+   was blurred and faded there rather than hidden — the screen header most of
+   all, which read as Back and Finish dissolving into the top of the phone.
+   Zero height wherever there is no inset. One layer above the pinned header
+   (z-index 4), so nothing on the page outranks it; sheets are in the top
+   layer and still paint over it.
+   Where there is an inset it reaches 1px further, over the top of the pinned
+   header's padding (the same colour), so a fractional inset cannot leave a
+   hairline of the page showing between the two. min() keeps that extra pixel
+   at 0 without an inset, where it would be a line across the top. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top) + min(1px, env(safe-area-inset-top)));
+  background: var(--bg);
+  pointer-events: none;
+  z-index: 5;
+}
+/* The banners that can open the page above the screen (Not saved, Sample
+   round, the link and event notices) would sit under that strip, so
+   whichever comes first steps down by the inset. Only the first: any after
+   it are already clear. On the web the update prompt's live region always
+   comes first; it holds .update-banner, which steps down by itself, so a
+   banner after it counts as first only while it is empty. The .unsaved
+   inside a screen (History, Stats, a trip) is below the screen's own
+   padding and not matched here. */
+.app > .sample-banner:first-child,
+.app > .update-live:empty + .sample-banner {
+  margin-top: calc(8px + env(safe-area-inset-top));
+}
+.app > .unsaved:first-child,
+.app > .update-live:empty + .unsaved {
+  margin-top: calc(12px + env(safe-area-inset-top));
 }
 
 /* A flex column so the screen inside it can be told to fill the viewport. It

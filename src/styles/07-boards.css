@@ -4,8 +4,10 @@
    lands on keep a scroll margin so the row does not cover their titles. */
 .board-jump {
   position: sticky;
-  /* Under the status bar, not behind it: the page is viewport-fit=cover. */
-  top: env(safe-area-inset-top);
+  /* Directly beneath the pinned screen header, which itself sits under the
+     status bar (the page is viewport-fit=cover). At the inset alone it would
+     slide under the header and vanish. */
+  top: calc(env(safe-area-inset-top) + var(--bar-pinned-h));
   z-index: 2;
   display: flex;
   gap: 6px;
@@ -40,8 +42,11 @@
   border-color: var(--green-600);
   color: #fff;
 }
+/* The chip row's height (44px chips + 16px padding). The pinned header and the
+   status bar inset above it are already reserved by html's scroll-padding-top
+   (04-layout.css), which a jump's scrollIntoView adds this to. */
 .board {
-  scroll-margin-top: calc(60px + env(safe-area-inset-top));
+  scroll-margin-top: 60px;
 }
 .boards {
   display: flex;

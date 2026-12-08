@@ -20,6 +20,7 @@ import { useCourse } from './setup/useCourse';
 import { courseStateFromRound } from './setup/courseState';
 import { CourseSection, HolesSection } from './setup/CourseSection';
 import type { SetupEvent } from './Setup';
+import { revealDiscardPrompt } from '../reveal';
 
 interface Props {
   onCancel: () => void;
@@ -96,7 +97,10 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
   const [tried, setTried] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [confirmBack, setConfirmBack] = useState(false);
+  // How many times Back has asked to leave with unsaved edits; 0 = the prompt is shut.
+  // Keyed on the count, so another tap remounts the prompt and brings it back into
+  // view (and focus) if it has been scrolled away under the pinned header.
+  const [confirmBack, setConfirmBack] = useState(0);
   const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
     course: Boolean(event && !event.template),
   }));
@@ -270,7 +274,7 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
       <header className="bar">
         <button
           className="btn-ghost icon back"
-          onClick={() => (dirty ? setConfirmBack(true) : onCancel())}
+          onClick={() => (dirty ? setConfirmBack((n) => n + 1) : onCancel())}
           aria-label="Back"
         >
           ‹
@@ -281,14 +285,14 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
         </button>
       </header>
 
-      {confirmBack && (
-        <div className="same-person" role="alert">
+      {confirmBack > 0 && (
+        <div key={confirmBack} className="same-person" role="alert" ref={revealDiscardPrompt}>
           <p>Discard your changes and leave scramble setup?</p>
           <div className="same-person-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Discard &amp; leave
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(false)}>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(0)}>
               Keep editing
             </button>
           </div>

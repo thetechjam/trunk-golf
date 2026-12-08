@@ -85,6 +85,9 @@ describe('Trip screen', () => {
     show();
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     const input = screen.getByLabelText('Trip name');
+    // Rename is in the pinned header and the form opens at the top of the
+    // screen, which may be far above the fold: the field takes focus.
+    expect(document.activeElement).toBe(input);
     await user.clear(input);
     await user.type(input, 'Myrtle Beach');
     await user.click(screen.getByRole('button', { name: 'Save name' }));
