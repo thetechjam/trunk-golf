@@ -614,31 +614,35 @@ export default function App() {
   /**
    * Whether a reload into a newer build would lose something only in memory,
    * which the error screen, inside this component, would not: a round or a
-   * course storage refused; a round sent by link and not kept, on the screens
-   * that show it (it stays in memory after Home, for Back to return to, and
-   * costs nothing elsewhere); a round's event rooms still being made; a form
-   * being filled in, which is all in its screen's state. The form's own file
-   * being the one gone is the exception — nothing of it was on screen —
-   * unless the form was opened with something from outside it that only App
-   * holds: the event named on New Event's first step, that step's own values
-   * on the way back to it, a league setup opened from a link.
+   * course storage refused; a round sent by link and not kept, on screen or
+   * under it for Back to return to (a link opened over its Results, say), but
+   * not once Home is reached, which Back never leaves for it; a round's event
+   * rooms still being made; a form being filled in, which is all in its
+   * screen's state. The form's own file being the one gone is the exception —
+   * nothing of it was on screen — unless the form was opened with something
+   * from outside it that only App holds: the event named on New Event's first
+   * step, or that step's own values on the way back to it. (A league setup
+   * opened from a link is not: by then it is saved, or its link is gone, so
+   * the error screen would keep nothing a reload loses.)
    */
+  const unkeptUnder = useRef(false);
   useLayoutEffect(() => {
+    if (view === 'home') unkeptUnder.current = false;
+    else if (view === 'play' || view === 'results') unkeptUnder.current = unkept;
     const carried =
       ((view === 'setup' || view === 'scrambleSetup') && setupEvent !== null) ||
-      (view === 'eventSetup' && eventDraft !== null) ||
-      (view === 'leagueSetup' && initialLeaguePreset !== null);
+      (view === 'eventSetup' && eventDraft !== null);
     setReloadSafety(
       (file) =>
         !unsaved &&
         !courseUnsaved &&
         linkingEventId === null &&
-        !(unkept && (view === 'play' || view === 'results')) &&
+        !(unkept && unkeptUnder.current) &&
         !carried &&
         (!(view in FORM_FILES) || FORM_FILES[view as keyof typeof FORM_FILES] === file)
     );
     return () => setReloadSafety(null);
-  }, [view, unsaved, courseUnsaved, unkept, linkingEventId, setupEvent, eventDraft, initialLeaguePreset]);
+  }, [view, unsaved, courseUnsaved, unkept, linkingEventId, setupEvent, eventDraft]);
 
   /**
    * Back on the round after a reload into a newer build: a screen whose file
@@ -834,7 +838,7 @@ export default function App() {
         /** The link is let go of, as one whose reload was refused. */
         const refuse = () => {
           heldLink.current = null;
-          stripLocationHash();
+          if (window.location.hash === link) stripLocationHash();
           setIncoming({ state: 'failed', message: UNLOADED_LINK });
         };
         if (missing && mayReload) {

@@ -103,6 +103,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // A new page next: nothing of this one's reload carries over.
+  forgetReloadForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import App from './App';
 import type { Round } from './types';
 import { encodeRound } from './shareLink';
-import { forgetReloadForTests } from './staleBuild';
+import { forgetReloadForTests, reloadForNewBuild } from './staleBuild';
 
 /**
  * A screen's file a newer build deleted, asked for from Home and from the
@@ -65,6 +65,16 @@ const round = (over: Partial<Round> = {}): Round => ({
   status: 'finished',
   ...over,
 });
+/** A round somebody else sent, which this phone has never seen. */
+const sent = round({
+  id: 'sent1234',
+  course: 'Someone Else’s Club',
+  players: [
+    { id: 'a1b2c3d4', name: 'Al' },
+    { id: 'e5f6g7h8', name: 'Bo' },
+  ],
+  scores: { 1: { a1b2c3d4: 4, e5f6g7h8: 5 } },
+});
 const seed = (rounds: Round[]) => localStorage.setItem('press.rounds.v1', JSON.stringify(rounds));
 const snag = () => screen.queryByRole('heading', { name: 'Trunk hit a snag' });
 const storedHint = () => sessionStorage.getItem('trunk.resumeAfterReload');
@@ -82,8 +92,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // A new page next: nothing of this one's reload carries over.
+  forgetReloadForTests();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
 
@@ -119,15 +132,6 @@ describe('a screen’s file a newer build deleted', () => {
 
   it('reloads from Home after a round sent by link and not kept: Home has nothing to lose', async () => {
     seed([round()]);
-    const sent = round({
-      id: 'sent1234',
-      course: 'Someone Else’s Club',
-      players: [
-        { id: 'a1b2c3d4', name: 'Al' },
-        { id: 'e5f6g7h8', name: 'Bo' },
-      ],
-      scores: { 1: { a1b2c3d4: 4, e5f6g7h8: 5 } },
-    });
     history.replaceState(null, '', `/#r=${await encodeRound(sent)}`);
     const user = userEvent.setup();
     render(<App />);
@@ -146,7 +150,30 @@ describe('a screen’s file a newer build deleted', () => {
     expect(localStorage.getItem('press.rounds.v1')).not.toContain('sent1234');
   });
 
-  it('shows the error after five seconds when the reload never happens, and the guard refuses another', async () => {
+  it('reloads nothing on a screen opened over a round sent by link and not kept, which Back returns to', async () => {
+    // The board asks the server; nobody answers.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    history.replaceState(null, '', `/#r=${await encodeRound(sent)}`);
+    render(<App />);
+    expect(await screen.findByText('Sent to you')).toBeTruthy();
+
+    // An event link followed over it, in this tab.
+    act(() => {
+      window.history.pushState(null, '', '/#event=ABCD2345');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(history.state).toMatchObject({ view: 'event' }));
+
+    // A file gone here would reload the round sent away from under it.
+    expect(reloadForNewBuild({ reload })).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    act(() => history.back());
+    expect(await screen.findByText('Sent to you')).toBeTruthy();
+    expect(screen.getByText('Someone Else’s Club')).toBeTruthy();
+  });
+
+  it('shows the error after ten seconds when the reload never happens, and the guard refuses another', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     // Enough rounds that Home offers them all.
@@ -158,9 +185,9 @@ describe('a screen’s file a newer build deleted', () => {
     await user.click(screen.getByRole('button', { name: 'Golf League' }));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     // Stop pressed: the page stays. Until the wait is up, still the reload's.
-    await act(() => vi.advanceTimersByTimeAsync(4_900));
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
     expect(snag()).toBeNull();
-    await act(() => vi.advanceTimersByTimeAsync(200));
+    await act(() => vi.advanceTimersByTimeAsync(2_100));
     expect(await screen.findByRole('heading', { name: 'Trunk hit a snag' })).toBeTruthy();
 
     // Another file gone, well inside the thirty seconds: no second reload.

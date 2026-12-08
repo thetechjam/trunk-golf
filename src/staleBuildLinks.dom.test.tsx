@@ -55,6 +55,7 @@ vi.mock('./screens/ArrivingCourse', async (orig) => files.gone('ArrivingCourse',
 vi.mock('./screens/ArrivingLeague', async (orig) => files.gone('ArrivingLeague', await orig()));
 vi.mock('./screens/Play', async (orig) => files.gone('Play', await orig()));
 vi.mock('./screens/Setup', async (orig) => files.gone('Setup', await orig()));
+vi.mock('./screens/LeagueSetup', async (orig) => files.gone('LeagueSetup', await orig()));
 
 const hs = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
 /** A round somebody else sent. */
@@ -176,6 +177,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // A new page next: nothing of this one's reload carries over.
+  forgetReloadForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
@@ -249,9 +252,12 @@ describe.each(kinds)('$name whose screen’s file is gone', (kind) => {
 });
 
 describe('a link whose reload never happens (Stop pressed)', () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    forgetReloadForTests();
+    vi.useRealTimers();
+  });
 
-  it('says it cannot open the link after five seconds, and lets the link go', async () => {
+  it('says it cannot open the link after ten seconds, and lets the link go', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const link = `#c=${await encodeCourse(course)}`;
     history.replaceState(null, '', `/${link}`);
@@ -259,13 +265,47 @@ describe('a link whose reload never happens (Stop pressed)', () => {
     render(<App />);
 
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    await act(() => vi.advanceTimersByTimeAsync(4_900));
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
     expect(screen.queryByRole('heading', { name: 'Can’t open that link' })).toBeNull();
     expect(window.location.hash).toBe(link);
 
-    await act(() => vi.advanceTimersByTimeAsync(200));
+    await act(() => vi.advanceTimersByTimeAsync(2_100));
     expect(await heading('Can’t open that link')).toBeTruthy();
     expect(screen.getByText(UNLOADED)).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the address bar alone if something else is in it by then', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const link = `#c=${await encodeCourse(course)}`;
+    history.replaceState(null, '', `/${link}`);
+    files.fail.add('ArrivingCourse');
+    render(<App />);
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    // Put there meanwhile without a hashchange: not the link's to take.
+    history.replaceState(history.state, '', '/#elsewhere');
+    await act(() => vi.advanceTimersByTimeAsync(10_100));
+    expect(await heading('Can’t open that link')).toBeTruthy();
+    expect(window.location.hash).toBe('#elsewhere');
+  });
+
+  it('lets the link go under StrictMode too, which runs the link effect twice', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const link = `#c=${await encodeCourse(course)}`;
+    history.replaceState(null, '', `/${link}`);
+    files.fail.add('ArrivingCourse');
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).toBe(link);
+    await act(() => vi.advanceTimersByTimeAsync(10_100));
+    expect(await heading('Can’t open that link')).toBeTruthy();
     expect(window.location.hash).toBe('');
     expect(reload).toHaveBeenCalledTimes(1);
   });
@@ -374,6 +414,27 @@ describe('a live link for scoring whose card’s file is gone', () => {
     expect(joined()).toBe(false);
   });
 
+  it('joins once under StrictMode when the card’s file is there, as without it', async () => {
+    roomServer();
+    history.replaceState(null, '', `/${JOIN}`);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+
+    await waitFor(() => expect(history.state).toMatchObject({ view: 'play', depth: 1 }));
+    await new Promise((r) => setTimeout(r, 20));
+    // One entry over Home, as the join without StrictMode leaves it.
+    expect(history.state).toMatchObject({ view: 'play', depth: 1 });
+    const saved = (JSON.parse(localStorage.getItem('press.rounds.v1') ?? '[]') as Round[]).filter(
+      (r) => r.id === 'r-live'
+    );
+    expect(saved).toHaveLength(1);
+    expect(window.location.hash).toBe('');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('says it cannot open the link when this tab has just reloaded for a newer build', async () => {
     roomServer();
     sessionStorage.setItem('trunk.missingModuleReloadAt', String(Date.now() - 1000));
@@ -406,6 +467,20 @@ describe('a live link for scoring whose card’s file is gone', () => {
     await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
     expect(await heading('New Round')).toBeTruthy();
     expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
+  });
+});
+
+describe('a league link opened into Golf League, whose file is gone', () => {
+  it('reloads: the setup is saved by then and its link gone, so the error screen would keep nothing', async () => {
+    history.replaceState(null, '', `/#l=${await encodeLeaguePreset(league)}`);
+    const user = userEvent.setup();
+    render(<App />);
+    await heading('A league setup was sent to you');
+
+    files.fail.add('LeagueSetup');
+    await user.click(screen.getByRole('button', { name: /Save & open Golf League/ }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('heading', { name: 'Trunk hit a snag' })).toBeNull();
   });
 });
 

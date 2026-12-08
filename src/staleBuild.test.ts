@@ -57,6 +57,7 @@ beforeEach(() => {
   forgetReloadForTests();
 });
 afterEach(() => {
+  forgetReloadForTests();
   setResumeProvider(null);
   setReloadSafety(null);
   vi.unstubAllGlobals();
@@ -144,12 +145,15 @@ describe('reloadForNewBuild', () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it('says the page stays when the reload throws, and waits on it no more', async () => {
+  it('says the page stays when the reload throws, waits on it no more, and drops its round', async () => {
+    setResumeProvider(() => ({ view: 'results', roundId: 'r1' }));
     const reload = vi.fn(() => {
       throw new Error('reload blocked');
     });
     expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(false);
     await reloadGivenUp();
+    // Not to be reopened by some later reload of this tab.
+    expect(store.getItem(RESUME_KEY)).toBeNull();
     // Not waiting on a reload: the next file missing meets the guard, not a
     // page said to be going.
     const next = vi.fn();
@@ -161,21 +165,48 @@ describe('reloadForNewBuild', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it('is given up on after five seconds, and the guard then refuses another', async () => {
+    it('is given up on after ten seconds, its round dropped, and the guard then refuses another', async () => {
+      setResumeProvider(() => ({ view: 'play', roundId: 'r1' }));
       const reload = vi.fn();
       let gaveUp = false;
       expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
       void reloadGivenUp().then(() => (gaveUp = true));
       // Still going, as far as anyone can tell.
-      await vi.advanceTimersByTimeAsync(4_999);
+      await vi.advanceTimersByTimeAsync(9_999);
       expect(gaveUp).toBe(false);
-      expect(reloadForNewBuild({ reload, now: () => 1_004_999 })).toBe(true);
-      // Stopped: what waited on it takes the refused path.
+      expect(store.getItem(RESUME_KEY)).toBe(JSON.stringify({ view: 'play', roundId: 'r1' }));
+      expect(reloadForNewBuild({ reload, now: () => 1_009_999 })).toBe(true);
+      // Stopped: what waited on it takes the refused path, and the round
+      // written down for it is not left for a later reload to reopen.
       await vi.advanceTimersByTimeAsync(1);
       expect(gaveUp).toBe(true);
-      expect(reloadForNewBuild({ reload, now: () => 1_005_000 })).toBe(false);
+      expect(store.getItem(RESUME_KEY)).toBeNull();
+      expect(reloadForNewBuild({ reload, now: () => 1_010_000 })).toBe(false);
       expect(reload).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('refuses at once while a reload is under way, once a reload would lose something', () => {
+    const reload = vi.fn();
+    expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
+    // A sheet asked for over a round that is now only in memory: its
+    // stand-in now, not after a reload that may have been stopped.
+    setReloadSafety(() => false);
+    expect(reloadForNewBuild({ reload, now: () => 1_000_001, file: 'ShareSheet' })).toBe(false);
+    setReloadSafety(() => true);
+    expect(reloadForNewBuild({ reload, now: () => 1_000_002 })).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves what waited on the last page’s reload waiting when a new page starts', async () => {
+    expect(reloadForNewBuild({ reload: vi.fn(), now: () => 1_000_000 })).toBe(true);
+    let settled = false;
+    void reloadGivenUp().then(() => (settled = true));
+    forgetReloadForTests();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    // And the new page has nothing under way.
+    await reloadGivenUp();
   });
 
   it('does not reload when App says it would lose something, and asks about the file', () => {

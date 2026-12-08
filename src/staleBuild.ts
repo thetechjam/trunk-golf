@@ -58,11 +58,12 @@ const RESUME_KEY = 'trunk.resumeAfterReload';
 const RELOAD_GAP = 30 * 1000;
 /**
  * How long a reload this page started is waited on before it counts as not
- * having happened: the user pressed Stop, or the network let it drop. Well
- * inside RELOAD_GAP, so the guard then refuses a second reload and what
- * asked for this one gets its error.
+ * having happened: the user pressed Stop, or the network let it drop. The
+ * budget Trunk gives a weak signal elsewhere (SLOW_UPDATE in App.tsx,
+ * LINK_FIND in UpdatePrompt.tsx), and well inside RELOAD_GAP, so the guard
+ * then refuses a second reload and what asked for this one gets its error.
  */
-const RELOAD_WAIT = 5 * 1000;
+const RELOAD_WAIT = 10 * 1000;
 
 let resumeProvider: (() => Resume | null) | null = null;
 let safety: ((file?: string) => boolean) | null = null;
@@ -73,12 +74,30 @@ let givenUp: Promise<void> = Promise.resolve();
 let giveUp: (() => void) | null = null;
 let waitTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** The page stayed after all: the reload under way is no longer waited on. */
-function stopWaiting(): void {
+/** No reload under way, as on a page just loaded. */
+function resetWaiting(): void {
   clearTimeout(waitTimer);
+  waitTimer = undefined;
   reloading = false;
-  giveUp?.();
   giveUp = null;
+  givenUp = Promise.resolve();
+}
+
+/**
+ * The page stayed after all: the reload under way is no longer waited on,
+ * and what waited on it is told. The round written down for it goes too, or
+ * a later reload of this tab (by hand, or an update) would reopen it out of
+ * nowhere.
+ */
+function stopWaiting(): void {
+  const settle = giveUp;
+  resetWaiting();
+  try {
+    sessionStorage.removeItem(RESUME_KEY);
+  } catch {
+    // Unreadable storage holds no hint either.
+  }
+  settle?.();
 }
 
 /**
@@ -114,9 +133,13 @@ export function reloadGivenUp(): Promise<void> {
   return givenUp;
 }
 
-/** Tests only: a page that has not started a reload, as each new page is. */
+/**
+ * Tests only: a page that has not started a reload, as each new page is.
+ * What waited on the last page's reload is left waiting, as a page that
+ * went leaves it: settling it would wake it inside the next test.
+ */
 export function forgetReloadForTests(): void {
-  stopWaiting();
+  resetWaiting();
 }
 
 /**
@@ -124,13 +147,15 @@ export function forgetReloadForTests(): void {
  * is not and nothing was done.
  *
  * True at once, doing nothing more, when this page has already started the
- * reload: a second file found missing on the way out must neither reload
- * again nor be put on screen as a failure. That lasts RELOAD_WAIT: a reload
- * that has not happened by then was stopped, and is no longer waited on
- * (see `reloadGivenUp`). False, too, when `reload` throws.
+ * reload and a reload would still be safe: a second file found missing on
+ * the way out must neither reload again nor be put on screen as a failure.
+ * That lasts RELOAD_WAIT: a reload that has not happened by then was
+ * stopped, and is no longer waited on (see `reloadGivenUp`), and the round
+ * written down for it is removed. False, and the same, when `reload` throws.
  *
- * Refused in the native shell, whose files ship inside the app and so cannot be missing for this reason; when
- * the reload would lose something only in memory (see `setReloadSafety`);
+ * Refused in the native shell, whose files ship inside the app and so cannot
+ * be missing for this reason; when the reload would lose something only in
+ * memory (see `setReloadSafety`);
  * when sessionStorage cannot hold the guard, since without it nothing would
  * stop a loop; and when this tab already reloaded for this within
  * RELOAD_GAP, which means the reload did not help.
@@ -140,9 +165,11 @@ export function reloadForNewBuild({
   now = Date.now,
   file,
 }: { reload?: () => void; now?: () => number; file?: string } = {}): boolean {
-  if (reloading) return true;
   if (isNative()) return false;
+  // Asked first, even while a reload is under way: a sheet refused shows
+  // its stand-in at once, not after a reload that was stopped.
   if (!reloadIsSafe(file)) return false;
+  if (reloading) return true;
   const at = now();
   try {
     const raw = sessionStorage.getItem(RELOAD_KEY);
