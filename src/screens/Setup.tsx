@@ -24,9 +24,8 @@ import { TripPicker } from '../components/TripPicker';
 import { activeTrip, listTrips } from '../trips';
 import { courseSummary, holesSummary, gamesSummary, gamesStakes } from '../setupSummary';
 import { buildRoster, lastCrew, isFirstEverRound, type RosterEntry, placePlayer } from '../roster';
-import { SendRound } from '../lazyScreens';
+import { SendRound, SettingsSheet } from '../lazyScreens';
 import { GearIcon } from '../icons';
-import { SettingsSheet } from '../components/SettingsSheet';
 import { nameKey, nearMatches, resolveName, peopleOn } from '../people';
 import { lastSetup, lastSetupFor } from '../lastSetup';
 import { isWolfMultiplier, wholeStrokes, MAX_WOLF_MULTIPLIER } from '../numberInput';
@@ -986,16 +985,18 @@ export function Setup({
       </datalist>
 
       {showSettings && (
-        <SettingsSheet
-          onClose={() => setShowSettings(false)}
-          screen="setup"
-          // A restore from here brings courses and past players; the saved
-          // course list and the recall chips read them again.
-          onDataChanged={() => {
-            reloadCourses();
-            setSavedRounds(listRounds());
-          }}
-        />
+        <Suspense fallback={null}>
+          <SettingsSheet
+            onClose={() => setShowSettings(false)}
+            screen="setup"
+            // A restore from here brings courses and past players; the saved
+            // course list and the recall chips read them again.
+            onDataChanged={() => {
+              reloadCourses();
+              setSavedRounds(listRounds());
+            }}
+          />
+        </Suspense>
       )}
 
       {sendingCourse && (

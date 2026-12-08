@@ -1208,6 +1208,18 @@
   font-size: var(--fs-md);
   line-height: 1;
   cursor: pointer;
+  transition: background-color var(--swap) ease, color var(--swap) ease;
+}
+.saved-crew-del.armed {
+  background: var(--over-strong);
+  border-left-color: var(--over-strong);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+:root.dark .saved-crew-del.armed {
+  color: var(--bg);
 }
 .players-head {
   display: flex;

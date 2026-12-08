@@ -961,6 +961,10 @@
   position: absolute;
   inset: -6px -4px;
 }
+.hole-par-cue {
+  font-size: 0.78em;
+  opacity: 0.85;
+}
 .par-pick {
   padding: 0 14px;
   margin-top: 6px;
@@ -1058,6 +1062,11 @@
   background: color-mix(in srgb, var(--gold) 16%, var(--card));
   color: var(--gold-ink);
 }
+.live-pill.expired {
+  border-color: var(--over-strong);
+  background: color-mix(in srgb, var(--over-strong) 12%, var(--card));
+  color: var(--over-strong);
+}
 .live-dot {
   width: 8px;
   height: 8px;
@@ -1078,6 +1087,7 @@
 .live-badge.offline .live-dot {
   background: var(--gold-ink);
 }
+.live-pill.expired .live-dot,
 .live-badge.expired .live-dot {
   background: var(--over-strong);
 }

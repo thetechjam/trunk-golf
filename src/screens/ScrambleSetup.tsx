@@ -6,8 +6,7 @@ import { uid, listRounds } from '../storage';
 import { MAX_TEAMS, MIN_MEMBERS, MAX_MEMBERS, defaultTeamName } from '../games/scramble';
 import { SetupRow } from '../components/SetupRow';
 import { RecentChips } from '../components/RosterChips';
-import { SettingsSheet } from '../components/SettingsSheet';
-import { SendRound } from '../lazyScreens';
+import { SendRound, SettingsSheet } from '../lazyScreens';
 import { GearIcon, XIcon } from '../icons';
 import { buildRoster, type RosterEntry } from '../roster';
 import { nameKey, peopleOn } from '../people';
@@ -482,14 +481,16 @@ export function ScrambleSetup({ onCancel, onStart }: Props) {
       </datalist>
 
       {showSettings && (
-        <SettingsSheet
-          onClose={() => setShowSettings(false)}
-          screen="scrambleSetup"
-          onDataChanged={() => {
-            reloadCourses();
-            setSavedRounds(listRounds());
-          }}
-        />
+        <Suspense fallback={null}>
+          <SettingsSheet
+            onClose={() => setShowSettings(false)}
+            screen="scrambleSetup"
+            onDataChanged={() => {
+              reloadCourses();
+              setSavedRounds(listRounds());
+            }}
+          />
+        </Suspense>
       )}
 
       {sendingCourse && (

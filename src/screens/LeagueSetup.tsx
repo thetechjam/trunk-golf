@@ -26,7 +26,6 @@ import {
 import { nameKey, peopleOn, resolveName } from '../people';
 import { notSavedReason } from '../notSaved';
 import { CourseSearch } from '../components/CourseSearch';
-import { ScanCard } from '../components/ScanCard';
 import { SavedCourseList } from '../components/SavedCourseList';
 import { ParGrid } from '../components/ParGrid';
 import { StrokeIndexNote } from '../components/StrokeIndexNote';
@@ -41,7 +40,6 @@ import {
 import { strokeIndexProblem } from '../games/strokeIndex';
 import { courseToSave, mergeNineIntoCard } from './setup/courseState';
 import { StarIcon, GearIcon, TrophyIcon, ShareIcon } from '../icons';
-import { SettingsSheet } from '../components/SettingsSheet';
 import { SetupRow } from '../components/SetupRow';
 import { LeagueHcpHelper } from '../components/LeagueHcpHelper';
 import {
@@ -56,7 +54,7 @@ import { leagueHistory } from '../games/leagueHandicap';
 import { leagueCourseSummary } from '../setupSummary';
 import { buildRoster, type RosterEntry } from '../roster';
 import { wholeStrokes } from '../numberInput';
-import { SendRound } from '../lazyScreens';
+import { ScanCard, SendRound, SettingsSheet } from '../lazyScreens';
 import { PillDeleteButton } from './setup/PlayersSection';
 
 interface Props {
@@ -1102,7 +1100,9 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
               placeholder="Course name (e.g. Deerfield)"
             />
 
-            <ScanCard courseName={course} onApply={loadFromScan} />
+            <Suspense fallback={null}>
+              <ScanCard courseName={course} onApply={loadFromScan} />
+            </Suspense>
 
             <SavedCourseList
               courses={courses}
@@ -1350,14 +1350,16 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       </div>
 
       {showSettings && (
-        <SettingsSheet
-          onClose={() => setShowSettings(false)}
-          screen="leagueSetup"
-          onDataChanged={() => {
-            setCourses(listCourses());
-            setPresets(listLeaguePresets());
-          }}
-        />
+        <Suspense fallback={null}>
+          <SettingsSheet
+            onClose={() => setShowSettings(false)}
+            screen="leagueSetup"
+            onDataChanged={() => {
+              setCourses(listCourses());
+              setPresets(listLeaguePresets());
+            }}
+          />
+        </Suspense>
       )}
       {sendingCourse && (
         <Suspense fallback={null}>

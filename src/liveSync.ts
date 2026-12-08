@@ -733,6 +733,9 @@ export function useLiveSync(
     metaTsRef.current = {};
     failCountRef.current = 0;
     stoppedRef.current = false;
+    dirtyRef.current = false;
+    lastRemoteSigRef.current = contentSignature(roundRef.current);
+    prevRoundRef.current = roundRef.current;
     setStatus(code && roundRef.current.live?.token ? 'syncing' : 'idle');
   }, [code, initialVersion]);
 
@@ -912,11 +915,7 @@ export function useLiveSync(
     };
     schedulePollRef.current = schedule;
 
-    if (document.visibilityState === 'visible') {
-      void poll();
-    } else {
-      schedule(POLL_INTERVAL_MS);
-    }
+    schedule(POLL_INTERVAL_MS);
 
     const onOnline = () => {
       if (stoppedRef.current) return;
