@@ -34,6 +34,7 @@ import { isNative } from './native';
 import {
   isMissingModuleError,
   reloadForNewBuild,
+  reloadGivenUp,
   reloadIsSafe,
   setReloadSafety,
   setResumeProvider,
@@ -613,20 +614,31 @@ export default function App() {
   /**
    * Whether a reload into a newer build would lose something only in memory,
    * which the error screen, inside this component, would not: a round or a
-   * course storage refused; a round sent by link and not kept, on screen; a
-   * form being filled in, which is all in its screen's state. The form's own
-   * file being the one gone is the exception: nothing of it was on screen.
+   * course storage refused; a round sent by link and not kept, on the screens
+   * that show it (it stays in memory after Home, for Back to return to, and
+   * costs nothing elsewhere); a round's event rooms still being made; a form
+   * being filled in, which is all in its screen's state. The form's own file
+   * being the one gone is the exception — nothing of it was on screen —
+   * unless the form was opened with something from outside it that only App
+   * holds: the event named on New Event's first step, that step's own values
+   * on the way back to it, a league setup opened from a link.
    */
   useLayoutEffect(() => {
+    const carried =
+      ((view === 'setup' || view === 'scrambleSetup') && setupEvent !== null) ||
+      (view === 'eventSetup' && eventDraft !== null) ||
+      (view === 'leagueSetup' && initialLeaguePreset !== null);
     setReloadSafety(
       (file) =>
         !unsaved &&
         !courseUnsaved &&
-        !(unkept && view !== 'home') &&
+        linkingEventId === null &&
+        !(unkept && (view === 'play' || view === 'results')) &&
+        !carried &&
         (!(view in FORM_FILES) || FORM_FILES[view as keyof typeof FORM_FILES] === file)
     );
     return () => setReloadSafety(null);
-  }, [view, unsaved, courseUnsaved, unkept]);
+  }, [view, unsaved, courseUnsaved, unkept, linkingEventId, setupEvent, eventDraft, initialLeaguePreset]);
 
   /**
    * Back on the round after a reload into a newer build: a screen whose file
@@ -811,7 +823,7 @@ export default function App() {
        * in the address bar, so the new build opens it — where a reload is
        * free; anywhere else the link is refused as one needing a newer build
        * is. A reload refused (once already, or the native shell), and any
-       * other failure, says so rather than leaving "Opening round…" up for
+       * other failure, says so rather than leaving "Opening…" up for
        * good, or the link in the address bar for a reload that is not coming.
        */
       const unloaded = (link: string) => (err: unknown) => {
@@ -819,14 +831,26 @@ export default function App() {
         pendingShare.current = null;
         pendingLive.current = null;
         const missing = isMissingModuleError(err);
-        if (missing && mayReload) {
-          holdLink(link);
-          if (reloadForNewBuild()) return;
+        /** The link is let go of, as one whose reload was refused. */
+        const refuse = () => {
           heldLink.current = null;
           stripLocationHash();
+          setIncoming({ state: 'failed', message: UNLOADED_LINK });
+        };
+        if (missing && mayReload) {
+          holdLink(link);
+          // A reload stopped before it happened (see reloadGivenUp) leaves
+          // this page here: then as if it had been refused.
+          if (reloadForNewBuild()) {
+            void reloadGivenUp().then(() => {
+              if (!stale()) refuse();
+            });
+            return;
+          }
+          return refuse();
         }
         strip();
-        if (missing && !mayReload) return busy();
+        if (missing) return busy();
         setIncoming({ state: 'failed', message: UNLOADED_LINK });
       };
 
@@ -890,7 +914,7 @@ export default function App() {
             return loadScreen('Play').then(() => {
               if (stale()) return;
               pendingLive.current = null;
-              stripLocationHash();
+              strip();
               const joined: Round = {
                 ...res.room.round,
                 live: {
@@ -919,7 +943,7 @@ export default function App() {
       // URL is stripped below. Under StrictMode the effect runs, is cleaned up
       // and runs again: the first run had already stripped the hash and its
       // result was discarded as stale, so the second found nothing to open
-      // and a shared link sat on "Opening round…" for good. The second run
+      // and a shared link sat on "Opening…" for good. The second run
       // now picks the payload up from here and finishes the job.
       const shared = sharedFromHash(hash) ?? pendingShare.current;
       if (!shared) {
@@ -1046,26 +1070,6 @@ export default function App() {
       window.removeEventListener('hashchange', onHash);
     };
   }, [nav, letLinkGo]);
-
-  // Strip #event= / #live= only once the board/viewer has successfully fetched
-  // and mounted its live view, so an offline reload does not lose the link.
-  useEffect(() => {
-    if (view !== 'event' && view !== 'live') return;
-    if (!eventFromHash(window.location.hash) && !liveFromHash(window.location.hash)) return;
-    const loadedSelector = view === 'event' ? '.event-leaders' : '.live-viewer-banner';
-    if (document.querySelector(loadedSelector)) {
-      stripLocationHash();
-      return;
-    }
-    const watch = new MutationObserver(() => {
-      if (document.querySelector(loadedSelector)) {
-        stripLocationHash();
-        watch.disconnect();
-      }
-    });
-    watch.observe(document.body, { childList: true, subtree: true });
-    return () => watch.disconnect();
-  }, [view]);
 
   // Flush any finished live round whose final push missed due to unmount or
   // offline status, retrying on reconnect or foreground restore.
@@ -1514,7 +1518,7 @@ export default function App() {
     if (!incoming) return null;
     return (
       <div className="screen arriving">
-        <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening round…' : 'Can’t open that link'}</h1>
+        <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening…' : 'Can’t open that link'}</h1>
         {incoming.state === 'failed' && (
           <>
             <p className="arriving-note">{incoming.message}</p>
@@ -1983,7 +1987,7 @@ export default function App() {
  * tools that do not take that from the dialog.
  *
  * Focus goes to the screen's heading, again whenever the link moves on to
- * another step ("Opening round…" to the question about it), and on close back
+ * another step ("Opening…" to the question about it), and on close back
  * to where it was on the screen underneath — or that screen's heading, if that
  * is gone — without scrolling: the page under the layer was never moved.
  */

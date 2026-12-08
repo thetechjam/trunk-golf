@@ -16,7 +16,7 @@ import { forgetReloadForTests, reloadForNewBuild } from './staleBuild';
  * opens it again, unless a link in the address bar was what the user opened.
  * A link whose decoder cannot be loaded reloads with the link left in the
  * address bar, so the new build opens it, or — when a reload cannot help —
- * says it cannot open the link, never "Opening round…" for good.
+ * says it cannot open the link, never "Opening…" for good.
  */
 
 const fail = vi.hoisted(() => ({ shareLink: false, shareSheet: false }));
@@ -260,8 +260,9 @@ describe('a round link whose decoder a newer build deleted', () => {
     expect(window.location.hash).toBe(link);
     expect(screen.queryByRole('heading', { name: 'Trunk hit a snag' })).toBeNull();
 
-    // The next load, on the new build: the decoder is there and the link opens.
+    // The next load, on the new build: a new page, and the decoder is there.
     cleanup();
+    forgetReloadForTests();
     fail.shareLink = false;
     render(<App />);
     expect(await screen.findByText('Sent to you')).toBeTruthy();

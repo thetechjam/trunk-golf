@@ -100,7 +100,7 @@ export const validSharePar = (par: unknown): par is number =>
  * The payload is deflated through `CompressionStream`, which Safari only
  * gained in 16.4 (March 2023). On an older phone the call threw a
  * ReferenceError inside a promise nobody was catching: the sender's sheet sat
- * on "Building the link…" and the recipient's screen on "Opening round…", for
+ * on "Building the link…" and the recipient's screen on "Opening…", for
  * good. Checked up front so both can say what is wrong instead.
  */
 export function linksSupported(): boolean {

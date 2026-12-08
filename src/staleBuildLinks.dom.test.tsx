@@ -193,8 +193,9 @@ describe.each(kinds)('$name whose screen’s file is gone', (kind) => {
     expect(window.location.hash).toBe(link);
     expect(screen.queryByRole('heading', { name: 'Trunk hit a snag' })).toBeNull();
 
-    // The next load, on the new build: the file is there and the link opens.
+    // The next load, on the new build: a new page, and the file is there.
     cleanup();
+    forgetReloadForTests();
     files.fail.clear();
     render(<App />);
     await kind.opened();
@@ -244,6 +245,29 @@ describe.each(kinds)('$name whose screen’s file is gone', (kind) => {
     expect(reload).not.toHaveBeenCalled();
     // Not left for a reload that is not coming.
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('a link whose reload never happens (Stop pressed)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('says it cannot open the link after five seconds, and lets the link go', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const link = `#c=${await encodeCourse(course)}`;
+    history.replaceState(null, '', `/${link}`);
+    files.fail.add('ArrivingCourse');
+    render(<App />);
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(4_900));
+    expect(screen.queryByRole('heading', { name: 'Can’t open that link' })).toBeNull();
+    expect(window.location.hash).toBe(link);
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(await heading('Can’t open that link')).toBeTruthy();
+    expect(screen.getByText(UNLOADED)).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -322,14 +346,32 @@ describe('a live link for scoring whose card’s file is gone', () => {
     expect(joined()).toBe(false);
     expect(sessionStorage.getItem('trunk.resumeAfterReload')).toBeNull();
 
-    // The next load, on the new build: the card's file is there and it joins.
+    // The next load, on the new build: a new page, and the card's file is there.
     cleanup();
+    forgetReloadForTests();
     files.fail.clear();
     render(<App />);
     await waitFor(() => expect(history.state).toMatchObject({ view: 'play', depth: 1 }));
     expect(joined()).toBe(true);
     expect(window.location.hash).toBe('');
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads once under StrictMode, which runs the link effect twice, with the link back', async () => {
+    roomServer();
+    history.replaceState(null, '', `/${JOIN}`);
+    files.fail.add('Play');
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe(JOIN);
+    expect(joined()).toBe(false);
   });
 
   it('says it cannot open the link when this tab has just reloaded for a newer build', async () => {
@@ -360,6 +402,7 @@ describe('a live link for scoring whose card’s file is gone', () => {
     expect(await screen.findByText(BUSY)).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     expect(joined()).toBe(false);
+    expect(window.location.hash).toBe('');
     await user.click(screen.getByRole('button', { name: 'Go to Trunk' }));
     expect(await heading('New Round')).toBeTruthy();
     expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');

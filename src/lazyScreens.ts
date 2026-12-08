@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from 'react';
-import { isMissingModuleError, reloadForNewBuild, reloadIsSafe } from './staleBuild';
+import { isMissingModuleError, reloadForNewBuild, reloadGivenUp, reloadIsSafe } from './staleBuild';
 import { StaleSheet } from './components/StaleSheet';
 
 /**
@@ -14,10 +14,12 @@ import { StaleSheet } from './components/StaleSheet';
  * The exception is a tab left on an old build after another tab took the
  * update: the new worker deletes the old build's files, so a screen not yet
  * loaded is gone. Opening it reloads into the new build (see staleBuild.ts)
- * rather than failing; the promise handed to `lazy` then never settles, and
- * Suspense keeps its fallback until the page goes. Not where the reload would
- * lose something only in memory: a screen then fails as any other error does,
- * and a sheet says it cannot open, over a screen left as it was.
+ * rather than failing; the promise handed to `lazy` then waits on the reload,
+ * and Suspense keeps its fallback until the page goes — or, if the reload
+ * never happens (Stop pressed), fails as a reload refused. Not where the
+ * reload would lose something only in memory: a screen then fails as any
+ * other error does, and a sheet says it cannot open, over a screen left as
+ * it was.
  */
 const files = {
   Setup: () => import('./screens/Setup').then((m) => m.Setup),
@@ -73,9 +75,10 @@ function screen<K extends ScreenFile>(name: K, standIn?: ComponentType<Props<K>>
   return lazy(() =>
     load()
       .then((component) => ({ default: component }))
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         if (isMissingModuleError(err)) {
-          if (reloadForNewBuild({ file: name })) return new Promise<never>(() => {});
+          // Settles only if the page stays after all; then as if refused.
+          if (reloadForNewBuild({ file: name })) await reloadGivenUp();
           if (standIn && !reloadIsSafe(name)) return { default: standIn };
         }
         throw err;

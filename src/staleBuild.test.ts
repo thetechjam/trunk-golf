@@ -3,6 +3,7 @@ import {
   forgetReloadForTests,
   isMissingModuleError,
   reloadForNewBuild,
+  reloadGivenUp,
   reloadIsSafe,
   setReloadSafety,
   setResumeProvider,
@@ -138,8 +139,43 @@ describe('reloadForNewBuild', () => {
     expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
     forgetReloadForTests();
     store.setItem(RELOAD_KEY, '');
-    expect(reloadForNewBuild({ reload, now: () => 2_000_000 })).toBe(true);
+    // Inside the gap of a guard at 0, which Number('') would make it.
+    expect(reloadForNewBuild({ reload, now: () => 1_000 })).toBe(true);
     expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the page stays when the reload throws, and waits on it no more', async () => {
+    const reload = vi.fn(() => {
+      throw new Error('reload blocked');
+    });
+    expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(false);
+    await reloadGivenUp();
+    // Not waiting on a reload: the next file missing meets the guard, not a
+    // page said to be going.
+    const next = vi.fn();
+    expect(reloadForNewBuild({ reload: next, now: () => 1_000_001 })).toBe(false);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  describe('a reload that does not happen', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('is given up on after five seconds, and the guard then refuses another', async () => {
+      const reload = vi.fn();
+      let gaveUp = false;
+      expect(reloadForNewBuild({ reload, now: () => 1_000_000 })).toBe(true);
+      void reloadGivenUp().then(() => (gaveUp = true));
+      // Still going, as far as anyone can tell.
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(gaveUp).toBe(false);
+      expect(reloadForNewBuild({ reload, now: () => 1_004_999 })).toBe(true);
+      // Stopped: what waited on it takes the refused path.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(gaveUp).toBe(true);
+      expect(reloadForNewBuild({ reload, now: () => 1_005_000 })).toBe(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('does not reload when App says it would lose something, and asks about the file', () => {

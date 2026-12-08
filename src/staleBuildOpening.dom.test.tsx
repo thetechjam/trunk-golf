@@ -113,11 +113,11 @@ describe.each(links)('$name, Back while its screen loads', ({ link, file }) => {
     render(<App />);
     held.files.add(file);
     follow(link);
-    expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Opening…' })).toBeTruthy();
     await waitFor(() => expect(held.waiting).toHaveLength(1));
 
     act(() => history.back());
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Opening round…' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Opening…' })).toBeNull());
     expect(home()).toBeTruthy();
   };
 

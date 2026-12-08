@@ -952,7 +952,7 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
       window.history.replaceState(null, '', '/#live=ROOM1111&edit=tok1');
       expect(window.location.hash).toBe('#live=ROOM1111&edit=tok1');
       render(<App />);
-      expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Opening…' })).toBeTruthy();
 
       // Overlapping hashchange supersedes the first request.
       window.history.replaceState(null, '', '/#live=ROOM2222&edit=tok2');

@@ -4,7 +4,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import type { Round, SavedCourse } from './types';
-import { forgetReloadForTests } from './staleBuild';
+import { forgetReloadForTests, reloadForNewBuild } from './staleBuild';
 
 /**
  * A file a newer build deleted, asked for while something is only in memory:
@@ -138,6 +138,33 @@ describe('a file a newer build deleted, when a reload would lose something', () 
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((screen.getByPlaceholderText('Player 1') as HTMLInputElement).value).toBe('Al');
+  });
+
+  it('reloads nothing for New Event’s own file once its first step is back from New Round', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Event' }));
+    expect(await screen.findByRole('heading', { name: 'New Event' })).toBeTruthy();
+    await user.type(screen.getByPlaceholderText('Saturday Game'), 'Club Cup');
+    await user.click(screen.getByRole('button', { name: /Next: your group/ }));
+    expect(await screen.findByRole('heading', { name: 'New Round' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'New Event' })).toBeTruthy();
+
+    // The step's values came back from App, which alone holds them now: the
+    // form's own file gone would cost them, unlike a New Event opened blank.
+    expect(reloadForNewBuild({ reload, file: 'EventSetup' })).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText('Saturday Game') as HTMLInputElement).value).toBe('Club Cup');
+  });
+
+  it('reloads for New Event’s own file when it opens blank', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Event' }));
+    expect(await screen.findByRole('heading', { name: 'New Event' })).toBeTruthy();
+    expect(reloadForNewBuild({ reload, file: 'EventSetup' })).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('reloads nothing for a failure that is not a missing file', async () => {

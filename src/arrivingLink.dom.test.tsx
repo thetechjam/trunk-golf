@@ -343,7 +343,7 @@ describe('a link this copy cannot read, arriving over another', () => {
     localStorage.setItem('press.rounds.v1', JSON.stringify([{ ...sent, updatedAt: 1 }]));
     launchWith(`#r=${await encodeRound({ ...sent, updatedAt: 5 })}`);
     await noNewerBuild();
-    await waitFor(() => expect(document.querySelector('.screen h1')?.textContent).not.toBe('Opening round…'));
+    await waitFor(() => expect(document.querySelector('.screen h1')?.textContent).not.toBe('Opening…'));
     await waitFor(() => expect(document.querySelector('.screen h1')).not.toBeNull());
     expect(home()).toBeNull();
     await staysPut();
@@ -489,7 +489,7 @@ describe('a fragment of someone else’s that starts like a round link', () => {
     await noNewerBuild();
     await waitFor(() => expect(home()).not.toBeNull());
     expect(screen.queryByText(DAMAGED)).toBeNull();
-    expect(screen.queryByText('Opening round…')).toBeNull();
+    expect(screen.queryByText('Opening…')).toBeNull();
   });
 });
 

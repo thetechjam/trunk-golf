@@ -56,11 +56,30 @@ const RELOAD_KEY = 'trunk.missingModuleReloadAt';
 const RESUME_KEY = 'trunk.resumeAfterReload';
 /** How long one such reload stands before another may follow it. */
 const RELOAD_GAP = 30 * 1000;
+/**
+ * How long a reload this page started is waited on before it counts as not
+ * having happened: the user pressed Stop, or the network let it drop. Well
+ * inside RELOAD_GAP, so the guard then refuses a second reload and what
+ * asked for this one gets its error.
+ */
+const RELOAD_WAIT = 5 * 1000;
 
 let resumeProvider: (() => Resume | null) | null = null;
 let safety: ((file?: string) => boolean) | null = null;
 /** A reload this page has already started: the page is going. */
 let reloading = false;
+/** Settles when the reload under way is given up on; see RELOAD_WAIT. */
+let givenUp: Promise<void> = Promise.resolve();
+let giveUp: (() => void) | null = null;
+let waitTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The page stayed after all: the reload under way is no longer waited on. */
+function stopWaiting(): void {
+  clearTimeout(waitTimer);
+  reloading = false;
+  giveUp?.();
+  giveUp = null;
+}
 
 /**
  * What App has on screen that is worth reopening after the reload, asked at
@@ -85,9 +104,19 @@ export function reloadIsSafe(file?: string): boolean {
   return safety ? safety(file) : true;
 }
 
+/**
+ * Settles if the reload under way does not happen (see RELOAD_WAIT), and never
+ * if the page goes, as it should. Settled already when no reload is under way.
+ * What waits on the reload — a screen whose file is gone, a link held for the
+ * new build — waits on this, and then takes the path of a reload refused.
+ */
+export function reloadGivenUp(): Promise<void> {
+  return givenUp;
+}
+
 /** Tests only: a page that has not started a reload, as each new page is. */
 export function forgetReloadForTests(): void {
-  reloading = false;
+  stopWaiting();
 }
 
 /**
@@ -96,8 +125,11 @@ export function forgetReloadForTests(): void {
  *
  * True at once, doing nothing more, when this page has already started the
  * reload: a second file found missing on the way out must neither reload
- * again nor be put on screen as a failure. Refused in the native shell, whose
- * files ship inside the app and so cannot be missing for this reason; when
+ * again nor be put on screen as a failure. That lasts RELOAD_WAIT: a reload
+ * that has not happened by then was stopped, and is no longer waited on
+ * (see `reloadGivenUp`). False, too, when `reload` throws.
+ *
+ * Refused in the native shell, whose files ship inside the app and so cannot be missing for this reason; when
  * the reload would lose something only in memory (see `setReloadSafety`);
  * when sessionStorage cannot hold the guard, since without it nothing would
  * stop a loop; and when this tab already reloaded for this within
@@ -114,7 +146,7 @@ export function reloadForNewBuild({
   const at = now();
   try {
     const raw = sessionStorage.getItem(RELOAD_KEY);
-    const last = raw === null ? NaN : Number(raw);
+    const last = raw?.trim() ? Number(raw) : NaN;
     if (Number.isFinite(last) && at >= last && at - last < RELOAD_GAP) return false;
     sessionStorage.setItem(RELOAD_KEY, String(at));
   } catch {
@@ -131,7 +163,14 @@ export function reloadForNewBuild({
     // Nothing to do; see above.
   }
   reloading = true;
-  reload();
+  givenUp = new Promise((resolve) => (giveUp = resolve));
+  waitTimer = setTimeout(stopWaiting, RELOAD_WAIT);
+  try {
+    reload();
+  } catch {
+    stopWaiting();
+    return false;
+  }
   return true;
 }
 
