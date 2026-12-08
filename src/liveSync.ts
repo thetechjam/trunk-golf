@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BbbClaims, BbbKind, JunkClaims, JunkKind, Round, ScrambleShots, WolfHole } from './types';
+import type {
+  BbbClaims,
+  BbbKind,
+  JunkClaims,
+  JunkKind,
+  Round,
+  ScrambleShots,
+  SectionTimestamps,
+  WolfHole,
+} from './types';
 import { isNative } from './native';
 import { NEW_ORIGIN } from './oldHost';
 
-export type ScoreTimestamps = Record<number, Record<string, number>>;
+export type { SectionTimestamps };
 
-export interface SectionTimestamps {
-  wolf?: Record<number, number>;
-  junk?: Record<number, Record<string, number>>;
-  bbb?: Record<number, Record<string, number>>;
-  shots?: Record<number, Record<string, number>>;
-  presses?: number;
-  status?: number;
-  meta?: number;
-}
+export type ScoreTimestamps = Record<number, Record<string, number>>;
 
 export interface LiveHashTarget {
   code: string;
@@ -790,11 +791,9 @@ export function useLiveSync(
     onMergeRef.current = onRemoteMerge;
   });
 
-  const seededVersion =
-    initialVersion ?? (round.live as { version?: number } | undefined)?.version;
+  const seededVersion = initialVersion ?? round.live?.version;
   const versionRef = useRef<number | undefined>(seededVersion);
-  const seededMetaTs =
-    initialMetaTs ?? (round.live as { metaTs?: SectionTimestamps } | undefined)?.metaTs;
+  const seededMetaTs = initialMetaTs ?? round.live?.metaTs;
   const metaTsRef = useRef<SectionTimestamps>(mergeSectionTimestamps(seededMetaTs, undefined));
   const dirtyRef = useRef(false);
   const pushingRef = useRef(false);
@@ -811,11 +810,8 @@ export function useLiveSync(
   useEffect(() => {
     if (prevCodeRef.current === code) return;
     prevCodeRef.current = code;
-    versionRef.current =
-      initialVersion ?? (roundRef.current.live as { version?: number } | undefined)?.version;
-    const nextMetaTs =
-      initialMetaTs ??
-      (roundRef.current.live as { metaTs?: SectionTimestamps } | undefined)?.metaTs;
+    versionRef.current = initialVersion ?? roundRef.current.live?.version;
+    const nextMetaTs = initialMetaTs ?? roundRef.current.live?.metaTs;
     metaTsRef.current = mergeSectionTimestamps(nextMetaTs, undefined);
     failCountRef.current = 0;
     stoppedRef.current = false;

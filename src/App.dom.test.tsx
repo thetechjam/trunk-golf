@@ -1010,7 +1010,7 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
     }
   });
 
-  it('seeds joined.live.version when Cart 2 joins via #live=CODE&edit=TOKEN', async () => {
+  it('seeds joined.live.version and metaTs when Cart 2 joins via #live=CODE&edit=TOKEN', async () => {
     const roomRound = round({ id: 'r-live', status: 'in_progress' });
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
@@ -1024,6 +1024,7 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
               expiresAt: 9e15,
               round: roomRound,
               scoreTs: { 1: { p1: 1000 } },
+              metaTs: { presses: 1200, wolf: { 1: 1100 } },
             }),
             { status: 200, headers: { 'content-type': 'application/json' } }
           )
@@ -1043,6 +1044,7 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
         token: 'tok-cart2',
         scoreTs: { 1: { p1: 1000 } },
         version: 7,
+        metaTs: { presses: 1200, wolf: { 1: 1100 } },
       });
     } finally {
       vi.unstubAllGlobals();

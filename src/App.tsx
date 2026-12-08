@@ -409,6 +409,7 @@ export default function App() {
                 token: liveTarget.token,
                 scoreTs: res.room.scoreTs,
                 version: res.room.version,
+                ...(res.room.metaTs ? { metaTs: res.room.metaTs } : {}),
               },
             };
             const ok = saveRound(joined);
