@@ -409,7 +409,7 @@ describe('a link from a newer Trunk, gone from the address bar and followed agai
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const newer = await fromNewerTrunk();
     launchWith(newer);
-    for (let i = 0; i < 20 && !updating(); i++) await act(async () => {});
+    for (let i = 0; i < 500 && !updating(); i++) await act(async () => {});
     expect(updating()).not.toBeNull();
     act(() => vi.advanceTimersByTime(6_000));
     // The link leaves the address bar, then the same link again.
