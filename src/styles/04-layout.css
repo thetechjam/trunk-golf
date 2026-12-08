@@ -13,18 +13,20 @@
      round banner — carried the header up under the iPhone clock, where Safari
      blurs and fades it. Sits below the status bar, which body::before backs.
      Opaque and bled to the screen edges like .board-jump, so content passes
-     behind it rather than through it. The 6px of padding gives the buttons
-     air once pinned; the matching negative margin takes it back, so at rest
-     every screen lays out exactly as before. 6px is Play's gap, so the box
-     ends where the toolbar tabs begin and never paints over them.
+     behind it rather than through it. The padding gives the buttons air once
+     pinned; the matching negative margin takes it back, so at rest every
+     screen lays out exactly as before. 6px above; only 2px below, which is
+     as far as the buttons' hit area reaches (.bar .btn-ghost::after) and no
+     further, so the opaque box stops short of the row beneath and does not
+     cut off the top of its focus rings (2px offset, 2px ring).
      z-index 4 clears the scorecard's frozen columns (3), which come later in
      the page and would otherwise slide over it. */
   position: sticky;
   top: env(safe-area-inset-top);
   z-index: 4;
   background: var(--bg);
-  margin: -6px calc(-16px - env(safe-area-inset-right)) -6px calc(-16px - env(safe-area-inset-left));
-  padding: 6px calc(16px + env(safe-area-inset-right)) 6px calc(16px + env(safe-area-inset-left));
+  margin: -6px calc(-16px - env(safe-area-inset-right)) -2px calc(-16px - env(safe-area-inset-left));
+  padding: 6px calc(16px + env(safe-area-inset-right)) 2px calc(16px + env(safe-area-inset-left));
 }
 /* The browser's own scrolls — a field taking focus, a scrollIntoView — put
    their target flush with the top of the viewport, which on these screens is
@@ -32,6 +34,22 @@
    scroll-padding-bottom in 02-buttons.css. */
 html:has(.screen > .bar) {
   scroll-padding-top: calc(var(--bar-pinned-h) + env(safe-area-inset-top));
+}
+/* A phone on its side has ~400px of height, and Play needs every row of it
+   for the scorecard: a header pinned there would hold an eighth of the
+   screen. It scrolls away with the page again, exactly as before it was
+   pinned, and nothing beneath it reserves room for it. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --bar-pinned-h: 0px;
+  }
+  .bar {
+    position: static;
+    z-index: auto;
+    background: none;
+    margin: 0;
+    padding: 0;
+  }
 }
 .bar h1 {
   font-family: var(--font-display);
@@ -78,8 +96,8 @@ html:has(.screen > .bar) {
    painting anything. The 38px this was written against is what .bar .btn-ghost
    used before the header resize; left as 38 it reached 54px and spilled
    further over the toolbar tabs directly beneath than it recovers. The 2px it
-   reaches past the pill now lands in the pinned header's own 6px padding, so
-   it no longer reaches the tabs at all. */
+   reaches past the pill is exactly the pinned header's 2px of bottom padding,
+   so it stays inside the header and no longer reaches the tabs at all. */
 .bar .btn-ghost::after {
   content: '';
   position: absolute;
