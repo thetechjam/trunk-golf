@@ -31,6 +31,16 @@ import {
 } from './storage';
 import { kv } from './kv';
 import { isNative } from './native';
+import {
+  isMissingModuleError,
+  reloadForNewBuild,
+  reloadGivenUp,
+  reloadIsSafe,
+  setReloadSafety,
+  setResumeProvider,
+  takeResumeHint,
+  type Resume,
+} from './staleBuild';
 import { requestPersistentStorage } from './persistence';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -69,7 +79,9 @@ import {
   Setup,
   Stats,
   TripScreen,
+  loadScreen,
   preloadScreens,
+  type ScreenFile,
 } from './lazyScreens';
 
 const VIEWS = [
@@ -177,6 +189,22 @@ const SLOW_UPDATE = 10 * 1000;
 /** The same link arriving while a reload would cost the user something. */
 const BUSY_LINK =
   'This link needs a newer version of Trunk. Finish what you are doing, tap Update when Trunk offers it, then open the link again.';
+/**
+ * The screens whose input is only in their own state until they are done
+ * with, and the file each comes in: a reload into a newer build would lose
+ * what was typed (see App's reload safety).
+ */
+const FORM_FILES = {
+  setup: 'Setup',
+  leagueSetup: 'LeagueSetup',
+  scrambleSetup: 'ScrambleSetup',
+  eventSetup: 'EventSetup',
+  // A trip's new name, while it is being typed.
+  trip: 'TripScreen',
+} satisfies Partial<Record<View, ScreenFile>>;
+/** The part of Trunk that reads a link could not be loaded, and reloading did not help. */
+const UNLOADED_LINK =
+  'Trunk could not load what it needs to open this link. Check your connection, then open the link again.';
 
 export default function App() {
   const [view, setView] = useState<View>('home');
@@ -566,6 +594,82 @@ export default function App() {
   }, [missing, nav]);
 
   /**
+   * The round on screen, for a reload into a newer build (staleBuild.ts):
+   * a round being scored or settled up, when it is on this phone to be
+   * opened again. The sample round, and a round sent by link and not kept,
+   * are never written, so storage has neither and there is nothing to
+   * reopen; a round storage refused has an older copy there, which is not
+   * the one on screen. A layout effect, so it is in place before a screen
+   * just opened can ask for its file.
+   */
+  useLayoutEffect(() => {
+    setResumeProvider(() =>
+      (view === 'play' || view === 'results') && round && !round.sample && !unsaved && getRound(round.id)
+        ? { view, roundId: round.id }
+        : null
+    );
+    return () => setResumeProvider(null);
+  }, [view, round, unsaved]);
+
+  /**
+   * Whether a reload into a newer build would lose something only in memory,
+   * which the error screen, inside this component, would not: a round or a
+   * course storage refused; a round sent by link and not kept, on screen or
+   * under it for Back to return to (a link opened over its Results, say), but
+   * not once Home is reached, which Back never leaves for it; a round's event
+   * rooms still being made; a form being filled in, which is all in its
+   * screen's state. The form's own file being the one gone is the exception —
+   * nothing of it was on screen — unless the form was opened with something
+   * from outside it that only App holds: the event named on New Event's first
+   * step, or that step's own values on the way back to it. (A league setup
+   * opened from a link is not: by then it is saved, or its link is gone, so
+   * the error screen would keep nothing a reload loses.)
+   */
+  const unkeptUnder = useRef(false);
+  useLayoutEffect(() => {
+    if (view === 'home') unkeptUnder.current = false;
+    else if (view === 'play' || view === 'results') unkeptUnder.current = unkept;
+    const carried =
+      ((view === 'setup' || view === 'scrambleSetup') && setupEvent !== null) ||
+      (view === 'eventSetup' && eventDraft !== null);
+    setReloadSafety(
+      (file) =>
+        !unsaved &&
+        !courseUnsaved &&
+        linkingEventId === null &&
+        !(unkept && unkeptUnder.current) &&
+        !carried &&
+        (!(view in FORM_FILES) || FORM_FILES[view as keyof typeof FORM_FILES] === file)
+    );
+    return () => setReloadSafety(null);
+  }, [view, unsaved, courseUnsaved, unkept, linkingEventId, setupEvent, eventDraft]);
+
+  /**
+   * Back on the round after a reload into a newer build: a screen whose file
+   * the old build could no longer load reloaded the page (lazyScreens.ts),
+   * and asked for the round it was on to be opened again — the way Home
+   * opens one, so Back goes Home. A link in the address bar, `?game=`
+   * included, is what was just opened and wins: the hint is dropped. Taken
+   * once; acted on again when StrictMode runs this a second time after
+   * `nav.start()` has reset the history, as the effect below does.
+   */
+  const resumeHint = useRef<Resume | null | undefined>(undefined);
+  useEffect(() => {
+    if (resumeHint.current === undefined) {
+      const hint = takeResumeHint();
+      resumeHint.current = linkedGame || isLinkFragment(window.location.hash) ? null : hint;
+    }
+    const hint = resumeHint.current;
+    const saved = hint ? getRound(hint.roundId) : null;
+    if (!hint || !saved) return;
+    setPlayBack('home');
+    setRound(saved);
+    setUnkept(false);
+    setJustFinishedId(null);
+    nav.goTo(hint.view);
+  }, [nav, linkedGame]);
+
+  /**
    * A rules page's "Start a Wolf game": `?game=wolf` opens New Round with Wolf
    * picked, `?game=scramble` the scramble setup.
    *
@@ -616,13 +720,15 @@ export default function App() {
    * remount, and without the listener, tapping a mate's link while looking at
    * the app does nothing at all.
    *
-   * The payload is taken out of the URL before anything else happens: it is
-   * hundreds of characters long, a refresh would re-open it over whatever the
-   * user had moved on to, and it would otherwise be carried into the next link
-   * shared from this page. Decoding is asynchronous, so the navigation below
-   * lands after the effect above has seeded the history stack. The entry
-   * keeps its state when the fragment goes: it is the screen's (see the
-   * popstate listener above), and Back to it lands there.
+   * A round, course or league payload is taken out of the URL as soon as it
+   * is read: it is hundreds of characters long, a refresh would re-open it
+   * over whatever the user had moved on to, and it would otherwise be carried
+   * into the next link shared from this page. An event or live link, short,
+   * stays until the screen it opens has loaded (see below). Decoding and
+   * loading are asynchronous, so the navigation below lands after the effect
+   * above has seeded the history stack. The entry keeps its state when the
+   * fragment goes: it is the screen's (see the popstate listener above), and
+   * Back to it lands there.
    */
   useEffect(() => {
     let live = true;
@@ -684,15 +790,90 @@ export default function App() {
         unsavedBefore.current = null;
       }
       const seq = ++arrivals.current;
+      /** Whether a decode or load that has finished is for the link still on screen. */
+      const stale = () => !live || seq !== arrivals.current;
 
-      // An event's board (`#event=CODE`). Strip the fragment at arrival so a
-      // reload or shared link never re-opens it.
+      // Waiting on a newer build ends in a reload, which is only free at
+      // launch or on an idle Home, and with nothing only in memory that it
+      // would lose (see the reload safety above). Anywhere else — New Round
+      // half filled in, a round that did not save — the link is refused with
+      // a way forward that leaves the update to the user's tap. Read now, as
+      // the link arrives, not when a decode finishes.
+      const mayReload = (launch || idleRef.current) && reloadIsSafe();
+
+      /**
+       * `link` back in the address bar, held there for a reload to open. Put
+       * back with replaceState, which fires no hashchange, and heldLink makes
+       * open() pass over it — so nothing in this page opens it again.
+       */
+      const holdLink = (link: string) => {
+        heldLink.current = link;
+        window.history.replaceState(
+          window.history.state,
+          '',
+          window.location.pathname + window.location.search + link
+        );
+      };
+      /** A link that needs a newer build arriving where a reload would cost the user something. */
+      const busy = () => {
+        setCheckNow((n) => n + 1);
+        setIncoming({ state: 'failed', message: BUSY_LINK });
+      };
+      /**
+       * Something `link` needs did not load: the code that reads it, or the
+       * screen it opens, which is loaded before the link leaves the address
+       * bar or the screen changes. A file gone because a newer build took
+       * over (see staleBuild.ts) reloads into that build with the link back
+       * in the address bar, so the new build opens it — where a reload is
+       * free; anywhere else the link is refused as one needing a newer build
+       * is. A reload refused (once already, or the native shell), and any
+       * other failure, says so rather than leaving "Opening…" up for
+       * good, or the link in the address bar for a reload that is not coming.
+       */
+      const unloaded = (link: string) => (err: unknown) => {
+        if (stale()) return;
+        pendingShare.current = null;
+        pendingLive.current = null;
+        const missing = isMissingModuleError(err);
+        /** The link is let go of, as one whose reload was refused. */
+        const refuse = () => {
+          heldLink.current = null;
+          if (window.location.hash === link) stripLocationHash();
+          setIncoming({ state: 'failed', message: UNLOADED_LINK });
+        };
+        if (missing && mayReload) {
+          holdLink(link);
+          // A reload stopped before it happened (see reloadGivenUp) leaves
+          // this page here: then as if it had been refused.
+          if (reloadForNewBuild()) {
+            void reloadGivenUp().then(() => {
+              if (!stale()) refuse();
+            });
+            return;
+          }
+          return refuse();
+        }
+        strip();
+        if (missing) return busy();
+        setIncoming({ state: 'failed', message: UNLOADED_LINK });
+      };
+
+      // An event's board (`#event=CODE`). The fragment is stripped so a
+      // reload or shared link never re-opens it — once the board's file is
+      // in, so a reload for a newer build still has it. "Opening…" is up
+      // meanwhile, as for any link: Back closes it, and it is let go of.
       const event = eventFromHash(hash);
       if (event) {
-        strip();
-        setEventCode(event);
-        setIncoming(null);
-        nav.goTo('event');
+        setIncoming({ state: 'opening' });
+        void loadScreen('EventBoard')
+          .then(() => {
+            if (stale()) return;
+            strip();
+            setEventCode(event);
+            setIncoming(null);
+            nav.goTo('event');
+          })
+          .catch(unloaded(hash));
         return;
       }
 
@@ -701,47 +882,64 @@ export default function App() {
       if (liveTarget) {
         pendingLive.current = liveTarget;
         if (!liveTarget.token) {
-          strip();
-          pendingLive.current = null;
-          setLiveCode(liveTarget.code);
-          setIncoming(null);
-          nav.goTo('live');
+          setIncoming({ state: 'opening' });
+          void loadScreen('LiveViewer')
+            .then(() => {
+              if (stale()) return;
+              strip();
+              pendingLive.current = null;
+              setLiveCode(liveTarget.code);
+              setIncoming(null);
+              nav.goTo('live');
+            })
+            .catch(unloaded(`#${new URLSearchParams({ live: liveTarget.code })}`));
           return;
         }
+        // Joining: the room is fetched, and the card's file loaded, before
+        // the link leaves the address bar and the join is saved. A card whose
+        // file is gone is then a link to reload for, and the new build joins
+        // again — nothing rests on a save that may have failed.
         setIncoming({ state: 'opening' });
-        void fetchLiveRoom(liveTarget.code).then((res) => {
-          if (!live || seq !== arrivals.current) return;
-          pendingLive.current = null;
-          if (res.status === 'ok') {
-            stripLocationHash();
-            const joined: Round = {
-              ...res.room.round,
-              live: {
-                code: liveTarget.code,
-                token: liveTarget.token,
-                scoreTs: res.room.scoreTs,
-                version: res.room.version,
-                ...(res.room.metaTs ? { metaTs: res.room.metaTs } : {}),
-              },
-            };
-            const ok = saveRound(joined);
-            setUnsaved(!ok);
-            setRound(joined);
-            setUnkept(false);
-            setJustFinishedId(null);
-            setIncoming(null);
-            setPlayBack('home');
-            nav.goTo('play');
-            return;
-          }
-          setIncoming({
-            state: 'failed',
-            message:
-              res.status === 'expired'
-                ? 'This live room has ended or expired (live links last 24 hours).'
-                : 'Could not reach the live room. Check your connection and try the link again.',
-          });
-        });
+        const { code, token } = liveTarget;
+        void fetchLiveRoom(code)
+          .then((res) => {
+            if (stale()) return;
+            if (res.status !== 'ok') {
+              pendingLive.current = null;
+              setIncoming({
+                state: 'failed',
+                message:
+                  res.status === 'expired'
+                    ? 'This live room has ended or expired (live links last 24 hours).'
+                    : 'Could not reach the live room. Check your connection and try the link again.',
+              });
+              return;
+            }
+            return loadScreen('Play').then(() => {
+              if (stale()) return;
+              pendingLive.current = null;
+              strip();
+              const joined: Round = {
+                ...res.room.round,
+                live: {
+                  code,
+                  token,
+                  scoreTs: res.room.scoreTs,
+                  version: res.room.version,
+                  ...(res.room.metaTs ? { metaTs: res.room.metaTs } : {}),
+                },
+              };
+              const ok = saveRound(joined);
+              setUnsaved(!ok);
+              setRound(joined);
+              setUnkept(false);
+              setJustFinishedId(null);
+              setIncoming(null);
+              setPlayBack('home');
+              nav.goTo('play');
+            });
+          })
+          .catch(unloaded(`#${new URLSearchParams({ live: code, edit: token })}`));
         return;
       }
 
@@ -749,15 +947,8 @@ export default function App() {
       // URL is stripped below. Under StrictMode the effect runs, is cleaned up
       // and runs again: the first run had already stripped the hash and its
       // result was discarded as stale, so the second found nothing to open
-      // and a shared link sat on "Opening round…" for good. The second run
+      // and a shared link sat on "Opening…" for good. The second run
       // now picks the payload up from here and finishes the job.
-      // Waiting on a newer build ends in a reload, which is only free at
-      // launch or on an idle Home. Anywhere else — New Round half filled in,
-      // a round that did not save — the link is refused with a way forward
-      // that leaves the update to the user's tap. Read now, as the link
-      // arrives, not when a decode finishes.
-      const mayReload = launch || idleRef.current;
-
       const shared = sharedFromHash(hash) ?? pendingShare.current;
       if (!shared) {
         // Shaped like one of ours, but not a kind this copy knows: most likely
@@ -778,85 +969,91 @@ export default function App() {
       strip();
       setIncoming({ state: 'opening' });
 
+      const key =
+        shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
+      const link = `#${key}=${shared.payload}`;
       /**
        * A decoder's refusal. One that says the link was made by a newer Trunk
        * puts the fragment back in the address bar and waits on that newer
-       * build, whose reload then opens it; every other refusal is final. Put
-       * back with replaceState, which fires no hashchange, pendingShare is
-       * already cleared, and heldLink makes open() pass over it — so nothing
-       * in this page opens it again.
+       * build, whose reload then opens it; every other refusal is final.
        */
       const refused = (result: { error: string; newer?: true }) => {
+        pendingShare.current = null;
         if (!result.newer) return setIncoming({ state: 'failed', message: result.error });
-        if (!mayReload) {
-          setCheckNow((n) => n + 1);
-          return setIncoming({ state: 'failed', message: BUSY_LINK });
-        }
-        const key =
-          shared.kind === 'course' ? COURSE_KEY : shared.kind === 'league' ? LEAGUE_KEY : SHARE_KEY;
-        heldLink.current = `#${key}=${shared.payload}`;
-        window.history.replaceState(
-          window.history.state,
-          '',
-          window.location.pathname + window.location.search + heldLink.current
-        );
+        if (!mayReload) return busy();
+        holdLink(link);
         setIncoming({ state: 'updating', fallback: result.error });
       };
 
       if (shared.kind === 'course') {
-        void import('./shareCourse').then((mod) => {
-          shareCourseRef.current = mod;
-          return mod.decodeCourse(shared.payload).then((result) => {
-            if (!live || seq !== arrivals.current) return;
-            pendingShare.current = null;
-            if (!result.ok) return refused(result);
-            setIncoming({
-              state: 'course',
-              course: result.course,
-              clash: mod.courseClash(result.course, listCourses()),
+        void import('./shareCourse')
+          .then((mod) => {
+            shareCourseRef.current = mod;
+            return mod.decodeCourse(shared.payload).then((result) => {
+              if (stale()) return;
+              if (!result.ok) return refused(result);
+              return loadScreen('ArrivingCourse').then(() => {
+                if (stale()) return;
+                pendingShare.current = null;
+                setIncoming({
+                  state: 'course',
+                  course: result.course,
+                  clash: mod.courseClash(result.course, listCourses()),
+                });
+              });
             });
-          });
-        });
+          })
+          .catch(unloaded(link));
         return;
       }
 
       if (shared.kind === 'league') {
-        void import('./shareLeague').then((mod) => {
-          shareLeagueRef.current = mod;
-          return mod.decodeLeaguePreset(shared.payload).then((result) => {
-            if (!live || seq !== arrivals.current) return;
-            pendingShare.current = null;
-            if (!result.ok) return refused(result);
-            setIncoming({
-              state: 'league',
-              preset: result.preset,
-              clash: mod.leaguePresetClash(result.preset, listLeaguePresets()),
+        void import('./shareLeague')
+          .then((mod) => {
+            shareLeagueRef.current = mod;
+            return mod.decodeLeaguePreset(shared.payload).then((result) => {
+              if (stale()) return;
+              if (!result.ok) return refused(result);
+              return loadScreen('ArrivingLeague').then(() => {
+                if (stale()) return;
+                pendingShare.current = null;
+                setIncoming({
+                  state: 'league',
+                  preset: result.preset,
+                  clash: mod.leaguePresetClash(result.preset, listLeaguePresets()),
+                });
+              });
             });
-          });
-        });
+          })
+          .catch(unloaded(link));
         return;
       }
 
-      void import('./shareLink').then(({ decodeRound }) =>
-        decodeRound(shared.payload).then((result) => {
-          if (!live || seq !== arrivals.current) return;
-          pendingShare.current = null;
-          if (!result.ok) return refused(result);
+      void import('./shareLink')
+        .then(({ decodeRound }) =>
+          decodeRound(shared.payload).then((result) => {
+            if (stale()) return;
+            if (!result.ok) return refused(result);
 
-          // A round this device has never seen is simply shown, unkept. One it
-          // already has is a question about the user's own data, and gets asked
-          // before anything is written — see handover.ts.
-          const arrival = compareRounds(result.round, getRound(result.round.id));
-          if (arrival.kind !== 'new') {
-            return setIncoming({ state: 'deciding', round: result.round, arrival });
-          }
-          setRound(result.round);
-          setUnkept(true);
-          setIncoming(null);
-          setPlayBack('home');
-          nav.goTo('results');
-        })
-      );
+            // A round this device has never seen is simply shown, unkept. One it
+            // already has is a question about the user's own data, and gets asked
+            // before anything is written — see handover.ts.
+            const arrival = compareRounds(result.round, getRound(result.round.id));
+            return loadScreen(arrival.kind === 'new' ? 'Results' : 'Arrival').then(() => {
+              if (stale()) return;
+              pendingShare.current = null;
+              if (arrival.kind !== 'new') {
+                return setIncoming({ state: 'deciding', round: result.round, arrival });
+              }
+              setRound(result.round);
+              setUnkept(true);
+              setIncoming(null);
+              setPlayBack('home');
+              nav.goTo('results');
+            });
+          })
+        )
+        .catch(unloaded(link));
     };
 
     const watch = fragmentWatch(nav, isLinkFragment);
@@ -877,26 +1074,6 @@ export default function App() {
       window.removeEventListener('hashchange', onHash);
     };
   }, [nav, letLinkGo]);
-
-  // Strip #event= / #live= only once the board/viewer has successfully fetched
-  // and mounted its live view, so an offline reload does not lose the link.
-  useEffect(() => {
-    if (view !== 'event' && view !== 'live') return;
-    if (!eventFromHash(window.location.hash) && !liveFromHash(window.location.hash)) return;
-    const loadedSelector = view === 'event' ? '.event-leaders' : '.live-viewer-banner';
-    if (document.querySelector(loadedSelector)) {
-      stripLocationHash();
-      return;
-    }
-    const watch = new MutationObserver(() => {
-      if (document.querySelector(loadedSelector)) {
-        stripLocationHash();
-        watch.disconnect();
-      }
-    });
-    watch.observe(document.body, { childList: true, subtree: true });
-    return () => watch.disconnect();
-  }, [view]);
 
   // Flush any finished live round whose final push missed due to unmount or
   // offline status, retrying on reconnect or foreground restore.
@@ -1345,7 +1522,7 @@ export default function App() {
     if (!incoming) return null;
     return (
       <div className="screen arriving">
-        <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening round…' : 'Can’t open that link'}</h1>
+        <h1 tabIndex={-1}>{incoming.state === 'opening' ? 'Opening…' : 'Can’t open that link'}</h1>
         {incoming.state === 'failed' && (
           <>
             <p className="arriving-note">{incoming.message}</p>
@@ -1814,7 +1991,7 @@ export default function App() {
  * tools that do not take that from the dialog.
  *
  * Focus goes to the screen's heading, again whenever the link moves on to
- * another step ("Opening round…" to the question about it), and on close back
+ * another step ("Opening…" to the question about it), and on close back
  * to where it was on the screen underneath — or that screen's heading, if that
  * is gone — without scrolling: the page under the layer was never moved.
  */

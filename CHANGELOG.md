@@ -73,6 +73,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before.
 
 ### Fixed
+- **A tab left on the old version no longer hits a snag at Finish after
+  another tab updates.** Each release renames the files of the screens Trunk
+  loads on demand, and the update deletes the old ones, so in a second tab
+  still on the old version Finish (Results), Live and the other screens not
+  yet opened failed with "Trunk hit a snag", though the round was saved. Now
+  that tab reloads into the new version and reopens the round's card or
+  Results. This covers Safari, which reports the missing file as "not a valid
+  JavaScript MIME type" when the server answers with a web page. A round,
+  course, league, event or live link (to watch or to score) followed in that
+  tab loads the screen it opens before the link leaves the address bar, so
+  when that screen is gone the tab reloads with the link kept and the new
+  version opens it, where before it landed on an empty Home and the link was
+  lost (over New Round or another busy screen it asks for the update instead,
+  as a link from a newer Trunk does, and keeps what was typed).
+  There is no reload when it would lose something only on screen: a round the
+  phone could not save, a round sent by link and not kept while it is on
+  screen or Back returns to it, a setup form being filled in, or a New Event
+  step carried into New Round. There a screen gets the error screen as before,
+  and a sheet (Share, Send, Live) says Trunk was updated and cannot open it
+  here, over what is kept.
+  At most one such reload per tab in thirty seconds, and none in the native
+  app: a failure the reload did not cure still gets the error screen, or
+  "Can’t open that link", never a reload loop. A reload stopped before it
+  happens (Stop pressed, the network dropped) is waited on ten seconds, then
+  fails the same way, and the round it would have reopened is forgotten. A
+  link waiting to open now says "Opening…", not "Opening round…", whatever
+  kind of link it is (`src/staleBuild.ts`, `src/lazyScreens.ts`).
 - **A link from a newer Trunk no longer fails on the first open after a
   release.** The app is precached and a release waits for a tap, so that open
   ran the old copy: a live or event link landed on Home, and a round with a

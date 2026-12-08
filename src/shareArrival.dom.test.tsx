@@ -64,7 +64,7 @@ const seed = (round: Round) =>
 async function arriveWith(hash: string) {
   window.history.replaceState(null, '', `/${hash}`);
   render(<App />);
-  await waitFor(() => expect(screen.queryByText('Opening round…')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Opening…')).toBeNull());
   // The arrival screens are lazy (src/lazyScreens.ts): wait for one to land.
   await waitFor(() => expect(document.querySelector('.screen h1')).not.toBeNull());
 }
@@ -372,7 +372,7 @@ describe('a link tapped while Trunk is already open', () => {
 describe('under StrictMode', () => {
   // The effect runs, is cleaned up and runs again. The first run had already
   // stripped the payload from the URL, so the second found nothing and a
-  // shared link stayed on "Opening round…" in development for good.
+  // shared link stayed on "Opening…" in development for good.
   it('still opens the round', async () => {
     window.history.replaceState(null, '', `/#r=${await encodeRound(sent)}`);
     render(
@@ -498,7 +498,7 @@ describe('a save the phone refuses', () => {
 describe('a browser that cannot open links', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('says which browser to update, rather than sitting on "Opening round…"', async () => {
+  it('says which browser to update, rather than sitting on "Opening…"', async () => {
     vi.stubGlobal('DecompressionStream', undefined);
     await arriveWith('#r=ABC234');
 

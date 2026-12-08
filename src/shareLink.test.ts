@@ -696,7 +696,7 @@ describe('a browser that cannot deflate', () => {
   it('says which browser to update, rather than rejecting a promise nobody catches', async () => {
     // Safari before 16.4 has no CompressionStream. The decoder used to throw
     // a ReferenceError from inside the stream, and the arrival screen sat on
-    // "Opening round…" for good.
+    // "Opening…" for good.
     vi.stubGlobal('DecompressionStream', undefined);
     expect(linksSupported()).toBe(false);
     expect(await fromPayload('ABC234')).toBeNull();

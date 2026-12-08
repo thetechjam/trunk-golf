@@ -263,7 +263,7 @@ describe('a round link arriving over New Round', () => {
   it('for a round this phone has never seen keeps New Round while opening, then opens it as before', async () => {
     await inNewRound();
     follow(`#r=${await encodeRound(sent)}`);
-    expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Opening…' })).toBeTruthy();
     coveredNotLost();
     expect(await screen.findByText('Sent to you')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'New Round', hidden: true })).toBeNull();
@@ -872,7 +872,7 @@ describe('a second link arriving while the first is still opening', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     await inNewRound();
     follow('#live=ROOMAAAA&edit=TOKEN123');
-    expect(screen.getByRole('heading', { name: 'Opening round…' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Opening…' })).toBeTruthy();
     follow(`#c=${await encodeCourse(course)}`);
     expect(await screen.findByRole('heading', { name: 'A course was sent to you' })).toBeTruthy();
   });

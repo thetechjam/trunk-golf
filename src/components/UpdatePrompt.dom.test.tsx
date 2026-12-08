@@ -998,7 +998,7 @@ describe('a tap on Update that has gone stale', () => {
  * Round 4 of the review of PR #161. Each block is one finding.
  */
 describe('a reload owed, for a link on a prompt that has just mounted', () => {
-  // The prompt is unmounted while a round link decodes ("Opening round…"),
+  // The prompt is unmounted while a round link decodes ("Opening…"),
   // so the one that waits for the link starts with no registration yet.
   it('waits to see what is waiting before taking the reload', async () => {
     oweReload();

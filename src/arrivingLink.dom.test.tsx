@@ -275,11 +275,13 @@ describe('a fragment no build reads', () => {
     expect(await screen.findByText(UNCHECKED)).toBeTruthy();
   });
 
-  it('opens an event link written in capitals, without waiting on an update', () => {
+  it('opens an event link written in capitals, without waiting on an update', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     launchWith('#EVENT=ABCD2345');
     expect(updating()).toBeNull();
-    expect(window.location.hash).toBe('');
+    // Out of the address bar once the board's file is in.
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    expect(updating()).toBeNull();
   });
 });
 
@@ -341,7 +343,7 @@ describe('a link this copy cannot read, arriving over another', () => {
     localStorage.setItem('press.rounds.v1', JSON.stringify([{ ...sent, updatedAt: 1 }]));
     launchWith(`#r=${await encodeRound({ ...sent, updatedAt: 5 })}`);
     await noNewerBuild();
-    await waitFor(() => expect(document.querySelector('.screen h1')?.textContent).not.toBe('Opening round…'));
+    await waitFor(() => expect(document.querySelector('.screen h1')?.textContent).not.toBe('Opening…'));
     await waitFor(() => expect(document.querySelector('.screen h1')).not.toBeNull());
     expect(home()).toBeNull();
     await staysPut();
@@ -487,7 +489,7 @@ describe('a fragment of someone else’s that starts like a round link', () => {
     await noNewerBuild();
     await waitFor(() => expect(home()).not.toBeNull());
     expect(screen.queryByText(DAMAGED)).toBeNull();
-    expect(screen.queryByText('Opening round…')).toBeNull();
+    expect(screen.queryByText('Opening…')).toBeNull();
   });
 });
 
@@ -524,8 +526,8 @@ describe('a live link written another way', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     launchWith('#Live=ROOMAAAA');
     expect(updating()).toBeNull();
-    expect(window.location.hash).toBe('');
     expect(await screen.findByRole('heading', { name: 'Live Round' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
   });
 });
 
