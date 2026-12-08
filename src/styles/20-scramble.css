@@ -42,7 +42,7 @@
      "MORGAN" has to fit without an ellipsis. */
   padding: 2px 1px;
   border-radius: var(--r-pill);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--card);
   color: var(--ink);
   display: flex;
@@ -228,9 +228,6 @@
   line-height: 1.35;
   color: var(--muted);
 }
-.scr-note.scr-met {
-  color: var(--under-ink);
-}
 /* No spare drive left, or not enough: the same gold the app uses for every
    "look at this before you go on". */
 .scr-note.warn {
@@ -249,5 +246,5 @@
   }
 }
 /* Reduced motion for .scr-btn's press scale and .scr-chev's turn lives with
-   every other press transform, in the block at the foot of 19-history.css:
-   the stylesheet imported last, so it stays below what it overrides. */
+   every other press transform, in 18-reduced-motion.css: the stylesheet
+   imported last, so it stays below what it overrides. */

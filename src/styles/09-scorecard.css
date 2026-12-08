@@ -34,14 +34,12 @@
 @keyframes celebrate {
   0% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 70%, transparent);
   }
   40% {
     transform: scale(1.35);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 14px transparent;
   }
 }
 .score-num.celebrate {
@@ -87,7 +85,7 @@
   /* 31px tall was the smallest thing on the screen you were meant to tap. */
   min-height: 40px;
   border-radius: var(--r-pill);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   background: var(--bg);
   font-weight: 600;
   font-size: var(--fs-sm);
@@ -206,6 +204,20 @@
   font-weight: 500;
   cursor: pointer;
 }
+.sc-hole > button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.sc-hole[role='button']:focus-visible,
+.sc-hole > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 .sc-press {
   position: absolute;
   top: 1px;
@@ -247,6 +259,9 @@
 }
 .scorecard td.sc-cell {
   padding: 0;
+}
+.sc-cell-btn:focus-visible {
+  outline-offset: -2px;
 }
 /* --over and --under are accent-only (see the token comments); the scorecard
    paints them as small text, where they measure ~4.1–4.4:1. The -ink / -strong
@@ -540,25 +555,6 @@
   width: 100%;
   /* Containing block for the busy label stacked on top of the idle one. */
   position: relative;
-}
-
-/* The rule between sending a picture of the result and sending the round. */
-.share-split {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 20px 0 14px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.share-split::before,
-.share-split::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--line);
 }
 
 /* Edit stakes and Edit handicaps, together, where the money is. */

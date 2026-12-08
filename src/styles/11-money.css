@@ -102,33 +102,6 @@
 .ticker-btn:active {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
-.ticker-face {
-  grid-area: 1 / 1;
-  /* Both faces are horizontal scrollers; without this the wider one sets the
-     grid column's min-content width and pushes the stack past the screen. */
-  min-width: 0;
-  transition: opacity var(--swap) ease, filter var(--swap) ease;
-}
-/* The blur is what makes this read as one line updating rather than two lists
-   swapping: it dissolves the outgoing glyphs instead of dimming them, so the
-   eye never resolves the two as separate objects. 2px — far under the ~20px
-   where Safari's blur cost starts to show. */
-.ticker-face.out {
-  opacity: 0;
-  filter: blur(2px);
-  pointer-events: none;
-}
-/* The swing face is only mounted once a hole has actually been completed, so
-   the first swing of a round would otherwise appear at full opacity with no
-   transition to run — a half crossfade, money fading out under a face that
-   snapped in. Where @starting-style is unsupported that is exactly what still
-   happens; it degrades to today's behaviour rather than to anything broken. */
-@starting-style {
-  .ticker-face {
-    opacity: 0;
-    filter: blur(2px);
-  }
-}
 .money-ticker {
   display: flex;
   /* 10px, not more: four monogram ticks and the swing face's "Hole 18" label

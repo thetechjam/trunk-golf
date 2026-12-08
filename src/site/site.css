@@ -17,9 +17,9 @@
 }
 :root {
   --green-900: #0b3d2e;
-  --green-700: #14694e;
+  --green-700: #0f5c43;
   --green-600: #1a7d5c;
-  --cream: #f4f7f2;
+  --cream: #faf8f2;
   --paper: #edf2ec;
   --gold: #e7b53c;
   --ink: #12261f;
@@ -45,8 +45,8 @@ a { color: var(--green-700); }
 .lockup { display: inline-flex; align-items: flex-end; gap: 8px; text-decoration: none; font-family: var(--display); font-weight: 600; font-size: 24px; letter-spacing: 0.06em; line-height: 1; text-transform: uppercase; color: var(--cream); }
 .lockup img { height: 30px; width: auto; }
 .site-head nav { display: flex; align-items: center; gap: 18px; font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.12em; font-size: 14px; }
-.site-head nav a { color: var(--cream); text-decoration: none; }
-.site-head nav .btn { min-height: 40px; padding: 0 14px; font-size: 14px; color: #2a2206; }
+.site-head nav a { color: var(--cream); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+.site-head nav .btn { min-height: 44px; padding: 0 14px; font-size: 14px; color: #2a2206; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 0 22px; border-radius: 14px; font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; font-size: 16px; text-decoration: none; }
 .btn-gold { background: linear-gradient(180deg, #f2cf6b, var(--gold) 55%, #d8a42c); color: #2a2206; }
@@ -116,11 +116,12 @@ td.note { font-size: 14px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [hidden] { display: none !important; }
 
-.site-foot { background: #072a20; color: rgba(244,247,242,0.72); font-size: 14px; padding: 26px 0 32px; }
+.site-foot { background: #072a20; color: rgba(250,248,242,0.72); font-size: 14px; padding: 26px 0 32px; }
 .site-foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 28px; align-items: center; }
 .site-foot .sign { font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.2em; color: var(--gold); }
-.site-foot nav { display: flex; flex-wrap: wrap; gap: 18px; }
+.site-foot nav { display: flex; flex-wrap: wrap; gap: 12px; }
 .site-foot a { color: inherit; text-decoration: none; }
+.site-foot nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
 
 @media (max-width: 560px) {
   body { font-size: 16px; }

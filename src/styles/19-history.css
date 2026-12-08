@@ -11,7 +11,7 @@
 .history-search input {
   width: 100%;
   /* Room for the clear button, so a long query never runs under it. */
-  padding-right: 40px;
+  padding-right: 48px;
 }
 /* type="search" brings its own clear button in WebKit and Chromium, which sat
    next to ours as a second, smaller, unlabelled ✕ doing the same job. Ours
@@ -25,12 +25,12 @@
 .history-clear {
   position: absolute;
   top: 50%;
-  right: 4px;
+  right: 2px;
   transform: translateY(-50%);
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border: none;
   background: none;
   color: var(--muted);
@@ -176,62 +176,4 @@
   width: 100%;
   margin-top: 2px;
   font-size: var(--fs-md);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ticker-face,
-  .del-face,
-  .share-face,
-  .view-tool,
-  .nav-arrow,
-  .round-main,
-  .hole-dot,
-  .hole-dot::before,
-  .round-del,
-  .saved-course-del,
-  .game-info-btn,
-  .sheet-close,
-  .btn-primary,
-  .btn-secondary,
-  .bar .btn-ghost,
-  .saved-course-load,
-  .par-tile,
-  .resume-card,
-  .board-jump-chip,
-  .standings-link,
-  .trip-card,
-  .scr-btn,
-  .scr-chev {
-    transition: none;
-  }
-  .seg-btn,
-  .game-card {
-    transition: background-color var(--swap) ease, border-color var(--swap) ease,
-      color var(--swap) ease;
-  }
-  .seg-btn:active,
-  .view-tool:active,
-  .nav-arrow:active,
-  .game-card:active,
-  .round-main:active,
-  .hole-dot:active,
-  .round-del:active,
-  .saved-course-del:active,
-  .game-info-btn:active,
-  .sheet-close:active,
-  .btn-primary:active,
-  .btn-secondary:active,
-  .saved-course-load:active,
-  .par-tile:active,
-  .resume-card:active,
-  .standings-link:active,
-  .trip-card:active,
-  .scr-btn:active {
-    transform: none;
-  }
-  /* Higher specificity than the .bar .btn-ghost:active rule it overrides;
-     that one also sets border-color, which is a state cue and stays. */
-  .bar .btn-ghost:active {
-    transform: none;
-  }
 }

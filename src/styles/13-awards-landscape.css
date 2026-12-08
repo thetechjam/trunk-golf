@@ -49,8 +49,6 @@
    onto two. */
 .award-title {
   white-space: nowrap;
-}
-.award-title {
   font-family: var(--font-display);
   font-weight: 500;
   font-size: var(--fs-xs);
@@ -195,6 +193,7 @@
       'body body';
     align-items: center;
     column-gap: 14px;
+    row-gap: 6px;
   }
   .hole-nav {
     grid-area: nav;
@@ -205,9 +204,6 @@
   .par-pick {
     grid-area: par;
   }
-  .hole-body {
-    grid-area: body;
-  }
   /* Wolf, Nassau and Junk are one-line strips when collapsed, so stacking
      full-width bars spends ~110px on content that fits side by side. A
      wrapping flex row rather than a two-column grid, because the row has to
@@ -217,11 +213,13 @@
      several rows tall takes the whole row rather than leaving that gap
      beside whichever strip shared its row. The steppers always take a row. */
   .hole-body {
+    grid-area: body;
     display: flex;
     /* The portrait rule stacks it as a column; the row has to be said. */
     flex-direction: row;
     flex-wrap: wrap;
     align-items: flex-start;
+    gap: 8px;
   }
   .hole-body > * {
     flex: 1 1 40%;
@@ -238,24 +236,12 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  /* The vertical budget is the scarce one here; the chips keep their full
-     44px height regardless. */
-  .steppers .stepper {
-    padding-top: 5px;
-    padding-bottom: 5px;
-  }
   /* Reclaiming the last ~40px so the first pair of players is fully tappable
      without scrolling. Everything trimmed here is spacing, never a control:
      the chips, the nav arrows and the CTA all keep their touch targets. */
   .screen.play {
     padding-top: calc(6px + env(safe-area-inset-top));
     gap: 6px;
-  }
-  .hole-view {
-    row-gap: 6px;
-  }
-  .hole-body {
-    gap: 8px;
   }
   .play-foot .btn-primary.big {
     padding-top: 11px;
@@ -268,7 +254,11 @@
   .stepper + .stepper {
     border-top: 0;
   }
+  /* The vertical budget is the scarce one here; the chips keep their full
+     44px height regardless. */
   .steppers .stepper {
+    padding-top: 5px;
+    padding-bottom: 5px;
     border-top: 1px solid var(--line);
     border-left: 5px solid var(--line);
     box-shadow: inset 1px 0 0 var(--line);
