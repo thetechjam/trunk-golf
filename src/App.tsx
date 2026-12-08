@@ -437,12 +437,17 @@ export default function App() {
    * the same defect Sheet.tsx fixes when its own contents are replaced around
    * it, one level up. Each screen's <h1> carries tabIndex={-1} to receive this.
    *
-   * Deliberately NOT preventScroll, unlike the sheet's: focus() scrolling the
-   * heading into view is what puts a new screen at its top, and a screen
-   * change is the one moment where inheriting the previous screen's scroll
-   * position is wrong.
+   * A screen change is the one moment where inheriting the previous screen's
+   * scroll position is wrong, so the page is put back at its top first. That
+   * used to be left to focus() scrolling the heading into view, but the
+   * heading sits in the pinned header (04-layout.css .bar), which is always
+   * in view: nothing scrolled, and a screen opened from halfway down History
+   * opened halfway down too. The focus is still not preventScroll, so a
+   * target further down the screen (the trip name field) is brought to.
    */
   const navigated = useRef(false);
+  /** The view the effect below last put focus on, so only a real change scrolls. */
+  const focusedView = useRef(view);
   /** A shared payload taken out of the URL but not yet opened — see below. */
   const pendingShare = useRef<SharedThing | null>(null);
   const pendingLive = useRef<LiveHashTarget | null>(null);
@@ -498,6 +503,10 @@ export default function App() {
     if (!navigated.current) {
       navigated.current = true;
       return;
+    }
+    if (focusedView.current !== view) {
+      focusedView.current = view;
+      window.scrollTo(0, 0);
     }
     // A lazy screen may not have arrived yet (see lazyScreens.ts), so the
     // heading is waited for rather than assumed. Almost always it is already
@@ -2034,8 +2043,8 @@ function ArrivalLayer({
       if (d.open) d.close();
       // After the commit, once the screens underneath are no longer inert.
       // A choice that went to another screen (Open it, Save & open) leaves
-      // focus to App, which puts it on that screen's heading and so scrolls
-      // the screen to its top.
+      // focus to App, which scrolls that screen to its top and puts focus on
+      // its heading.
       queueMicrotask(() => {
         if (up.current) return;
         const shown = currentScreen();
@@ -2043,7 +2052,10 @@ function ArrivalLayer({
         // The same view, showing something else (Results for the round the
         // link opened, Golf League set up again from one): a new screen all
         // the same, which App's focus on a view change does not see.
+        // Scrolled explicitly, as App does: the heading is in the pinned
+        // header, so focusing it no longer brings the screen to its top.
         if (shown.key !== openedOn.key) {
+          window.scrollTo(0, 0);
           document.querySelector<HTMLElement>('.app .screen h1')?.focus();
           return;
         }
