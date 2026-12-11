@@ -100,11 +100,15 @@ function trimPadding<H extends CardHole>(
 ): H[] | null {
   if (listedHoleCount !== 9 && listedHoleCount !== 18) return null;
   if (sorted.length <= listedHoleCount) return null;
-  const kept = sorted.filter((h) => h.number >= 1 && h.number <= listedHoleCount);
-  const extra = sorted.filter((h) => !(h.number >= 1 && h.number <= listedHoleCount));
-  if (extra.length === 0) return null;
-  const present = new Set(kept.map((h) => h.number));
-  for (let n = 1; n <= listedHoleCount; n++) if (!present.has(n)) return null;
+  // Only the plain case: holes 1..L exactly once each, and every extra a
+  // whole hole number past L. A hole 0, a fractional hole or a hole listed
+  // twice inside the range is a card that is wrong in some other way, and
+  // trimming would hide it from the shape check.
+  const inRange = (h: H) => Number.isInteger(h.number) && h.number >= 1 && h.number <= listedHoleCount;
+  const kept = sorted.filter(inRange);
+  const extra = sorted.filter((h) => !inRange(h));
+  if (kept.length !== listedHoleCount || new Set(kept.map((h) => h.number)).size !== listedHoleCount) return null;
+  if (!extra.every((h) => Number.isInteger(h.number) && h.number > listedHoleCount)) return null;
   if (extra.some((h) => isIndex(h.strokeIndex))) return null;
   return kept;
 }

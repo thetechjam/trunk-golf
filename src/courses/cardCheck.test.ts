@@ -141,6 +141,23 @@ describe('the shape of the card', () => {
     const card = [...realCard18().filter((h) => h.number !== 3), { number: 19, par: 4 }];
     expect(checkCard(card, [72], 18).trimmed).toBe(false);
   });
+
+  it('does not trim a card with a hole listed twice — that is not padding', () => {
+    const card = [...realCard18(), { ...realCard18()[6], strokeIndex: null }, { number: 19, par: 4 }];
+    const c = checkCard(card, [72], 18);
+    expect(c.trimmed).toBe(false);
+    expect(c.shape).toBe('bad');
+    expect(c.shipStrokeIndex).toBe(false);
+  });
+
+  it('does not trim a hole 0, a negative or a fractional hole off the front', () => {
+    for (const odd of [0, -1, 9.5]) {
+      const card = [{ number: odd, par: 4 }, ...realCard18()];
+      const c = checkCard(card, [72], 18);
+      expect(c.trimmed).toBe(false);
+      expect(c.shape).toBe('bad');
+    }
+  });
 });
 
 describe('the stroke index', () => {

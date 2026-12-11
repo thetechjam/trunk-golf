@@ -234,7 +234,9 @@ export async function fetchCourse(id: string, signal?: AbortSignal): Promise<Fet
       }));
 
   const fetched: Hole[] = rows
-    .filter((h) => typeof h.par === 'number' && typeof h.number === 'number')
+    // A hole number that is not a positive whole number is no hole at all —
+    // the same rule as the offline list's crawl (`slimCourse`).
+    .filter((h) => typeof h.par === 'number' && Number.isInteger(h.number) && h.number > 0)
     .map((h) => ({
       number: h.number,
       par: h.par,

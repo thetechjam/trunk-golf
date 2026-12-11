@@ -164,4 +164,12 @@ describe('a scorecard checked against the course’s listed par', () => {
     expect(c.hasStrokeIndex).toBe(true);
     expect(c.listedPar).toBe(54);
   });
+
+  it('ignores a row whose hole number is not a positive whole number', async () => {
+    const rows = [{ number: 0, par: 4 }, { number: 3.5, par: 4 }, { number: -2, par: 4 }, ...card()];
+    answer({ course_name: 'X', par: 72, holes: 18, holes_data: rows });
+    const c = await fetchCourse('1');
+    expect(c.holes.map((h) => h.number)).toEqual(PARS.map((_, i) => i + 1));
+    expect(c.hasStrokeIndex).toBe(true);
+  });
 });
