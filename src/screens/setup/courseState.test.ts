@@ -171,6 +171,35 @@ describe('a card whose stroke index was left out', () => {
       'Loaded "Delcastle" from the offline list — par only (stroke index left out)'
     );
   });
+
+  it('says an offline index that was no ranking was left out, on a card whose pars add up', () => {
+    const par72 = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5];
+    const s = courseReducer(initialCourseState, {
+      type: 'loadSearch',
+      course: {
+        ...course,
+        name: 'Back Creek',
+        holes: par72.map((par, i) => ({ number: i + 1, par })),
+        offline: true,
+        estimated: [],
+        notes: ['S' as const],
+      },
+    });
+    expect(s.savedNote?.text).toBe('Loaded "Back Creek" from the offline list — par only (stroke index left out)');
+    expect(deriveCourse(s).importIssues).toEqual([
+      'This card’s stroke index was left out of the offline course list because it didn’t look like a real ranking. Holes are ranked in order until you enter the real ones.',
+    ]);
+  });
+
+  it('gives one line, the pars’ reason, when the offline list says both', () => {
+    const s = courseReducer(initialCourseState, {
+      type: 'loadSearch',
+      course: { ...course, offline: true, estimated: [], notes: ['P' as const, 'S' as const] },
+    });
+    expect(s.savedNote?.text).toBe('Loaded "Delcastle" from the offline list — par only (stroke index left out)');
+    const notes = deriveCourse(s).importIssues.filter((line) => /stroke index/.test(line));
+    expect(notes).toEqual([expect.stringMatching(/^This card’s stroke index has been left out because its pars/)]);
+  });
 });
 
 describe('no custom ranking', () => {

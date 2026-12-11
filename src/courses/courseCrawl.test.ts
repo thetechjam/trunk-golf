@@ -246,6 +246,19 @@ describe('the daily allowance', () => {
     expect(s.asked).toHaveLength(2);
   });
 
+  it('stops at the reserve on a server error, rather than spend what is left retrying', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': list([1, 2]),
+      '/api/v1/courses/1': { status: 503, headers: { 'x-ratelimit-remaining': '2' } },
+      '/api/v1/courses/2': { status: 200, body: detail('B') },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(out).toEqual({ status: 'paused', reason: '2 requests left today', requests: 2 });
+    expect(s.asked).toHaveLength(2);
+    // Nothing kept for it, so the next run asks for it again.
+    expect(readProgress(s.appended.join('')).courses.has('1')).toBe(false);
+  });
+
   it('reads when to resume from retry-after when there is no reset header', async () => {
     const s = service({
       '/api/v1/courses/state/DE?limit=500&offset=0': {
