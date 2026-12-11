@@ -2,135 +2,86 @@
  * Builds public/courses/opengolfapi-us.json — the offline course list that
  * course search falls back to when api.opengolfapi.org does not answer.
  *
- *   npm run courses:snapshot                 # download, verify, build
- *   npm run courses:snapshot -- --from FILE  # build from an already-downloaded .ndjson.gz
+ *   npm run courses:snapshot                 # from the committed crawl
+ *   npm run courses:snapshot -- --from FILE  # from another crawl file (its manifest beside it)
  *
- * Source: the OpenGolfAPI open-data dump (https://github.com/opengolfapi/data),
- * pinned to one commit so the same command always builds the same file. The
- * download is checked against that commit's SHA256SUMS before a byte of it is
- * read; a mismatch stops the build. To take a newer dump, change COMMIT,
- * rerun, and commit the regenerated JSON.
+ * Source: the crawl `npm run courses:crawl` made of the live OpenGolfAPI
+ * (scripts/data/opengolfapi-us-crawl.ndjson.gz) and its manifest
+ * (scripts/data/opengolfapi-us-crawl.json). The crawl is checked against the
+ * manifest's SHA-256 before a byte of it is read; a mismatch stops the build.
+ * No network: anyone with the repository can rebuild the same file.
  *
- * The dump is ODbL 1.0. This file is a derived database, so it ships under the
- * same licence, is served publicly at /courses/opengolfapi-us.json, and this
- * script is how anyone can rebuild it from the source.
+ * The data is ODbL 1.0. This file is a derived database, so it ships under
+ * the same licence, is served publicly at /courses/opengolfapi-us.json, and
+ * the committed crawl plus this script is how anyone can rebuild it.
  *
- * What is kept, per course, as one array (sorted by name, so a rebuild with
- * the same input is byte-identical):
- *
- *   [name, city, state, par, pars, strokeIndexes?]
- *
- *   - city and state are "" when the dump has none; par is 0 when unknown.
- *   - pars is one character per hole, hole 1 first: the par digit, or "." for
- *     a hole the dump has no entry for. Its length is the course's hole
- *     count (9 or 18), inferred below because the dump's own `holes` field is
- *     only the number of scorecard entries it happens to have. "" means no
- *     scorecard at all.
- *   - strokeIndexes is present only when every hole has one. A partial set is
- *     dropped: handicap allocation needs the whole set or none.
- *
- * Everything else (ids, coordinates, phone numbers, yardage, OSM ids) is left
- * out; none of it is used by Trunk, and the file has to stay small enough to
- * fetch on a weak signal.
+ * What goes into each row, and why a stroke index is or is not kept, is in
+ * src/courses/snapshotBuild.ts and src/courses/cardCheck.ts — the same check
+ * the app runs on a live card. Alongside the list this writes
+ * scripts/data/course-snapshot-report.json: per-state counts, every course
+ * whose card something was said about, and every course in the list being
+ * replaced that is not in the new one. Read it before committing a rebuild.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { parseCrawlFile } from '../src/courses/courseCrawl.ts';
+import { buildSnapshot, snapshotSource } from '../src/courses/snapshotBuild.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = 'opengolfapi/data';
-const COMMIT = 'f41c0fa30484e64ccef1e75a24e4599fd26c83c5';
-const FILE = 'opengolfapi-us.ndjson.gz';
 const OUT = path.join(root, 'public', 'courses', 'opengolfapi-us.json');
-const raw = (name) => `https://raw.githubusercontent.com/${REPO}/${COMMIT}/${name}`;
+const REPORT = path.join(root, 'scripts', 'data', 'course-snapshot-report.json');
+const DEFAULT_CRAWL = path.join(root, 'scripts', 'data', 'opengolfapi-us-crawl.ndjson.gz');
 
-async function download(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
-}
-
-async function load() {
-  const sums = (await download(raw('SHA256SUMS'))).toString('utf8');
-  const line = sums.split('\n').find((l) => l.trim().endsWith(`  ${FILE}`));
-  if (!line) throw new Error(`SHA256SUMS at ${COMMIT} has no entry for ${FILE}`);
-  const expected = line.split(/\s+/)[0];
-
-  const at = process.argv.indexOf('--from');
-  const gz = at > 0 ? readFileSync(process.argv[at + 1]) : await download(raw(FILE));
-  const actual = createHash('sha256').update(gz).digest('hex');
-  if (actual !== expected) {
-    throw new Error(`${FILE}: sha256 ${actual} does not match SHA256SUMS (${expected})`);
-  }
-  return { gz, sha256: actual };
-}
-
-/**
- * How many holes the course has. Hole numbers past 9 settle it; otherwise the
- * listed par does (no nine-hole course is par 54 or more, no eighteen under
- * it). Fourteen courses list a nine-hole par beside holes numbered 10–18, and
- * the hole numbers are the likelier truth.
- */
-function holeCount(par, maxHole) {
-  if (maxHole > 9) return 18;
-  if (maxHole > 0 || par) return par >= 54 ? 18 : 9;
-  return 0;
-}
-
-function pack(props) {
-  const card = Array.isArray(props.scorecard) ? props.scorecard : [];
-  const byHole = new Map();
-  for (const h of card) {
-    if (Number.isInteger(h?.hole) && h.hole >= 1 && h.hole <= 18) byHole.set(h.hole, h);
-  }
-  const par = Number.isInteger(props.par) ? props.par : 0;
-  // A listed par with no scorecard at all is not enough to build a card from;
-  // it ships as "no scorecard", which the app already handles.
-  const n = byHole.size ? holeCount(par, Math.max(...byHole.keys())) : 0;
-
-  let pars = '';
-  const si = [];
-  for (let hole = 1; hole <= n; hole++) {
-    const h = byHole.get(hole);
-    const p = h?.par;
-    pars += Number.isInteger(p) && p >= 1 && p <= 9 ? String(p) : '.';
-    si.push(Number.isInteger(h?.handicap_index) && h.handicap_index > 0 ? h.handicap_index : null);
-  }
-  const row = [String(props.name ?? '').trim(), props.city ?? '', props.state ?? '', par, pars];
-  if (n > 0 && !pars.includes('.') && si.every((v) => v !== null)) row.push(si);
-  return row;
-}
-
-const { gz, sha256 } = await load();
-const rows = gunzipSync(gz)
-  .toString('utf8')
-  .split('\n')
-  .filter((l) => l.trim())
-  .map((l) => pack(JSON.parse(l).properties ?? {}))
-  .filter((r) => r[0])
-  .sort((a, b) =>
-    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : `${a[2]}${a[1]}`.localeCompare(`${b[2]}${b[1]}`)
+const at = process.argv.indexOf('--from');
+const crawlFile = path.resolve(at > 0 ? process.argv[at + 1] : DEFAULT_CRAWL);
+// The manifest sits beside its crawl: x.ndjson.gz → x.json.
+const manifestFile = crawlFile.replace(/\.ndjson\.gz$/, '.json');
+if (manifestFile === crawlFile || !existsSync(crawlFile) || !existsSync(manifestFile)) {
+  console.error(
+    `Need a crawl and its manifest: ${path.relative(root, crawlFile)} and ${path.relative(root, manifestFile)}. ` +
+      'Run npm run courses:crawl first.'
   );
+  process.exit(1);
+}
 
-const out = {
-  format: 1,
-  attribution: 'Contains data from OpenGolfAPI (opengolfapi.org). © OpenStreetMap contributors.',
-  license: 'ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)',
-  source: `https://github.com/${REPO}/blob/${COMMIT}/${FILE}`,
+const gz = readFileSync(crawlFile);
+const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+const sha256 = createHash('sha256').update(gz).digest('hex');
+if (sha256 !== manifest.sha256) {
+  console.error(`${path.relative(root, crawlFile)}: sha256 ${sha256} does not match its manifest (${manifest.sha256})`);
+  process.exit(1);
+}
+
+const previous = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')).courses : undefined;
+const { json, report } = buildSnapshot({
+  records: parseCrawlFile(gunzipSync(gz).toString('utf8')),
+  source: snapshotSource(
+    path.relative(root, crawlFile).split(path.sep).join('/'),
+    manifest.crawledFrom ?? null,
+    manifest.crawledTo ?? null
+  ),
   sha256,
-  builtBy: 'scripts/course-snapshot.mjs (https://github.com/thetechjam/trunk-golf)',
-  fields: ['name', 'city', 'state', 'par', 'pars', 'strokeIndexes?'],
-  courses: rows,
-};
-const json = JSON.stringify(out);
+  previous,
+});
+
 mkdirSync(path.dirname(OUT), { recursive: true });
 writeFileSync(OUT, json);
+mkdirSync(path.dirname(REPORT), { recursive: true });
+writeFileSync(REPORT, `${JSON.stringify(report, null, 2)}\n`);
 
-const scored = rows.filter((r) => r[4]).length;
-const whole = rows.filter((r) => r[4] && !r[4].includes('.')).length;
+const t = report.totals;
+const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 console.log(
-  `${path.relative(root, OUT)}: ${rows.length} courses (${scored} with a scorecard, ${whole} complete), ` +
-    `${(json.length / 1024).toFixed(0)} KB raw, ${(gzipSync(json, { level: 9 }).length / 1024).toFixed(0)} KB gzipped`
+  [
+    `${path.relative(root, OUT)}: ${t.rows} courses, ${kb(Buffer.byteLength(json))} raw, ${kb(gzipSync(json, { level: 9 }).length)} gzipped`,
+    `  ${t.cardsWithAllPars} with every par, ${t.parsAddUp} adding up to a listed par`,
+    `  stroke index: ${t.indexInSource} in the source, ${t.indexShipped} shipped, ` +
+      `${t.notesP} left out for the pars (P), ${t.notesS} for the ranking (S)`,
+    `  ${t.trimmed} trimmed, ${t.badCards} unusable cards, ${t.duplicatesDropped} duplicates dropped, ` +
+      `${report.noLongerListed.length} no longer listed`,
+    `Report: ${path.relative(root, REPORT)}`,
+  ].join('\n')
 );

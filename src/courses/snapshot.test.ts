@@ -113,6 +113,43 @@ describe('a course from the offline list', () => {
     expect(c.hasStrokeIndex).toBe(false);
   });
 
+  it('carries the notes that say why a stroke index was left out', () => {
+    const row: SnapshotRow = ['Delcastle', 'Wilmington', 'DE', 72, '545454545544454545', null, 'P'];
+    const c = courseFromRow(row, 'offline:0');
+    expect(c.notes).toEqual(['P']);
+    expect(c.hasStrokeIndex).toBe(false);
+    expect(c.holes).toHaveLength(18);
+    expect(courseFromRow(['A', '', '', 72, '454343454445344354', null, 'PS'], 'x').notes).toEqual([
+      'P',
+      'S',
+    ]);
+    // Anything else in the slot is not a note this version knows.
+    expect(courseFromRow(['A', '', '', 72, '454343454445344354', null, 'xQ'], 'x').notes).toBeUndefined();
+  });
+
+  it('reads a null stroke-index slot as none', () => {
+    const c = courseFromRow(['A', '', '', 72, '454343454445344354', null], 'x');
+    expect(c.hasStrokeIndex).toBe(false);
+    expect(c.holes.every((h) => h.strokeIndex === undefined)).toBe(true);
+    expect(c.notes).toBeUndefined();
+  });
+
+  it('reads a six-element row from before notes exactly as it did', () => {
+    expect(courseFromRow(ROWS[0], 'offline:0')).toEqual({
+      id: 'offline:0',
+      name: 'Augusta National Golf Club',
+      holes: [4, 5, 4, 3, 4, 3, 4, 5, 4, 4, 4, 5, 3, 4, 4, 3, 5, 4].map((par, i) => ({
+        number: i + 1,
+        par,
+        strokeIndex: FULL_SI[i],
+      })),
+      hasStrokeIndex: true,
+      offline: true,
+      estimated: [],
+      listedPar: 72,
+    });
+  });
+
   it('slices for the back nine like a live card', () => {
     const back = sliceCourseHoles(courseFromRow(ROWS[0], 'offline:0').holes, 9, { nine: 'back' });
     expect(back.map((h) => h.number)).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18]);
