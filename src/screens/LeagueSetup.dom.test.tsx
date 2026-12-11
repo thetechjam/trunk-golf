@@ -563,3 +563,81 @@ describe('league setup polish & presets', () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a searched card whose stroke index was left out', () => {
+  // Pars adding up to 87 against a listed 72, the way a neighbouring
+  // course's card gets filed under the wrong one; its stroke index ranks
+  // somebody else's holes. League matches are scored net, so the night
+  // must not quietly run on "par only".
+  const wrongPars = [5, 5, 4, 6, 5, 5, 4, 5, 6, 5, 5, 4, 6, 5, 5, 4, 4, 4];
+  const stubWrongCard = () =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/search')
+          ? { courses: [{ id: 'd1', name: 'Delcastle GC', city: 'Wilmington', state: 'DE', par: 72 }] }
+          : {
+              id: 'd1',
+              name: 'Delcastle GC',
+              par: 72,
+              holes: 18,
+              holes_data: holes.map((h, i) => ({ number: h.number, par: wrongPars[i], handicap_index: h.strokeIndex })),
+            };
+        return { ok: true, json: async () => body } as Response;
+      })
+    );
+  const reason = () => screen.queryByText(/stroke index has been left out because its pars don’t check out/);
+  const pick = async (user: ReturnType<typeof userEvent.setup>, saved: SavedCourse[] = []) => {
+    stubWrongCard();
+    show(saved);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Delcastle');
+    await user.click(await screen.findByText('Delcastle GC', {}, { timeout: 3000 }));
+    await waitFor(() => expect(screen.getByText(/Loaded front 9 of "Delcastle GC"/)).toBeTruthy());
+  };
+  const siField = (hole: number) => screen.getByLabelText(`Stroke index for hole ${hole}`) as HTMLInputElement;
+
+  it('says why, opens the holes, and ranks nothing by the card’s index', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+
+    expect(screen.getByText('Loaded front 9 of "Delcastle GC" — par only (stroke index left out)')).toBeTruthy();
+    expect(reason()).toBeTruthy();
+    // Visible without opening anything, and the holes it is about are open.
+    expect(reason()!.closest('[hidden]')).toBeNull();
+    const head = [...document.querySelectorAll('.setup-row-head')].find((el) =>
+      el.textContent?.includes('Pars & Stroke Index')
+    );
+    expect(head?.getAttribute('aria-expanded')).toBe('true');
+    expect(siField(4).value).toBe('');
+  });
+
+  it('goes once the golfer has typed in a whole stroke index', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+    const mine = [3, 7, 1, 9, 5, 2, 8, 4, 6];
+    for (const [i, si] of mine.entries()) {
+      await user.type(siField(i + 1), String(si));
+      // Still owed until the last hole has one.
+      if (i < 8) expect(reason()).toBeTruthy();
+    }
+    await waitFor(() => expect(reason()).toBeNull());
+  });
+
+  it('goes once the course is saved as the golfer’s own', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+    await user.click(screen.getByRole('button', { name: /Save this course for next time/ }));
+    await waitFor(() => expect(screen.getByText(/Saved "Delcastle GC"/)).toBeTruthy());
+    expect(reason()).toBeNull();
+  });
+
+  it('goes when another course is loaded', async () => {
+    const user = userEvent.setup();
+    await pick(user, [course]);
+    expect(reason()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.click(document.querySelector('.saved-course-load')!);
+    await waitFor(() => expect(screen.getByText(/Loaded "Thursday Night Muni"/)).toBeTruthy());
+    expect(reason()).toBeNull();
+  });
+});

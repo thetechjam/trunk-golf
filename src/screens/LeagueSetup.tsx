@@ -39,6 +39,8 @@ import {
   type NearbyCourseHit,
 } from '../courses/nearbyCourses';
 import { strokeIndexProblem } from '../games/strokeIndex';
+import { cardNoteIssues } from '../courses/validate';
+import type { CardNote } from '../courses/cardCheck';
 import { courseToSave, mergeNineIntoCard } from './setup/courseState';
 import { StarIcon, GearIcon, TrophyIcon, ShareIcon } from '../icons';
 import { SetupRow } from '../components/SetupRow';
@@ -276,6 +278,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   // the one control a league night genuinely changes. Collapsing the grid
   // keeps that toggle reachable without scrolling past 200px of selects.
   const [courseDetailOpen, setCourseDetailOpen] = useState(false);
+  // Why course search left the loaded card's stroke index out (`CardNote`).
+  // A league match is scored net, so "par only" needs its reason on screen.
+  // Belongs to that card: cleared when another course loads or it is saved.
+  const [cardNotes, setCardNotes] = useState<CardNote[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
   // How many times Back has asked to leave with unsaved edits; 0 = the prompt is shut.
@@ -393,6 +399,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setCardFromLast(false);
     setCourse('');
     setSource(null);
+    setCardNotes([]);
     setSlope(undefined);
     setRating(undefined);
     setRatingHoles(undefined);
@@ -410,6 +417,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setCardFromLast(false);
     setCourse(c.name);
     setSource(c.holes);
+    setCardNotes([]);
     setHoles(sliceCourseHoles(c.holes, 9, { nine }));
     setSlope(c.slope);
     setRating(c.rating);
@@ -438,6 +446,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     }
     setCourses(listCourses());
     setError('');
+    // Kept as the golfer's own now; the caveat was about the search's copy.
+    setCardNotes([]);
     setSavedNote(
       out.holes.length > holes.length ? `Saved "${name}" — all ${out.holes.length} holes` : `Saved "${name}"`
     );
@@ -484,6 +494,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       setCourse(p.course.name);
       const nextSource = p.course.holes.length >= 18 ? sliceCourseHoles(p.course.holes, 18) : null;
       setSource(nextSource);
+      setCardNotes([]);
       const nextNine: Nine = nextSource ? nine : 'front';
       setNine(nextNine);
       setHoles(sliceCourseHoles(p.course.holes, 9, { nine: nextNine }));
@@ -536,6 +547,9 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setCardFromLast(false);
     setCourse(c.name);
     setSource(c.holes.length >= 18 ? c.holes : null);
+    setCardNotes(c.notes ?? []);
+    // Opened so the holes the note is about are in view.
+    if (c.notes?.length) setCourseDetailOpen(true);
     if (switchedToFront) {
       setNine('front');
       setStartHole((s) => (s > 9 ? s - 9 : s));
@@ -565,7 +579,9 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setSavedNote(
       (applied.some((h) => typeof h.strokeIndex === 'number')
         ? `Loaded ${label} of "${c.name}" — par + stroke index`
-        : `Loaded ${label} of "${c.name}" — par only`) +
+        : c.notes?.length
+          ? `Loaded ${label} of "${c.name}" — par only (stroke index left out)`
+          : `Loaded ${label} of "${c.name}" — par only`) +
         check +
         switchedNotice
     );
@@ -579,6 +595,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     const nextNine: Nine = backOnly ? 'back' : c.holes.length < 18 ? 'front' : nine;
     const applied = sliceCourseHoles(c.holes, 9, { nine: nextNine });
     if (c.name) setCourse(c.name);
+    setCardNotes([]);
     setNine(nextNine);
     setStartHole(applied[0]?.number ?? (nextNine === 'back' ? 10 : 1));
     setSource(c.holes.length >= 18 ? sliceCourseHoles(c.holes, 18) : null);
@@ -629,6 +646,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       setDirty(true);
       setCardFromLast(false);
       setCourse(hit.name);
+      setCardNotes([]);
     }
     setNearby([]);
   };
@@ -1161,6 +1179,11 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
             </button>
           </SetupRow>
           {savedNote && <p className="hint-inline">{savedNote}</p>}
+          {/* Until a full stroke index has been entered by hand, after which
+              "ranked in order until you enter the real ones" is no longer so. */}
+          {cardNotes.length > 0 && !holes.every((h) => typeof h.strokeIndex === 'number') && (
+            <p className="hint-inline">{cardNoteIssues(cardNotes)[0]}</p>
+          )}
         </div>
       </section>
 
