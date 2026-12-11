@@ -69,10 +69,13 @@ Handicapping (Appendix C): the lowest handicap in the match plays off scratch
 and the others receive the difference, cut to 90% in a four-ball. Save a
 course's pars and stroke indexes once and reload them with a tap, or pull them
 live from course search, which falls back to an offline course list when the
-service does not answer. Contains data from OpenGolfAPI (opengolfapi.org), ©
-[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL
-1.0; the offline list (`public/courses/opengolfapi-us.json`, rebuilt by
-`npm run courses:snapshot`) is published under the same licence.
+service does not answer. Course data ©
+[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL
+1.0) via [OpenGolfAPI](https://opengolfapi.org); the offline list
+(`public/courses/opengolfapi-us.json`, rebuilt as below) is published under
+the same licence. A card's stroke index is used only when its pars add up to
+the course's listed par and the index ranks the holes the way a real one does;
+otherwise it is left out and New Round says why.
 
 ## Scramble
 
@@ -208,6 +211,39 @@ Chromium at phone width, seeded with an invented four-ball (`scripts/capture-scr
 npm run build
 npm run screenshots:capture   # needs Playwright (see above) or PLAYWRIGHT_CHROMIUM=/path/to/chrome
 ```
+
+### Rebuilding the offline course list
+
+The offline list is built in two steps, both run by hand on the maintainer's
+computer, never in CI or on Netlify:
+
+```bash
+OPENGOLFAPI_KEY=… npm run courses:crawl   # fetch every US course's card (resumable)
+npm run courses:snapshot                  # build public/courses/opengolfapi-us.json from it
+```
+
+`courses:crawl` lists each state from the live OpenGolfAPI, then fetches each
+course's detail one request at a time (`--delay-ms`, default 300) and keeps only
+the name, place, listed pars and card. It stops cleanly, exit 0, when the
+day's requests are nearly used up (`--reserve`, default 10) or on a 429, and
+says when to resume; run it again and it carries on from
+`scripts/data/.crawl-progress.ndjson` (gitignored). `--states DE,MD` and
+`--max-requests N` limit a run. When every course is in, it writes
+`scripts/data/opengolfapi-us-crawl.ndjson.gz` and a manifest beside it with the
+dates, counts and SHA-256; commit both. Delete the progress file before a new
+season's crawl, or it will reuse last season's cards.
+
+`OPENGOLFAPI_KEY` is optional (without one the crawl still works, on the keyless
+allowance of 500 requests a day) and lives only in the maintainer's shell: it
+is sent as a request header and never printed, logged or written. The app and
+Netlify never see it.
+
+`courses:snapshot` makes no network calls. It checks the crawl against its
+manifest's SHA-256, runs every card through `src/courses/cardCheck.ts`, and
+writes the list plus `scripts/data/course-snapshot-report.json`: counts per
+state, every card it flagged and why, duplicates dropped, and courses the
+previous list had that this one does not. Read the report before committing
+the list.
 
 `npm run dev` serves the app only. The one serverless function
 (`/api/scan-card`, below) is not part of it, so *Scan the card* says scanning

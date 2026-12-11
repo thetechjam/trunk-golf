@@ -10,8 +10,8 @@ describe('the opening of How to Play', () => {
     // The walkthrough video (youtu.be/YDgTmnR_1eo) was deleted from YouTube
     // on 2026-11-20, so its row came out rather than point at nothing. When a
     // new walkthrough exists it goes back in with its own test; until then the
-    // only links out of this sheet are the rules pages and the OpenStreetMap
-    // credit.
+    // only links out of this sheet are the rules pages and the course-data
+    // credit (OpenStreetMap, then OpenGolfAPI).
     const { container } = render(<HelpSheet onBack={() => {}} />);
     expect(container.querySelector('.help-sheet > :nth-child(2)')?.textContent).toMatch(/^The basics/);
     expect(screen.queryByRole('link', { name: /walkthrough|watch/i })).toBeNull();
@@ -19,7 +19,11 @@ describe('the opening of How to Play', () => {
     const links = screen
       .getAllByRole('link')
       .map((a) => new URL(a.getAttribute('href')!, 'https://trunk.golf/').href);
-    expect(links).toEqual(['https://trunk.golf/games/', 'https://www.openstreetmap.org/copyright']);
+    expect(links).toEqual([
+      'https://trunk.golf/games/',
+      'https://www.openstreetmap.org/copyright',
+      'https://opengolfapi.org/',
+    ]);
   });
 });
 

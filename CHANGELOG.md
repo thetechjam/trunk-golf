@@ -54,6 +54,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calculator and the welcome page link the channel, as "YouTube".
 
 ### Changed
+- **A course's stroke index is used only when its card checks out**
+  (`src/courses/cardCheck.ts`). Open course data sometimes files one course's
+  card under another: Delcastle's holes add up to par 87 against its listed
+  72, with a full stroke index that is somebody else's. Course search now
+  leaves the index out when the card's pars do not add up to the course's (or
+  a tee's) listed par, ranks the holes in order instead, and says so on New
+  Round under the par total that gave it away. The offline course list gets
+  the same check, and can say why it left an index out (rows gain an optional
+  `notes` element; still `format: 1`, and older rows read as before). It is now
+  built from a crawl of the live service (`npm run courses:crawl`, then
+  `npm run courses:snapshot`, which writes a report of every card it flagged)
+  instead of the April 2026 dump. The course-data credit reads "© OpenStreetMap
+  contributors (ODbL 1.0) via OpenGolfAPI", with a link to each.
 - A shared scoreboard, receipt, scorecard or Wrapped picture now goes out with
   one line of text beside it, "Scored with Trunk · https://trunk.golf", where
   the share target accepts text with a file. Previously the picture went alone.
