@@ -1,5 +1,6 @@
-// The offline course list: a slim copy of the OpenGolfAPI open-data dump,
-// built by scripts/course-snapshot.mjs and served from this site at
+// The offline course list: a slim copy of a crawl of the OpenGolfAPI live
+// service (scripts/course-crawl.mjs), checked card by card and packed by
+// scripts/course-snapshot.mjs (snapshotBuild.ts), served from this site at
 // /courses/opengolfapi-us.json. Fetched only when live search fails or comes
 // back empty, never part of the app bundle or the precache; the service
 // worker keeps a copy once it has been fetched (vite.config.ts), so it also

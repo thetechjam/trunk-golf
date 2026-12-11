@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { gzipSync } from 'node:zlib';
-import { buildSnapshot, snapshotSource, SNAPSHOT_ATTRIBUTION } from './snapshotBuild';
+import { buildSnapshot, crawlFileName, snapshotSource, SNAPSHOT_ATTRIBUTION } from './snapshotBuild';
 import { courseFromRow } from './snapshot';
 import type { CardEntry, CrawlRecord } from './courseCrawl';
 
@@ -144,6 +144,8 @@ describe('the report', () => {
       trimmed: 1,
       badCards: 1,
       duplicatesDropped: 1,
+      nineStraight: 0,
+      nineDoubledPar: 0,
     });
     expect(Object.keys(report.states)).toEqual(['DE', 'MD']);
     expect(report.states.MD.rows).toBe(1);
@@ -177,5 +179,68 @@ describe('the report', () => {
       { name: 'Ed Oliver GC', city: 'Wilmington', state: 'DE' },
       { name: 'Gone Links', city: 'Dover', state: 'DE' },
     ]);
+  });
+});
+
+describe('after the independent review', () => {
+  const one = (...records: CrawlRecord[]) => buildSnapshot({ records, source: SOURCE, sha256: SHA });
+  const reasons = (...records: CrawlRecord[]) => one(...records).report.flagged.map((f) => f.why);
+  const NINE = [4, 4, 3, 5, 4, 4, 3, 4, 5]; // 36
+
+  it("gives a row the par live search would: the card's, the course's, then the first tee's", () => {
+    expect(one(course(1, 'A', { par: null, teePars: [70, 72], card: card(DELCASTLE) })).rows[0][3]).toBe(70);
+    expect(one(course(1, 'A', { par: null, teePars: [71], card: card(PARS.slice(0, 17)) })).rows[0][3]).toBe(71);
+    expect(one(course(1, 'A', { par: 71, teePars: [72] })).rows[0][3]).toBe(72);
+    expect(one(course(1, 'A', { par: 71, teePars: [70], card: card(DELCASTLE) })).rows[0][3]).toBe(71);
+  });
+
+  it('says why a clean stroke index was held back when nothing could check the pars', () => {
+    expect(reasons(course(1, 'A', { par: null }))).toEqual([['stroke index withheld: no listed par to check against']]);
+    expect(reasons(course(1, 'A', { card: card([4, null, ...PARS.slice(2)], SI) }))).toEqual([
+      ['stroke index withheld: a hole has no par'],
+    ]);
+    expect(one(course(1, 'A', { par: null })).rows[0]).toEqual(['A', 'Wilmington', 'DE', 0, P]);
+  });
+
+  it('keeps the copy with every par in range over a lower id', () => {
+    const outOfRange = [7, 2, ...PARS.slice(2)]; // still 72
+    const kept = one(course(20, 'A', { card: card(outOfRange) }), course(21, 'A', { card: card(PARS) }));
+    expect(kept.report.duplicates).toEqual([{ name: 'A', city: 'Wilmington', state: 'DE', kept: 21, dropped: [20] }]);
+    expect(kept.rows[0][4]).toBe(P);
+  });
+
+  it('ships a card with no par on any hole as name only, with no notes', () => {
+    const blank = one(course(1, 'A', { card: card(PARS.map(() => null), IN_ORDER) }));
+    expect(blank.rows).toEqual([['A', 'Wilmington', 'DE', 72, '']]);
+    expect(blank.report.flagged.map((f) => f.why)).toEqual([['no hole has a par; shipped as name only']]);
+    expect(blank.report.totals).toMatchObject({ cardsWithAllPars: 0, notesS: 0, indexInSource: 1 });
+    expect(courseFromRow(blank.rows[0], 'a').holes).toEqual([]);
+  });
+
+  it('counts a card with all pars from what it packs, so a par the list cannot hold does not count', () => {
+    const report = one(course(1, 'A', { card: card([10, ...PARS.slice(1)]) }), course(2, 'B')).report;
+    expect(one(course(1, 'A', { card: card([10, ...PARS.slice(1)]) })).rows[0][4]).toBe('.' + P.slice(1));
+    expect(report.totals.cardsWithAllPars).toBe(1);
+  });
+
+  it('counts nine-hole cards ranked straight down, and nines listed at twice their par', () => {
+    const { totals } = one(
+      course(1, 'Straight', { par: 36, holes: 9, card: card(NINE, [1, 2, 3, 4, 5, 6, 7, 8, 9]) }),
+      course(2, 'Doubled', { par: 72, holes: 9, card: card(NINE) }),
+      course(3, 'Both listed', { par: 36, teePars: [72], holes: 9, card: card(NINE) }),
+      course(4, 'Eighteen', { card: card(PARS, IN_ORDER) })
+    ).report;
+    expect(totals.nineStraight).toBe(1);
+    expect(totals.nineDoubledPar).toBe(1);
+  });
+});
+
+describe('the crawl file the source line names', () => {
+  it('is its path in the repo, or its file name when it is kept elsewhere', () => {
+    expect(crawlFileName('/work/trunk', '/work/trunk/scripts/data/us.ndjson.gz')).toBe('scripts/data/us.ndjson.gz');
+    expect(crawlFileName('/work/trunk/', '/work/trunk/scripts/data/us.ndjson.gz')).toBe('scripts/data/us.ndjson.gz');
+    expect(crawlFileName('/work/trunk', '/tmp/clef-de-crawl/de-crawl.ndjson.gz')).toBe('de-crawl.ndjson.gz');
+    expect(crawlFileName('/work/trunk', '/work/trunk-old/de.ndjson.gz')).toBe('de.ndjson.gz');
+    expect(crawlFileName('C:\\work\\trunk', 'C:\\work\\trunk\\scripts\\data\\us.ndjson.gz')).toBe('scripts/data/us.ndjson.gz');
   });
 });

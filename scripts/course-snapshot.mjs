@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { parseCrawlFile } from '../src/courses/courseCrawl.ts';
-import { buildSnapshot, snapshotSource } from '../src/courses/snapshotBuild.ts';
+import { buildSnapshot, crawlFileName, snapshotSource } from '../src/courses/snapshotBuild.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(root, 'public', 'courses', 'opengolfapi-us.json');
@@ -36,7 +36,12 @@ const REPORT = path.join(root, 'scripts', 'data', 'course-snapshot-report.json')
 const DEFAULT_CRAWL = path.join(root, 'scripts', 'data', 'opengolfapi-us-crawl.ndjson.gz');
 
 const at = process.argv.indexOf('--from');
-const crawlFile = path.resolve(at > 0 ? process.argv[at + 1] : DEFAULT_CRAWL);
+const from = at > 0 ? process.argv[at + 1] : undefined;
+if (at > 0 && (!from || from.startsWith('--'))) {
+  console.error('--from needs a crawl file: --from FILE.ndjson.gz (its manifest FILE.json beside it).');
+  process.exit(1);
+}
+const crawlFile = path.resolve(from ?? DEFAULT_CRAWL);
 // The manifest sits beside its crawl: x.ndjson.gz → x.json.
 const manifestFile = crawlFile.replace(/\.ndjson\.gz$/, '.json');
 if (manifestFile === crawlFile || !existsSync(crawlFile) || !existsSync(manifestFile)) {
@@ -59,7 +64,7 @@ const previous = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')).courses
 const { json, report } = buildSnapshot({
   records: parseCrawlFile(gunzipSync(gz).toString('utf8')),
   source: snapshotSource(
-    path.relative(root, crawlFile).split(path.sep).join('/'),
+    crawlFileName(root, crawlFile),
     manifest.crawledFrom ?? null,
     manifest.crawledTo ?? null
   ),
@@ -82,6 +87,7 @@ console.log(
       `${t.notesP} left out for the pars (P), ${t.notesS} for the ranking (S)`,
     `  ${t.trimmed} trimmed, ${t.badCards} unusable cards, ${t.duplicatesDropped} duplicates dropped, ` +
       `${report.noLongerListed.length} no longer listed`,
+    `  9-hole cards: ${t.nineStraight} ranked 1–9 straight down, ${t.nineDoubledPar} listed at twice their par`,
     `Report: ${path.relative(root, REPORT)}`,
   ].join('\n')
 );

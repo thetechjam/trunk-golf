@@ -14,10 +14,12 @@
  *
  *   - city and state are "" when the source has none.
  *   - par is the listed par the card adds up to when it does (a tee's, it
- *     may be), otherwise the course's own; 0 when there is none.
+ *     may be), otherwise the course's own, otherwise its first tee's; 0 when
+ *     there is none. The same rule as `listedPar` in live search.
  *   - pars is one character per hole, hole 1 first: the par digit, or "."
- *     for a hole with no par. "" means no usable card: none at all, or one
- *     that is not holes 1–9 or 1–18 (see `checkCard`).
+ *     for a hole with no par. "" means no usable card: none at all, one
+ *     that is not holes 1–9 or 1–18 (see `checkCard`), or one with no par on
+ *     any hole, which live search would also come back with no holes for.
  *   - strokeIndexes is there only when the card passes every check in
  *     `checkCard`; null when a row has notes but no stroke index.
  *   - notes say why a stroke index the source had was left out: "P", "S" or
@@ -30,7 +32,7 @@
 import { checkCard, type CardCheck, type CardHole } from './cardCheck.ts';
 import { normalize } from './normalize.ts';
 import { compareIds, type CrawlRecord } from './courseCrawl.ts';
-import type { SnapshotRow } from './snapshot';
+import type { SnapshotRow } from './snapshot.ts';
 
 export const SNAPSHOT_ATTRIBUTION = '© OpenStreetMap contributors (ODbL 1.0) via OpenGolfAPI';
 export const SNAPSHOT_LICENSE = 'ODbL-1.0 (https://opendatacommons.org/licenses/odbl/1-0/)';
@@ -39,7 +41,7 @@ export const SNAPSHOT_FIELDS = ['name', 'city', 'state', 'par', 'pars', 'strokeI
 
 export interface SnapshotCounts {
   rows: number;
-  /** A card of 9 or 18 holes with a par on every hole. */
+  /** A card of 9 or 18 holes with a par on every hole, as packed. */
   cardsWithAllPars: number;
   parsAddUp: number;
   /** Rows whose source card had any stroke index at all. */
@@ -52,6 +54,13 @@ export interface SnapshotCounts {
   /** Cards that came with holes but not as 1–9 or 1–18, shipped as name only. */
   badCards: number;
   duplicatesDropped: number;
+  /**
+   * Measurement only, nothing ships differently for these: 9-hole cards
+   * whose full stroke index is exactly 1–9 down the card, and 9-hole cards
+   * whose pars come to half a listed par but not to one.
+   */
+  nineStraight: number;
+  nineDoubledPar: number;
 }
 
 export interface SnapshotReport {
@@ -82,6 +91,19 @@ export function snapshotSource(file: string, crawledFrom: string | null, crawled
   return `${file} in https://github.com/thetechjam/trunk-golf (OpenGolfAPI live API${when})`;
 }
 
+/**
+ * How the `source` line names the crawl file: by its path in the repo, with
+ * forward slashes; a crawl kept outside the repo by its file name alone, not
+ * a `../../` path that means nothing to whoever reads the list. Both paths
+ * absolute, as `path.resolve` gives them.
+ */
+export function crawlFileName(root: string, file: string): string {
+  const slashes = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const dir = `${slashes(root)}/`;
+  const f = slashes(file);
+  return f.startsWith(dir) ? f.slice(dir.length) : f.slice(f.lastIndexOf('/') + 1);
+}
+
 interface Built {
   record: CrawlRecord;
   row: SnapshotRow;
@@ -100,9 +122,21 @@ const emptyCounts = (): SnapshotCounts => ({
   trimmed: 0,
   badCards: 0,
   duplicatesDropped: 0,
+  nineStraight: 0,
+  nineDoubledPar: 0,
 });
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+const isPar = (p: unknown): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0;
+
+/** Every par the source lists for the course, its own and each tee's. */
+const listedPars = (r: CrawlRecord): number[] =>
+  [...new Set([r.par, ...r.teePars].filter(isPar))].sort((a, b) => a - b);
+
+/** The par a row carries: the same rule as `listedPar` in live search. */
+const rowPar = (r: CrawlRecord, check: CardCheck<CardHole>): number =>
+  check.matchedPar ?? r.par ?? r.teePars[0] ?? 0;
 
 function packRow(r: CrawlRecord): Omit<Built, 'key'> {
   const listed = r.par ? [r.par, ...r.teePars] : r.teePars;
@@ -113,13 +147,13 @@ function packRow(r: CrawlRecord): Omit<Built, 'key'> {
   );
   const name = r.name.trim();
   const base: [string, string, string] = [name, r.city, r.state];
-  if (check.shape !== 'ok') {
-    return { record: r, check, row: [...base, r.par ?? 0, ''] };
-  }
+  const par = rowPar(r, check);
   const pars = check.holes
     .map((h) => (h.par !== null && Number.isInteger(h.par) && h.par >= 1 && h.par <= 9 ? String(h.par) : '.'))
     .join('');
-  const par = check.matchedPar ?? r.par ?? 0;
+  if (check.shape !== 'ok' || !pars.replaceAll('.', '')) {
+    return { record: r, check, row: [...base, par, ''] };
+  }
   const si = check.shipStrokeIndex ? check.holes.map((h) => h.strokeIndex as number) : null;
   const notes = check.notes.join('');
   const row: SnapshotRow = notes
@@ -132,13 +166,15 @@ function packRow(r: CrawlRecord): Omit<Built, 'key'> {
 
 /**
  * Which of two rows for the same course to keep: the one with a stroke index
- * that shipped, then one whose pars add up, then the one with more known
- * pars, then the lower id — so the choice never depends on crawl order.
+ * that shipped, then one whose pars add up, then one with every par in
+ * range, then the one with more known pars, then the lower id — so the
+ * choice never depends on crawl order.
  */
 function better(a: Built, b: Built): Built {
   const rank = (x: Built): number[] => [
     x.check.shipStrokeIndex ? 1 : 0,
     x.check.parsAddUp === true ? 1 : 0,
+    x.check.parsInRange ? 1 : 0,
     [...x.row[4]].filter((c) => c !== '.').length,
   ];
   const ra = rank(a);
@@ -147,15 +183,26 @@ function better(a: Built, b: Built): Built {
   return compareIds(a.record.id, b.record.id) <= 0 ? a : b;
 }
 
-function why(check: CardCheck<CardHole>, r: CrawlRecord): string[] {
+function why(check: CardCheck<CardHole>, r: CrawlRecord, row: SnapshotRow): string[] {
   const out: string[] = [];
   if (check.shape === 'bad') out.push(`card is not holes 1–9 or 1–18 (${r.card.length} entries); shipped as name only`);
+  if (check.shape === 'ok' && !row[4]) {
+    out.push('no hole has a par; shipped as name only');
+    return out;
+  }
   if (check.trimmed) out.push(`padding trimmed to ${check.holes.length} holes`);
   if (!check.parsInRange) out.push('a par outside 3–6');
   if (check.parsAddUp === false) {
     const total = check.holes.reduce((sum, h) => sum + (h.par ?? 0), 0);
-    const listed = [...new Set([r.par, ...r.teePars].filter((p): p is number => !!p))].sort((a, b) => a - b);
-    out.push(`pars add up to ${total}; listed ${listed.join(', ')}`);
+    out.push(`pars add up to ${total}; listed ${listedPars(r).join(', ')}`);
+  }
+  // A clean index with nothing to check the pars against is held back too.
+  if (check.shape === 'ok' && check.strokeIndex === 'ok' && check.parsInRange && check.parsAddUp === null) {
+    out.push(
+      check.holes.every((h) => isPar(h.par))
+        ? 'stroke index withheld: no listed par to check against'
+        : 'stroke index withheld: a hole has no par'
+    );
   }
   // On a card the wrong shape the index verdict only repeats the shape's.
   if (
@@ -225,18 +272,24 @@ export function buildSnapshot(input: {
   const flagged: SnapshotReport['flagged'] = [];
   for (const b of kept) {
     const c = b.check;
-    for (const n of [totals, counts(b.row[2])]) {
+    const [, , state, , pars, si, notes = ''] = b.row;
+    const nine = c.shape === 'ok' && c.holes.length === 9;
+    const nineTotal = nine && pars && !pars.includes('.') ? [...pars].reduce((sum, ch) => sum + Number(ch), 0) : 0;
+    const listed = listedPars(b.record);
+    for (const n of [totals, counts(state)]) {
       n.rows++;
-      if (c.shape === 'ok' && c.holes.every((h) => h.par !== null)) n.cardsWithAllPars++;
+      if (pars && !pars.includes('.')) n.cardsWithAllPars++;
       if (c.parsAddUp === true) n.parsAddUp++;
       if (c.strokeIndex !== 'none') n.indexInSource++;
-      if (c.shipStrokeIndex) n.indexShipped++;
-      if (c.notes.includes('P')) n.notesP++;
-      if (c.notes.includes('S')) n.notesS++;
+      if (Array.isArray(si)) n.indexShipped++;
+      if (notes.includes('P')) n.notesP++;
+      if (notes.includes('S')) n.notesS++;
       if (c.trimmed) n.trimmed++;
       if (c.shape === 'bad') n.badCards++;
+      if (nine && c.strokeIndex === 'ok' && c.holes.every((h, i) => h.strokeIndex === i + 1)) n.nineStraight++;
+      if (nineTotal && listed.includes(nineTotal * 2) && !listed.includes(nineTotal)) n.nineDoubledPar++;
     }
-    const reasons = why(c, b.record);
+    const reasons = why(c, b.record, b.row);
     if (reasons.length) {
       flagged.push({ id: b.record.id, name: b.row[0], city: b.row[1], state: b.row[2], why: reasons });
     }
