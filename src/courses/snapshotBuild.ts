@@ -166,17 +166,27 @@ function packRow(r: CrawlRecord): Omit<Built, 'key'> {
 
 /**
  * Which of two rows for the same course to keep: the one with a stroke index
- * that shipped, then one whose pars add up, then one with every par in
- * range, then the one with more known pars, then the lower id — so the
- * choice never depends on crawl order.
+ * that shipped, then one whose pars are all in range and add up, then one
+ * whose pars add up, then the one with more known pars, then one with known
+ * pars all in range, then the lower id — so the choice never depends on
+ * crawl order.
+ *
+ * "In range" counts only alongside pars that add up or are known: on an
+ * empty or all-blank card it is true of nothing, and a stub copy must never
+ * beat a whole card with one odd par.
  */
 function better(a: Built, b: Built): Built {
-  const rank = (x: Built): number[] => [
-    x.check.shipStrokeIndex ? 1 : 0,
-    x.check.parsAddUp === true ? 1 : 0,
-    x.check.parsInRange ? 1 : 0,
-    [...x.row[4]].filter((c) => c !== '.').length,
-  ];
+  const rank = (x: Built): number[] => {
+    const known = [...x.row[4]].filter((c) => c !== '.').length;
+    const addsUp = x.check.parsAddUp === true;
+    return [
+      x.check.shipStrokeIndex ? 1 : 0,
+      addsUp && x.check.parsInRange ? 1 : 0,
+      addsUp ? 1 : 0,
+      known,
+      known > 0 && x.check.parsInRange ? 1 : 0,
+    ];
+  };
   const ra = rank(a);
   const rb = rank(b);
   for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] > rb[i] ? a : b;
@@ -186,11 +196,15 @@ function better(a: Built, b: Built): Built {
 function why(check: CardCheck<CardHole>, r: CrawlRecord, row: SnapshotRow): string[] {
   const out: string[] = [];
   if (check.shape === 'bad') out.push(`card is not holes 1–9 or 1–18 (${r.card.length} entries); shipped as name only`);
+  if (check.trimmed) out.push(`padding trimmed to ${check.holes.length} holes`);
   if (check.shape === 'ok' && !row[4]) {
-    out.push('no hole has a par; shipped as name only');
+    out.push(
+      check.holes.every((h) => h.par === null)
+        ? 'no hole has a par; shipped as name only'
+        : 'no hole has a usable par (pars outside 1–9); shipped as name only'
+    );
     return out;
   }
-  if (check.trimmed) out.push(`padding trimmed to ${check.holes.length} holes`);
   if (!check.parsInRange) out.push('a par outside 3–6');
   if (check.parsAddUp === false) {
     const total = check.holes.reduce((sum, h) => sum + (h.par ?? 0), 0);

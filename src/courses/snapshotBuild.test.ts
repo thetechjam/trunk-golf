@@ -209,12 +209,35 @@ describe('after the independent review', () => {
     expect(kept.rows[0][4]).toBe(P);
   });
 
+  it('keeps a whole card with one odd par over a stub copy or a card the wrong shape', () => {
+    const odd = [2, ...PARS.slice(1)]; // a par outside 3–6, and 70 against a listed 72
+    for (const stub of [course(1, 'A', { card: [] }), course(1, 'A', { card: card(PARS.slice(0, 17)) })]) {
+      const kept = one(stub, course(30, 'A', { card: card(odd) }));
+      expect(kept.report.duplicates).toEqual([{ name: 'A', city: 'Wilmington', state: 'DE', kept: 30, dropped: [1] }]);
+      expect(kept.rows[0][4]).toBe(odd.join(''));
+    }
+    // An all-blank copy is no better than an empty one.
+    const blank = one(course(1, 'A', { card: card(PARS.map(() => null)) }), course(30, 'A', { card: card(odd) }));
+    expect(blank.report.duplicates[0].kept).toBe(30);
+  });
+
   it('ships a card with no par on any hole as name only, with no notes', () => {
     const blank = one(course(1, 'A', { card: card(PARS.map(() => null), IN_ORDER) }));
     expect(blank.rows).toEqual([['A', 'Wilmington', 'DE', 72, '']]);
     expect(blank.report.flagged.map((f) => f.why)).toEqual([['no hole has a par; shipped as name only']]);
     expect(blank.report.totals).toMatchObject({ cardsWithAllPars: 0, notesS: 0, indexInSource: 1 });
     expect(courseFromRow(blank.rows[0], 'a').holes).toEqual([]);
+  });
+
+  it('says a card had padding before saying it had no usable par, and which kind', () => {
+    const padded = [...card(PARS.map(() => null)), [19, null, null], [20, null, null]] as CardEntry[];
+    expect(reasons(course(1, 'A', { card: padded }))).toEqual([
+      ['padding trimmed to 18 holes', 'no hole has a par; shipped as name only'],
+    ]);
+    expect(reasons(course(1, 'A', { card: card(PARS.map(() => 10)) }))).toEqual([
+      ['no hole has a usable par (pars outside 1–9); shipped as name only'],
+    ]);
+    expect(one(course(1, 'A', { card: card(PARS.map(() => 10)) })).rows[0][4]).toBe('');
   });
 
   it('counts a card with all pars from what it packs, so a par the list cannot hold does not count', () => {
