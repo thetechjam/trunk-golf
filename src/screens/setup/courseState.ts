@@ -230,10 +230,10 @@ export function courseReducer(state: CourseState, action: CourseAction): CourseS
         savedNote: {
           text: next.holes.some((h) => h.strokeIndex)
             ? `Loaded "${c.name}"${c.offline ? ' from the offline list' : ''} — par + stroke index`
-            : c.offline
-              ? `Loaded "${c.name}" from the offline list — par only`
-              : c.notes?.length
-                ? `Loaded "${c.name}" — par only (stroke index left out)`
+            : c.notes?.length
+              ? `Loaded "${c.name}"${c.offline ? ' from the offline list' : ''} — par only (stroke index left out)`
+              : c.offline
+                ? `Loaded "${c.name}" from the offline list — par only`
                 : `Loaded "${c.name}" — par only (no stroke index in database)`,
           row: 'course',
         },
@@ -535,6 +535,16 @@ export interface DerivedCourse {
   siProblem: StrokeIndexProblem | null;
 }
 
+/**
+ * True while no hole carries a stroke index of the golfer's own: every one
+ * blank or still in hole order. Opening the stroke-index editor seeds 1..N,
+ * which places the strokes no differently from having none, so that does not
+ * count as one entered.
+ */
+export function noCustomRanking(holes: readonly Hole[]): boolean {
+  return holes.every((h, i) => typeof h.strokeIndex !== 'number' || h.strokeIndex === i + 1);
+}
+
 export function deriveCourse(s: CourseState): DerivedCourse {
   // Judged against the holes the rating covers, not the holes being played —
   // otherwise an eighteen-hole rating loaded to play nine reads as implausible
@@ -562,7 +572,9 @@ export function deriveCourse(s: CourseState): DerivedCourse {
             s.imported.listedPar,
             s.imported.raw.length
           ),
-          ...cardNoteIssues(s.imported.notes),
+          // "Holes are ranked in order until you enter the real ones": once
+          // they have been entered, it has stopped being true.
+          ...(noCustomRanking(s.holes) ? cardNoteIssues(s.imported.notes) : []),
           ...scorecardIssues(s.holes, s.imported.expected, s.imported.raw),
         ]
       : [];

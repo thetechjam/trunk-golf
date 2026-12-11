@@ -8,6 +8,7 @@ import {
   mergeNineIntoCard,
   courseReducer,
   deriveCourse,
+  noCustomRanking,
   initialCourseState,
   courseStateFromRound,
 } from './courseState';
@@ -142,6 +143,42 @@ describe('a card whose stroke index was left out', () => {
   it('stops once the course is saved, like every other caveat', () => {
     const saved = courseReducer(loaded, { type: 'saved', name: 'Delcastle', from: 'check' });
     expect(deriveCourse(saved).importIssues).toEqual([]);
+  });
+
+  const leftOut = (s: typeof loaded) =>
+    deriveCourse(s).importIssues.some((line) => /stroke index has been left out/.test(line));
+
+  it('stays while the holes are still ranked in order, as the editor seeds them', () => {
+    const editing = courseReducer(loaded, { type: 'toggleAdvanced' });
+    expect(editing.holes.map((h) => h.strokeIndex)).toEqual(pars.map((_, i) => i + 1));
+    expect(leftOut(editing)).toBe(true);
+  });
+
+  it('goes once the golfer enters a ranking of their own', () => {
+    const editing = courseReducer(loaded, { type: 'toggleAdvanced' });
+    const typed = courseReducer(editing, { type: 'strokeIndex', number: 1, si: 7 });
+    expect(leftOut(typed)).toBe(false);
+    // The par-total line is about the pars, and stays.
+    expect(deriveCourse(typed).importIssues[0]).toMatch(/adds up to par 87/);
+  });
+
+  it('says the offline list left it out too', () => {
+    const offline = courseReducer(initialCourseState, {
+      type: 'loadSearch',
+      course: { ...course, offline: true, estimated: [] },
+    });
+    expect(offline.savedNote?.text).toBe(
+      'Loaded "Delcastle" from the offline list — par only (stroke index left out)'
+    );
+  });
+});
+
+describe('no custom ranking', () => {
+  const holes = (si: (number | undefined)[]) => si.map((strokeIndex, i) => ({ number: i + 1, par: 4, strokeIndex }));
+  it('is true for blanks and for hole order, false once one index differs', () => {
+    expect(noCustomRanking(holes([undefined, undefined, undefined]))).toBe(true);
+    expect(noCustomRanking(holes([1, 2, undefined]))).toBe(true);
+    expect(noCustomRanking(holes([2, 1, 3]))).toBe(false);
   });
 });
 
