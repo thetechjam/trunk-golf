@@ -228,7 +228,9 @@ the name, place, listed pars and card. It stops cleanly, exit 0, when the
 day's requests are nearly used up (`--reserve`, default 10) or on a 429, and
 says when to resume; run it again and it carries on from
 `scripts/data/.crawl-progress.ndjson` (gitignored). `--states DE,MD` and
-`--max-requests N` limit a run. When every course is in, it writes
+`--max-requests N` limit a run; a crawl of some states needs its own
+`--out FILE.ndjson.gz`, so it cannot replace the full crawl, and its manifest
+lists the states. When every course is in, it writes
 `scripts/data/opengolfapi-us-crawl.ndjson.gz` and a manifest beside it with the
 dates, counts and SHA-256; commit both. Delete the progress file before a new
 season's crawl, or it will reuse last season's cards.
