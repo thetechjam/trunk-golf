@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scorecardIssues, estimatedHoleIssues } from './validate';
+import { scorecardIssues, estimatedHoleIssues, cardNoteIssues } from './validate';
 import { nextPar } from './parOptions';
 import type { Hole } from '../types';
 
@@ -221,5 +221,23 @@ describe('estimatedHoleIssues', () => {
   it('says nothing about a whole card that adds up', () => {
     expect(estimatedHoleIssues(card(pars), [], 70, 18)).toEqual([]);
     expect(estimatedHoleIssues(card(pars), [], undefined, 18)).toEqual([]);
+  });
+});
+
+describe('cardNoteIssues', () => {
+  it('says the stroke index was left out over the pars, and what happens instead', () => {
+    expect(cardNoteIssues(['P'])).toEqual([
+      'This card’s stroke index has been left out because its pars don’t check out — it may belong to another course. Holes are ranked in order until you enter the real ones.',
+    ]);
+  });
+
+  it('says the offline list left out a ranking that did not look real', () => {
+    expect(cardNoteIssues(['S'])[0]).toMatch(/^This card’s stroke index was left out of the offline course list because it didn’t look like a real ranking\./);
+  });
+
+  it('says it once when both apply, and nothing with no notes', () => {
+    expect(cardNoteIssues(['P', 'S'])).toEqual(cardNoteIssues(['P']));
+    expect(cardNoteIssues([])).toEqual([]);
+    expect(cardNoteIssues(undefined)).toEqual([]);
   });
 });

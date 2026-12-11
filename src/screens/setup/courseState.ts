@@ -1,6 +1,7 @@
 import type { Hole, Round, SavedCourse } from '../../types';
 import { sliceCourseHoles, type FetchedCourse } from '../../courses/openGolfApi';
-import { scorecardIssues, estimatedHoleIssues } from '../../courses/validate';
+import { scorecardIssues, estimatedHoleIssues, cardNoteIssues } from '../../courses/validate';
+import type { CardNote } from '../../courses/cardCheck';
 import { strokeIndexProblem, type StrokeIndexProblem } from '../../games/strokeIndex';
 import { validSlope, validRating, courseHandicap } from '../../games/courseHandicap';
 
@@ -67,9 +68,19 @@ export interface CourseState {
    *
    * `estimated` and `listedPar` come only with a card from the offline course
    * list: the holes it had to fill in, and the total par it lists. A hole
-   * leaves `estimated` once its par is set by hand.
+   * leaves `estimated` once its par is set by hand. `listedPar` also comes
+   * with a live card, when the service lists one.
+   *
+   * `notes` say why a stroke index the source had was left out (`CardNote`),
+   * so "par only" is not read as the source never having one.
    */
-  imported: { raw: Hole[]; expected: number; estimated?: number[]; listedPar?: number } | null;
+  imported: {
+    raw: Hole[];
+    expected: number;
+    estimated?: number[];
+    listedPar?: number;
+    notes?: CardNote[];
+  } | null;
   /**
    * The whole card a course was loaded from, saved or searched. Switching to
    * nine used to keep holes 1–9 with their eighteen-hole stroke indexes —
@@ -164,6 +175,7 @@ function loadFetched(state: CourseState, c: FetchedCourse, from: 'search' | 'sca
       expected: count,
       ...(c.estimated?.length ? { estimated: c.estimated } : {}),
       ...(c.listedPar ? { listedPar: c.listedPar } : {}),
+      ...(c.notes?.length ? { notes: c.notes } : {}),
     },
     // Neither carries a slope or rating, and the ones on screen were the last
     // course's: left in place they converted every Index with the wrong
@@ -220,7 +232,9 @@ export function courseReducer(state: CourseState, action: CourseAction): CourseS
             ? `Loaded "${c.name}"${c.offline ? ' from the offline list' : ''} — par + stroke index`
             : c.offline
               ? `Loaded "${c.name}" from the offline list — par only`
-              : `Loaded "${c.name}" — par only (no stroke index in database)`,
+              : c.notes?.length
+                ? `Loaded "${c.name}" — par only (stroke index left out)`
+                : `Loaded "${c.name}" — par only (no stroke index in database)`,
           row: 'course',
         },
       };
@@ -548,6 +562,7 @@ export function deriveCourse(s: CourseState): DerivedCourse {
             s.imported.listedPar,
             s.imported.raw.length
           ),
+          ...cardNoteIssues(s.imported.notes),
           ...scorecardIssues(s.holes, s.imported.expected, s.imported.raw),
         ]
       : [];

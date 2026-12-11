@@ -5,6 +5,7 @@ import {
   duplicateStrokeIndexes,
   nineSplit,
 } from '../games/strokeIndex';
+import { MIN_PAR, MAX_PAR, MIN_NINE_SPLIT, type CardNote } from './cardCheck';
 
 /**
  * What looks wrong with an imported scorecard.
@@ -20,19 +21,10 @@ import {
  * the real one. The job is to point at the holes worth a second look.
  */
 
-/** Pars outside this are possible but vanishingly rare, and usually bad data. */
-export const MIN_PAR = 3;
-export const MAX_PAR = 6;
-
-/**
- * How many of a nine may sit on the wrong parity before the allocation stops
- * looking like an allocation.
- *
- * Real cards deviate: a hole swaps nines after a redesign and nobody re-ranks
- * the whole card. Two such holes is still recognisably the convention; four is
- * a coin toss, which is what an invented sequence produces.
- */
-const MIN_NINE_SPLIT = 7;
+// Defined beside the check the offline list is built with (cardCheck.ts), so
+// the build and these warnings can never disagree about what a bad par or a
+// generated-looking ranking is. Re-exported because scanGate reads them here.
+export { MIN_PAR, MAX_PAR };
 
 const list = (ns: number[]): string => {
   if (ns.length === 1) return `${ns[0]}`;
@@ -153,4 +145,32 @@ export function estimatedHoleIssues(
     }
   }
   return issues;
+}
+
+/**
+ * What to say about a stroke index that was left out (see `CardNote`).
+ *
+ * Without it the card arrives "par only" and reads like the source simply
+ * had no stroke index, when it had one that was not trusted. The difference
+ * matters to the golfer: one is a gap in the data, the other is a reason to
+ * look harder at the card in their hand. One line even when both notes apply,
+ * because either is enough to leave the index out and the fallback is the
+ * same.
+ *
+ * `S` only ever comes from the offline list: a live card keeps its stroke
+ * index however odd, and `scorecardIssues` names what is wrong with it.
+ */
+export function cardNoteIssues(notes: readonly CardNote[] | undefined): string[] {
+  const fallback = 'Holes are ranked in order until you enter the real ones.';
+  if (notes?.includes('P')) {
+    return [
+      `This card’s stroke index has been left out because its pars don’t check out — it may belong to another course. ${fallback}`,
+    ];
+  }
+  if (notes?.includes('S')) {
+    return [
+      `This card’s stroke index was left out of the offline course list because it didn’t look like a real ranking. ${fallback}`,
+    ];
+  }
+  return [];
 }

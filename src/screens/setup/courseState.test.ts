@@ -113,6 +113,38 @@ describe('a course from the offline list', () => {
   });
 });
 
+describe('a card whose stroke index was left out', () => {
+  const pars = [5, 5, 4, 6, 5, 5, 4, 5, 6, 5, 5, 4, 6, 5, 5, 4, 4, 4]; // 87
+  const course = {
+    id: '1',
+    name: 'Delcastle',
+    holes: pars.map((par, i) => ({ number: i + 1, par })),
+    hasStrokeIndex: false,
+    listedPar: 72,
+    notes: ['P' as const],
+  };
+  const loaded = courseReducer(initialCourseState, { type: 'loadSearch', course });
+
+  it('says why, after the total that gave it away', () => {
+    expect(loaded.savedNote?.text).toBe('Loaded "Delcastle" — par only (stroke index left out)');
+    const issues = deriveCourse(loaded).importIssues;
+    expect(issues[0]).toBe('The card adds up to par 87; the course is listed as par 72.');
+    expect(issues[1]).toMatch(/^This card’s stroke index has been left out/);
+  });
+
+  it('keeps saying so on a nine of it', () => {
+    const front = courseReducer(loaded, { type: 'holeCount', count: 9 });
+    expect(deriveCourse(front).importIssues).toContainEqual(
+      expect.stringMatching(/stroke index has been left out/)
+    );
+  });
+
+  it('stops once the course is saved, like every other caveat', () => {
+    const saved = courseReducer(loaded, { type: 'saved', name: 'Delcastle', from: 'check' });
+    expect(deriveCourse(saved).importIssues).toEqual([]);
+  });
+});
+
 describe('a card read from a photo', () => {
   const rated = { ...initialCourseState, slope: 131, rating: 71.8, ratingHoles: 18 };
 

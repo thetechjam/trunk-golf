@@ -247,6 +247,59 @@ describe('a scorecard that arrives damaged', () => {
   });
 });
 
+describe('a scorecard whose pars do not add up to the course’s listed par', () => {
+  // Every par 5 or 6 where the real card has a 4: 87 against a listed 72, the
+  // way a neighbouring course's card gets filed under the wrong one. Its
+  // stroke index is a perfectly good ranking — of somebody else's holes.
+  const wrongCard = {
+    id: 'c1',
+    name: COURSE.name,
+    par: 72,
+    holes_data: COURSE.holes_data.map((h, i) => ({
+      ...h,
+      par: [5, 5, 4, 6, 5, 5, 4, 5, 6, 5, 5, 4, 6, 5, 5, 4, 4, 4][i],
+    })),
+  };
+
+  it('says the stroke index was left out, and the total that gave it away', async () => {
+    stubCourseApi(wrongCard);
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+    await pickFromSearch(user);
+
+    const text = callOut()!.textContent!;
+    expect(text).toMatch(/adds up to par 87; the course is listed as par 72/);
+    expect(text).toMatch(/stroke index has been left out because its pars don’t check out/);
+  });
+
+  it('ranks the holes in order rather than by the card’s index', async () => {
+    stubCourseApi(wrongCard);
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+    await pickFromSearch(user);
+
+    await user.click(screen.getByRole('button', { name: /Set hole difficulty/i }));
+    // The card said hole 2 was stroke index 1 and hole 1 was 5.
+    const si = (hole: number) =>
+      (screen.getByLabelText(`Stroke index for hole ${hole}`) as HTMLInputElement).value;
+    await waitFor(() => expect(si(2)).toBe('2'));
+    expect(si(1)).toBe('1');
+  });
+
+  it('keeps the index of a card that does add up', async () => {
+    stubCourseApi({ ...COURSE, par: 72 });
+    const user = userEvent.setup();
+    render(<Setup onCancel={() => {}} onStart={() => {}} />);
+    await pickFromSearch(user);
+
+    expect(callOut()!.textContent).not.toMatch(/left out/);
+    // A card with its own index opens with the boxes already showing.
+    await waitFor(() =>
+      expect((screen.getByLabelText('Stroke index for hole 2') as HTMLInputElement).value).toBe('1')
+    );
+  });
+});
+
 describe('stroke indexes typed in by hand', () => {
   it('are called out when they cannot rank the holes', async () => {
     const user = userEvent.setup();
