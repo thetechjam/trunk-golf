@@ -245,7 +245,9 @@ manifest's SHA-256, runs every card through `src/courses/cardCheck.ts`, and
 writes the list plus `scripts/data/course-snapshot-report.json`: counts per
 state, every card it flagged and why, duplicates dropped, and courses the
 previous list had that this one does not. Read the report before committing
-the list.
+the list. It refuses a crawl of some states, which would replace the whole US
+list with them, unless given `--partial-ok` for a trial build that is not
+committed.
 
 `npm run dev` serves the app only. The one serverless function
 (`/api/scan-card`, below) is not part of it, so *Scan the card* says scanning

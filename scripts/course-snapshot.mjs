@@ -4,11 +4,15 @@
  *
  *   npm run courses:snapshot                 # from the committed crawl
  *   npm run courses:snapshot -- --from FILE  # from another crawl file (its manifest beside it)
+ *   npm run courses:snapshot -- --from FILE --partial-ok
+ *                                            # a crawl of some states, for a trial build only
  *
  * Source: the crawl `npm run courses:crawl` made of the live OpenGolfAPI
  * (scripts/data/opengolfapi-us-crawl.ndjson.gz) and its manifest
  * (scripts/data/opengolfapi-us-crawl.json). The crawl is checked against the
  * manifest's SHA-256 before a byte of it is read; a mismatch stops the build.
+ * A crawl of some states (its manifest lists them) would replace the whole
+ * US list with those states, so it is refused unless --partial-ok is given.
  * No network: anyone with the repository can rebuild the same file.
  *
  * The data is ODbL 1.0. This file is a derived database, so it ships under
@@ -54,6 +58,17 @@ if (manifestFile === crawlFile || !existsSync(crawlFile) || !existsSync(manifest
 
 const gz = readFileSync(crawlFile);
 const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+if (Array.isArray(manifest.states)) {
+  const which = manifest.states.join(', ');
+  if (!process.argv.includes('--partial-ok')) {
+    console.error(
+      `${path.relative(root, crawlFile)} is a crawl of ${which} only; building from it would replace the ` +
+        `whole list with those states. Give --partial-ok for a trial build, and do not commit the list.`
+    );
+    process.exit(1);
+  }
+  console.warn(`Warning: a crawl of ${which} only (--partial-ok). This list is not the whole US: do not commit it.`);
+}
 const sha256 = createHash('sha256').update(gz).digest('hex');
 if (sha256 !== manifest.sha256) {
   console.error(`${path.relative(root, crawlFile)}: sha256 ${sha256} does not match its manifest (${manifest.sha256})`);

@@ -4,7 +4,8 @@
  * courses:snapshot` builds the offline course list from.
  *
  *   OPENGOLFAPI_KEY=… npm run courses:crawl
- *   npm run courses:crawl -- --states DE,MD --max-requests 120   # a small keyless try
+ *   npm run courses:crawl -- --states DE,MD --max-requests 120 --out /tmp/de-md.ndjson.gz
+ *                                            # a small keyless try
  *
  * Flags:
  *   --states DE,MD       only these (default: the fifty states and DC)
