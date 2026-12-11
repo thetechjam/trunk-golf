@@ -41,7 +41,7 @@ import {
 import { strokeIndexProblem } from '../games/strokeIndex';
 import { cardNoteIssues } from '../courses/validate';
 import type { CardNote } from '../courses/cardCheck';
-import { courseToSave, mergeNineIntoCard } from './setup/courseState';
+import { courseToSave, mergeNineIntoCard, noCustomRanking } from './setup/courseState';
 import { StarIcon, GearIcon, TrophyIcon, ShareIcon } from '../icons';
 import { SetupRow } from '../components/SetupRow';
 import { LeagueHcpHelper } from '../components/LeagueHcpHelper';
@@ -1179,9 +1179,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
             </button>
           </SetupRow>
           {savedNote && <p className="hint-inline">{savedNote}</p>}
-          {/* Until a full stroke index has been entered by hand, after which
-              "ranked in order until you enter the real ones" is no longer so. */}
-          {cardNotes.length > 0 && !holes.every((h) => typeof h.strokeIndex === 'number') && (
+          {/* As in Setup: until a ranking other than hole order has been
+              entered, after which "ranked in order until you enter the real
+              ones" is no longer so, and again whenever that ranking is wrong. */}
+          {cardNotes.length > 0 && (noCustomRanking(holes) || siProblem !== null) && (
             <p className="hint-inline">{cardNoteIssues(cardNotes)[0]}</p>
           )}
         </div>
