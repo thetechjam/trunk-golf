@@ -238,7 +238,7 @@ export type CrawlOutcome =
   | { status: 'incomplete'; reason: string; requests: number };
 
 type Call =
-  | { kind: 'ok'; body: unknown; low: boolean; reset: string | null }
+  | { kind: 'ok'; body: unknown }
   | { kind: 'failed'; why: string }
   | { kind: 'stop'; outcome: 'paused' | 'refused'; reason: string };
 
@@ -259,6 +259,11 @@ export async function crawl(
 ): Promise<CrawlOutcome> {
   const o: CrawlOptions = { ...CRAWL_DEFAULTS, ...options };
   let requests = 0;
+  // Set when an answer says the day's allowance is down to the reserve, and
+  // acted on only when another request is actually wanted: a crawl whose
+  // last request was that one is finished, not paused, and an answer whose
+  // body then fails to read still counts.
+  let lowHit: string | null = null;
 
   const call = async (url: string): Promise<Call> => {
     let why = '';
@@ -266,6 +271,7 @@ export async function crawl(
       if (requests >= o.maxRequests) {
         return { kind: 'stop', outcome: 'paused', reason: `reached --max-requests ${o.maxRequests}` };
       }
+      if (lowHit !== null) return { kind: 'stop', outcome: 'paused', reason: lowHit };
       if (attempt > 0) await deps.sleep(o.backoffMs * 2 ** (attempt - 1));
       else if (requests > 0) await deps.sleep(o.delayMs);
       requests++;
@@ -277,20 +283,20 @@ export async function crawl(
         continue;
       }
       const remaining = res.headers.get('x-ratelimit-remaining');
+      // `||`, not `??`: an empty reset header is no answer either.
       const reset = describeReset(
-        res.headers.get('x-ratelimit-reset') ?? res.headers.get('retry-after'),
+        res.headers.get('x-ratelimit-reset') || res.headers.get('retry-after'),
         deps.now()
       );
-      const low = remaining !== null && remaining.trim() !== '' && Number(remaining) <= o.reserve;
       const resume = reset ? `; resume after ${reset}` : '';
+      if (remaining !== null && remaining.trim() !== '' && Number(remaining) <= o.reserve) {
+        lowHit = `${remaining.trim()} requests left today${resume}`;
+      }
       if (res.status === 429) {
         return { kind: 'stop', outcome: 'paused', reason: `rate limited (HTTP 429)${resume}` };
       }
       if (res.status === 401 || res.status === 403) {
         return { kind: 'stop', outcome: 'refused', reason: `HTTP ${res.status}: check OPENGOLFAPI_KEY` };
-      }
-      if (low && (res.status < 200 || res.status >= 300)) {
-        return { kind: 'stop', outcome: 'paused', reason: `${remaining} requests left today${resume}` };
       }
       if (res.status >= 500) {
         why = `HTTP ${res.status}`;
@@ -298,19 +304,13 @@ export async function crawl(
       }
       if (res.status < 200 || res.status >= 300) return { kind: 'failed', why: `HTTP ${res.status}` };
       try {
-        return { kind: 'ok', body: await res.json(), low, reset };
+        return { kind: 'ok', body: await res.json() };
       } catch {
         return { kind: 'failed', why: 'unreadable JSON' };
       }
     }
     return { kind: 'failed', why };
   };
-
-  const lowStop = (c: { reset: string | null }) => ({
-    status: 'paused' as const,
-    reason: `the day's requests are nearly used up${c.reset ? `; resume after ${c.reset}` : ''}`,
-    requests,
-  });
 
   // 1. The list of ids for each state not already listed.
   const unlisted: string[] = [];
@@ -328,10 +328,20 @@ export async function crawl(
         unlisted.push(state);
         break;
       }
-      const body = (c.body ?? {}) as { courses?: { id?: unknown }[]; total?: unknown };
-      const page = Array.isArray(body.courses) ? body.courses : [];
+      const body = (c.body ?? {}) as { courses?: unknown; total?: unknown };
+      // An answer with no list in it is not an empty state; listing it as
+      // one would drop every course in it from the crawl without a word.
+      if (!Array.isArray(body.courses)) {
+        deps.log(`${state}: could not list (no course list in the answer); it will be tried again next run`);
+        unlisted.push(state);
+        break;
+      }
+      const page = body.courses as { id?: unknown }[];
       for (const course of page) {
-        if (typeof course?.id === 'number' || typeof course?.id === 'string') ids.push(course.id);
+        const id = course?.id;
+        if ((typeof id === 'number' && Number.isFinite(id)) || (typeof id === 'string' && id.trim())) {
+          ids.push(id);
+        }
       }
       offset += page.length;
       // `total` when the service sends one; otherwise a short page is the last.
@@ -343,20 +353,23 @@ export async function crawl(
         deps.append(listLine(state, unique));
         deps.log(`${state}: ${unique.length} courses listed`);
       }
-      if (c.low) return lowStop(c);
     }
   }
 
   // 2. Each listed course not already fetched.
   const failed: (number | string)[] = [];
-  const todo = o.states.flatMap((state) =>
-    (progress.lists.get(state) ?? [])
-      .filter((id) => !progress.courses.has(String(id)))
-      .map((id) => ({ id, state }))
-  );
+  // Each id once, under the first state that lists it, so a course listed
+  // twice is neither fetched twice nor, if it fails, given up on twice.
+  const todoById = new Map<string, { id: number | string; state: string }>();
+  for (const state of o.states) {
+    for (const id of progress.lists.get(state) ?? []) {
+      const key = String(id);
+      if (!progress.courses.has(key) && !todoById.has(key)) todoById.set(key, { id, state });
+    }
+  }
+  const todo = [...todoById.values()];
   if (todo.length) deps.log(`${todo.length} courses to fetch`);
   for (const [i, { id, state }] of todo.entries()) {
-    if (progress.courses.has(String(id))) continue; // listed under two states
     const c = await call(`${o.base}/api/v1/courses/${encodeURIComponent(String(id))}`);
     if (c.kind === 'stop') return { status: c.outcome, reason: c.reason, requests };
     if (c.kind === 'failed') {
@@ -367,7 +380,6 @@ export async function crawl(
       const course = slimCourse(id, c.body, state);
       progress.courses.set(String(id), { fetched, course });
       deps.append(courseLine(fetched, course));
-      if (c.low) return lowStop(c);
     }
     if ((i + 1) % 250 === 0) deps.log(`${i + 1} of ${todo.length} courses fetched`);
   }

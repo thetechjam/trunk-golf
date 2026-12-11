@@ -26,7 +26,9 @@ import {
 const BASE = 'https://api.test';
 const NOW = Date.UTC(2026, 11, 11, 12);
 
-type Answer = { status: number; body?: unknown; headers?: Record<string, string> } | 'network';
+type Answer =
+  | { status: number; body?: unknown; headers?: Record<string, string>; unreadable?: true }
+  | 'network';
 
 /** A fake service: each URL answers from a queue, falling back to its last answer. */
 function service(routes: Record<string, Answer | Answer[]>) {
@@ -47,7 +49,10 @@ function service(routes: Record<string, Answer | Answer[]>) {
       return {
         status: answer.status,
         headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
-        json: async () => answer.body,
+        json: async () => {
+          if (answer.unreadable) throw new SyntaxError('Unexpected token');
+          return answer.body;
+        },
       };
     },
     sleep: async (ms) => {
@@ -219,6 +224,47 @@ describe('the daily allowance', () => {
     expect(s.asked).toHaveLength(3);
   });
 
+  it('finishes, not pauses, when the answer that reached the reserve was the last one needed', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': list([1, 2]),
+      '/api/v1/courses/1': { status: 200, body: detail('A') },
+      '/api/v1/courses/2': { status: 200, body: detail('B'), headers: { 'x-ratelimit-remaining': '3' } },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(out.status).toBe('complete');
+    expect(out.status === 'complete' && out.records).toHaveLength(2);
+  });
+
+  it('still stops at the reserve when the answer that reported it could not be read', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': list([1, 2]),
+      '/api/v1/courses/1': { status: 200, unreadable: true, headers: { 'x-ratelimit-remaining': '2' } },
+      '/api/v1/courses/2': { status: 200, body: detail('B') },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(out).toEqual({ status: 'paused', reason: '2 requests left today', requests: 2 });
+    expect(s.asked).toHaveLength(2);
+  });
+
+  it('reads when to resume from retry-after when there is no reset header', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': {
+        status: 429,
+        headers: { 'x-ratelimit-reset': '', 'retry-after': '120' },
+      },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(out.status === 'paused' && out.reason).toBe(
+      'rate limited (HTTP 429); resume after 2026-12-11T12:02:00.000Z'
+    );
+  });
+
+  it('gives up straight away when the key is forbidden', async () => {
+    const s = service({ '/api/v1/courses/state/DE?limit=500&offset=0': { status: 403 } });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(out).toEqual({ status: 'refused', reason: 'HTTP 403: check OPENGOLFAPI_KEY', requests: 1 });
+  });
+
   it('gives up straight away when the key is refused', async () => {
     const s = service({ '/api/v1/courses/state/DE?limit=500&offset=0': { status: 401 } });
     const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
@@ -267,6 +313,44 @@ describe('a course that will not come', () => {
     });
     const out = await crawl(empty(), { base: BASE, states: ['DE', 'MD'] }, s.deps);
     expect(out).toMatchObject({ status: 'incomplete', reason: 'could not list DE' });
+  });
+});
+
+describe('a state listing that does not make sense', () => {
+  it('is a failed listing, not an empty state, when the answer has no course list', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': { status: 200, body: { error: 'maintenance' } },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'could not list DE' });
+    // Not written down as listed, so the next run lists it again.
+    expect(readProgress(s.appended.join('')).lists.has('DE')).toBe(false);
+  });
+
+  it('skips ids that are blank or not finite', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': {
+        status: 200,
+        body: { courses: [{ id: '' }, { id: '  ' }, { id: Infinity }, { id: NaN }, { id: null }, { id: 1 }], total: 6 },
+      },
+      '/api/v1/courses/1': { status: 200, body: detail('A') },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE'] }, s.deps);
+    expect(readProgress(s.appended.join('')).lists.get('DE')).toEqual([1]);
+    expect(out.status === 'complete' && out.records.map((r) => r.id)).toEqual([1]);
+  });
+
+  it('fetches a course listed under two states once, and gives up on it once', async () => {
+    const s = service({
+      '/api/v1/courses/state/DE?limit=500&offset=0': list([1]),
+      '/api/v1/courses/state/MD?limit=500&offset=0': list([1, 2]),
+      '/api/v1/courses/1': { status: 404 },
+      '/api/v1/courses/2': { status: 200, body: detail('B') },
+    });
+    const out = await crawl(empty(), { base: BASE, states: ['DE', 'MD'] }, s.deps);
+    expect(s.asked.filter((u) => u.endsWith('/courses/1'))).toHaveLength(1);
+    expect(out.status === 'complete' && out.failed).toEqual([1]);
+    expect(s.logged).toContain('2 courses to fetch');
   });
 });
 

@@ -12,7 +12,8 @@
  *   --delay-ms N         pause between requests (default 300)
  *   --reserve N          stop when the service says N or fewer requests are left today (default 10)
  *   --out FILE           the crawl file (default scripts/data/opengolfapi-us-crawl.ndjson.gz);
- *                        its manifest is written beside it as FILE with .json for .ndjson.gz
+ *                        its manifest is written beside it as FILE with .json for .ndjson.gz.
+ *                        Required with --states, so a trial run cannot overwrite the full crawl.
  *   --progress FILE      where runs keep what they have fetched
  *                        (default scripts/data/.crawl-progress.ndjson, not committed)
  *
@@ -57,15 +58,25 @@ function count(name, fallback) {
   return n;
 }
 
-const states = flag('states', '')
-  ? flag('states', '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+const given = (name) => process.argv.includes(`--${name}`);
+const states = given('states')
+  ? [...new Set((flag('states', '') ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean))]
   : US_STATES;
+if (states.length === 0) {
+  console.error('--states needs at least one state, e.g. --states DE,MD');
+  process.exit(1);
+}
 const unknown = states.filter((s) => !US_STATES.includes(s));
 if (unknown.length) {
   console.error(`Not a US state or DC: ${unknown.join(', ')}`);
   process.exit(1);
 }
-const out = path.resolve(flag('out', path.join(root, 'scripts', 'data', 'opengolfapi-us-crawl.ndjson.gz')));
+const partial = states.length < US_STATES.length || US_STATES.some((s) => !states.includes(s));
+if (partial && !flag('out', '')) {
+  console.error('A crawl of some states needs its own --out, so it cannot replace the full crawl file.');
+  process.exit(1);
+}
+const out = path.resolve(flag('out', '') || path.join(root, 'scripts', 'data', 'opengolfapi-us-crawl.ndjson.gz'));
 if (!out.endsWith('.ndjson.gz')) {
   console.error('--out must end in .ndjson.gz (the manifest is written beside it as .json)');
   process.exit(1);
@@ -78,7 +89,11 @@ const key = process.env.OPENGOLFAPI_KEY?.trim() || '';
 const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json', ...(key ? { 'X-API-Key': key } : {}) };
 
 mkdirSync(path.dirname(progressFile), { recursive: true });
-const progress = readProgress(existsSync(progressFile) ? readFileSync(progressFile, 'utf8') : '');
+const progressText = existsSync(progressFile) ? readFileSync(progressFile, 'utf8') : '';
+// A run cut off mid-write leaves a half line with no newline; without one the
+// next run's first line would be glued onto it and lost with it.
+if (progressText && !progressText.endsWith('\n')) appendFileSync(progressFile, '\n');
+const progress = readProgress(progressText);
 console.log(
   `Crawling ${states.length === US_STATES.length ? 'every state and DC' : states.join(', ')} ` +
     `${key ? 'with' : 'without'} an API key; ${progress.courses.size} courses already fetched.`
@@ -122,6 +137,8 @@ writeFileSync(
     {
       crawledFrom: outcome.crawledFrom,
       crawledTo: outcome.crawledTo,
+      // Only on a partial crawl, so the snapshot's reader can tell it is one.
+      ...(partial ? { states } : {}),
       courses: outcome.records.length,
       failed: outcome.failed,
       sha256,
