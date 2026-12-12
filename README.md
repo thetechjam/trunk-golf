@@ -69,10 +69,15 @@ Handicapping (Appendix C): the lowest handicap in the match plays off scratch
 and the others receive the difference, cut to 90% in a four-ball. Save a
 course's pars and stroke indexes once and reload them with a tap, or pull them
 live from course search, which falls back to an offline course list when the
-service does not answer. Contains data from OpenGolfAPI (opengolfapi.org), ©
-[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL
-1.0; the offline list (`public/courses/opengolfapi-us.json`, rebuilt by
-`npm run courses:snapshot`) is published under the same licence.
+service does not answer. Course data ©
+[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL
+1.0) via [OpenGolfAPI](https://opengolfapi.org); the offline list
+(`public/courses/opengolfapi-us.json`, rebuilt as below), the committed crawl
+it is built from (`scripts/data/opengolfapi-us-crawl.ndjson.gz`) and that
+crawl's manifest (`scripts/data/opengolfapi-us-crawl.json`) are published
+under the same licence. A card's stroke index is used only when its pars add up to
+the course's listed par and the index ranks the holes the way a real one does;
+otherwise it is left out and New Round says why.
 
 ## Scramble
 
@@ -209,6 +214,44 @@ npm run build
 npm run screenshots:capture   # needs Playwright (see above) or PLAYWRIGHT_CHROMIUM=/path/to/chrome
 ```
 
+### Rebuilding the offline course list
+
+The offline list is built in two steps, both run by hand on the maintainer's
+computer, never in CI or on Netlify:
+
+```bash
+OPENGOLFAPI_KEY=… npm run courses:crawl   # fetch every US course's card (resumable)
+npm run courses:snapshot                  # build public/courses/opengolfapi-us.json from it
+```
+
+`courses:crawl` lists each state from the live OpenGolfAPI, then fetches each
+course's detail one request at a time (`--delay-ms`, default 300) and keeps only
+the name, place, listed pars and card. It stops cleanly, exit 0, when the
+day's requests are nearly used up (`--reserve`, default 10) or on a 429, and
+says when to resume; run it again and it carries on from
+`scripts/data/.crawl-progress.ndjson` (gitignored). `--states DE,MD` and
+`--max-requests N` limit a run; a crawl of some states needs its own
+`--out FILE.ndjson.gz`, so it cannot replace the full crawl, and its manifest
+lists the states. When every course is in, it writes
+`scripts/data/opengolfapi-us-crawl.ndjson.gz` and a manifest beside it with the
+dates, counts and SHA-256; commit both. Delete the progress file before a new
+season's crawl, or it will reuse last season's cards.
+
+`OPENGOLFAPI_KEY` is optional (without one the crawl still works, on the keyless
+allowance of 500 requests a day) and lives only in the maintainer's shell: it
+is sent as a request header and never printed, logged or written. The app and
+Netlify never see it.
+
+`courses:snapshot` makes no network calls. It checks the crawl against its
+manifest's SHA-256, runs every card through `src/courses/cardCheck.ts`, and
+writes the list plus `scripts/data/course-snapshot-report.json`: counts per
+state, every card it flagged and why, duplicates dropped, and courses the
+previous list had that this one does not. The report is not committed: it is
+gitignored and written again on every build. Read it before committing the
+list. It refuses a crawl of some states, which would replace the whole US
+list with them, unless given `--partial-ok` for a trial build that is not
+committed.
+
 `npm run dev` serves the app only. The one serverless function
 (`/api/scan-card`, below) is not part of it, so *Scan the card* says scanning
 "isn't available right now" there — the SPA shell answers in its place. To run
@@ -335,6 +378,13 @@ that, the oldest is discarded to make room for the newest.
 Trunk is released under the [PolyForm Noncommercial License 1.0.0](./LICENSE) —
 free to use, modify, and share for any **noncommercial** purpose (play all the
 golf games you want). Commercial rights are reserved.
+
+The course data is not under that licence: the offline course list
+(`public/courses/opengolfapi-us.json`), the committed crawl
+(`scripts/data/opengolfapi-us-crawl.ndjson.gz`) and its manifest
+(`scripts/data/opengolfapi-us-crawl.json`) are under the
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), attributed
+"© OpenStreetMap contributors (ODbL 1.0) via OpenGolfAPI".
 
 **Why this license?** It matches how Trunk is meant to be used today — shared
 freely with friends for their rounds — while keeping the door open to a paid

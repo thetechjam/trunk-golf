@@ -217,11 +217,14 @@ export function CourseSearch({
       )}
 
       <p className="cs-attribution">
-        Contains data from OpenGolfAPI (opengolfapi.org), ©{' '}
+        ©{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
         </a>{' '}
-        contributors, ODbL 1.0
+        contributors (ODbL 1.0) via{' '}
+        <a href="https://opengolfapi.org" target="_blank" rel="noopener noreferrer">
+          OpenGolfAPI
+        </a>
       </p>
     </div>
   );

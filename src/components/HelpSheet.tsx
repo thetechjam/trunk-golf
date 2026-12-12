@@ -126,13 +126,16 @@ export function HelpSheet({ onBack }: Props) {
       <section className="help-section">
         <h3>Course data</h3>
         <p>
-          Course search is powered by OpenGolfAPI. Contains data from OpenGolfAPI
-          (opengolfapi.org), ©{' '}
+          Course search is powered by OpenGolfAPI. Course data ©{' '}
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
             OpenStreetMap
           </a>{' '}
-          contributors, ODbL 1.0. Check a card before you play off it — open
-          data is sometimes a par out — and save the checked one.
+          contributors (ODbL 1.0) via{' '}
+          <a href="https://opengolfapi.org" target="_blank" rel="noopener noreferrer">
+            OpenGolfAPI
+          </a>
+          . Check a card before you play off it — open data is sometimes a par
+          out — and save the checked one.
         </p>
         <p>
           When the service does not answer, search uses an offline course list

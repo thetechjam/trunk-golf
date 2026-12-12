@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { LeagueSetup } from './LeagueSetup';
 import type { Round, SavedCourse } from '../types';
 import { refuseStorageKey } from '../testQuota';
+import { resetFindCourses } from '../courses/findCourses';
+import { resetSnapshot, SNAPSHOT_URL } from '../courses/snapshot';
 
 /**
  * League handicaps on the League Setup screen.
@@ -561,5 +563,131 @@ describe('league setup polish & presets', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
     expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a searched card whose stroke index was left out', () => {
+  // Pars adding up to 87 against a listed 72, the way a neighbouring
+  // course's card gets filed under the wrong one; its stroke index ranks
+  // somebody else's holes. League matches are scored net, so the night
+  // must not quietly run on "par only".
+  const wrongPars = [5, 5, 4, 6, 5, 5, 4, 5, 6, 5, 5, 4, 6, 5, 5, 4, 4, 4];
+  const stubWrongCard = () =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/search')
+          ? { courses: [{ id: 'd1', name: 'Delcastle GC', city: 'Wilmington', state: 'DE', par: 72 }] }
+          : {
+              id: 'd1',
+              name: 'Delcastle GC',
+              par: 72,
+              holes: 18,
+              holes_data: holes.map((h, i) => ({ number: h.number, par: wrongPars[i], handicap_index: h.strokeIndex })),
+            };
+        return { ok: true, json: async () => body } as Response;
+      })
+    );
+  const reason = () => screen.queryByText(/stroke index has been left out because its pars don’t check out/);
+  const pick = async (user: ReturnType<typeof userEvent.setup>, saved: SavedCourse[] = []) => {
+    stubWrongCard();
+    show(saved);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Delcastle');
+    await user.click(await screen.findByText('Delcastle GC', {}, { timeout: 3000 }));
+    await waitFor(() => expect(screen.getByText(/Loaded front 9 of "Delcastle GC"/)).toBeTruthy());
+  };
+  const siField = (hole: number) => screen.getByLabelText(`Stroke index for hole ${hole}`) as HTMLInputElement;
+
+  it('says why, opens the holes, and ranks nothing by the card’s index', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+
+    expect(screen.getByText('Loaded front 9 of "Delcastle GC" — par only (stroke index left out)')).toBeTruthy();
+    expect(reason()).toBeTruthy();
+    // Visible without opening anything, and the holes it is about are open.
+    expect(reason()!.closest('[hidden]')).toBeNull();
+    const head = [...document.querySelectorAll('.setup-row-head')].find((el) =>
+      el.textContent?.includes('Pars & Stroke Index')
+    );
+    expect(head?.getAttribute('aria-expanded')).toBe('true');
+    expect(siField(4).value).toBe('');
+  });
+
+  it('goes once the golfer has typed in a whole stroke index', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+    const mine = [3, 7, 1, 9, 5, 2, 8, 4, 6];
+    for (const [i, si] of mine.entries()) {
+      await user.type(siField(i + 1), String(si));
+      // Still owed until the last hole has one.
+      if (i < 8) expect(reason()).toBeTruthy();
+    }
+    await waitFor(() => expect(reason()).toBeNull());
+  });
+
+  it('stays while the stroke index typed in is still hole order, or is not a ranking', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+    // Every box has a number, but 1..9 down the card ranks nothing.
+    for (let i = 1; i <= 9; i++) await user.type(siField(i), String(i));
+    expect(reason()).toBeTruthy();
+    // A real-looking ranking with a 3 twice is still no ranking.
+    await user.clear(siField(1));
+    await user.type(siField(1), '3');
+    expect(reason()).toBeTruthy();
+    await user.clear(siField(3));
+    await user.type(siField(3), '1');
+    await waitFor(() => expect(reason()).toBeNull());
+  });
+
+  it('goes once the course is saved as the golfer’s own', async () => {
+    const user = userEvent.setup();
+    await pick(user);
+    await user.click(screen.getByRole('button', { name: /Save this course for next time/ }));
+    await waitFor(() => expect(screen.getByText(/Saved "Delcastle GC"/)).toBeTruthy());
+    expect(reason()).toBeNull();
+  });
+
+  it('goes when another course is loaded', async () => {
+    const user = userEvent.setup();
+    await pick(user, [course]);
+    expect(reason()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.click(document.querySelector('.saved-course-load')!);
+    await waitFor(() => expect(screen.getByText(/Loaded "Thursday Night Muni"/)).toBeTruthy());
+    expect(reason()).toBeNull();
+  });
+});
+
+describe('an offline card whose stroke index did not look like a ranking', () => {
+  // 1..18 straight down the card: what a generator writes, left out of the
+  // offline list with note S.
+  const LIST = {
+    format: 1,
+    courses: [['Back Creek GC', 'Middletown', 'DE', 72, holes.map((h) => h.par).join(''), null, 'S']],
+  };
+  afterEach(() => {
+    resetSnapshot();
+    resetFindCourses();
+  });
+
+  it('says why, from the offline list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === SNAPSHOT_URL
+          ? ({ ok: true, json: async () => LIST } as Response)
+          : ({ ok: false, status: 522, json: async () => ({}) } as Response)
+      )
+    );
+    const user = userEvent.setup();
+    show([]);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Back Creek');
+    await user.click(await screen.findByText('Back Creek GC', {}, { timeout: 3000 }));
+    await waitFor(() =>
+      expect(screen.getByText('Loaded front 9 of "Back Creek GC" — par only (stroke index left out)')).toBeTruthy()
+    );
+    expect(screen.getByText(/left out of the offline course list because it didn’t look like a real ranking/)).toBeTruthy();
+    expect((screen.getByLabelText('Stroke index for hole 1') as HTMLInputElement).value).toBe('');
   });
 });

@@ -234,7 +234,7 @@ export default defineConfig({
           '**/google*.html',
         ],
         navigateFallbackDenylist: [/^\/(?:welcome|games|calculator)(?:[/?]|$)/],
-        // The offline course list (public/courses/, ~1 MB raw, ~280 KB
+        // The offline course list (public/courses/, ~1.6 MB raw, ~430 KB
         // gzipped) is deliberately not in the precache above — `json` is not
         // in globPatterns — so installing or updating the app never downloads
         // it. It is fetched only when live course search fails or comes back

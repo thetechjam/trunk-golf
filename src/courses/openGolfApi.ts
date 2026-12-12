@@ -5,6 +5,7 @@
 // list (snapshot.ts, findCourses.ts); Favorite Courses covers anything else.
 
 import type { Hole } from '../types';
+import { checkCard, type CardNote } from './cardCheck';
 
 const BASE = 'https://api.opengolfapi.org';
 
@@ -138,6 +139,11 @@ export interface FetchedCourse {
   estimated?: number[];
   /** The course's total par as the source lists it, to check the card against. */
   listedPar?: number;
+  /**
+   * Why a stroke index the source had was left out (see `CardNote`). A live
+   * card only ever carries 'P'; the offline list can carry either.
+   */
+  notes?: CardNote[];
 }
 
 /**
@@ -178,7 +184,30 @@ interface HoleRow {
   handicap_index?: number | null;
 }
 
-/** Fetch one course's full scorecard (par + stroke index per hole). */
+/** A positive whole number, or nothing: how the source's pars are read. */
+const listedNumber = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined;
+
+/**
+ * Fetch one course's full scorecard (par + stroke index per hole).
+ *
+ * The card is put through the same check the offline list is built with
+ * (cardCheck.ts), for two things:
+ *
+ * - padding past the listed hole count (holes 19 and 20 at par 4, no stroke
+ *   index) is trimmed, so an eighteen loads as eighteen;
+ * - a card whose pars do not add up to any par listed for the course — its
+ *   own or a tee's — loses its stroke index, and says so in `notes`. A card
+ *   that fails its own total is often another course's card
+ *   (opengolfapi/data#8), and its stroke index would move handicap strokes
+ *   with nothing on screen to show it. The pars stay, because a wrong par is
+ *   on screen and gets corrected.
+ *
+ * Nothing else is withheld live: a partial, broken or generated-looking
+ * stroke index comes through as it did, and `scorecardIssues` says what is
+ * wrong with it. Only the offline list, which has no screen to explain itself
+ * on at build time, leaves those out.
+ */
 export async function fetchCourse(id: string, signal?: AbortSignal): Promise<FetchedCourse> {
   const data = (await fetchJson(
     `${BASE}/api/v1/courses/${encodeURIComponent(id)}`,
@@ -191,6 +220,9 @@ export async function fetchCourse(id: string, signal?: AbortSignal): Promise<Fet
     scorecard?: { hole: number; par: number }[];
     course_name?: string;
     name?: string;
+    par?: unknown;
+    holes?: unknown;
+    tees?: { par?: unknown }[];
   };
 
   // Prefer holes_data (has handicap_index); fall back to the par-only scorecard.
@@ -201,8 +233,10 @@ export async function fetchCourse(id: string, signal?: AbortSignal): Promise<Fet
         par: h.par,
       }));
 
-  const holes: Hole[] = rows
-    .filter((h) => typeof h.par === 'number' && typeof h.number === 'number')
+  const fetched: Hole[] = rows
+    // A hole number that is not a positive whole number is no hole at all —
+    // the same rule as the offline list's crawl (`slimCourse`).
+    .filter((h) => typeof h.par === 'number' && Number.isInteger(h.number) && h.number > 0)
     .map((h) => ({
       number: h.number,
       par: h.par,
@@ -213,12 +247,35 @@ export async function fetchCourse(id: string, signal?: AbortSignal): Promise<Fet
     }))
     .sort((a, b) => a.number - b.number);
 
+  const coursePar = listedNumber(data.par);
+  const teePars = (Array.isArray(data.tees) ? data.tees : [])
+    .map((t) => listedNumber(t?.par))
+    .filter((p): p is number => p !== undefined);
+  const check = checkCard(
+    fetched,
+    coursePar ? [coursePar, ...teePars] : teePars,
+    listedNumber(data.holes)
+  );
+  const wrongTotal = check.parsAddUp === false;
+  const holes: Hole[] = wrongTotal
+    ? check.holes.map((h) => ({ number: h.number, par: h.par }))
+    : check.holes;
+  // Said only when there was a stroke index to leave out: a par-only card
+  // that misses its total is told so by the total line alone.
+  const notes = wrongTotal && check.strokeIndex !== 'none' ? (['P'] as const) : null;
+
+  // The total the screen checks the card against (`estimatedHoleIssues`).
+  // The one it adds up to when it does — a card that matches a tee's par is
+  // not then told it misses the course's — otherwise the course's own.
+  const listedPar = check.matchedPar ?? coursePar ?? teePars[0];
   const hasStrokeIndex = holes.length > 0 && holes.every((h) => typeof h.strokeIndex === 'number');
   return {
     id,
     name: cleanCourseName(String(data.course_name ?? data.name ?? '')),
     holes,
     hasStrokeIndex,
+    ...(listedPar ? { listedPar } : {}),
+    ...(notes ? { notes: [...notes] } : {}),
   };
 }
 

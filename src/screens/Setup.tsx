@@ -31,7 +31,7 @@ import { nameKey, nearMatches, resolveName, peopleOn } from '../people';
 import { lastSetup, lastSetupFor } from '../lastSetup';
 import { isWolfMultiplier, wholeStrokes, MAX_WOLF_MULTIPLIER } from '../numberInput';
 import { useCourse } from './setup/useCourse';
-import { courseStateFromRound } from './setup/courseState';
+import { courseStateFromRound, noCustomRanking } from './setup/courseState';
 import { lastCourseRound, seedFrom } from './setup/prefill';
 import { PlayersSection } from './setup/PlayersSection';
 import { CourseSection, HolesSection } from './setup/CourseSection';
@@ -519,14 +519,10 @@ export function Setup({
           (!canScoreNet(g) || netByGame[g] !== false)
       )) &&
     namedPlayers.some((p) => (p.handicap ?? 0) !== 0 || (rated && p.index != null));
-  // Indexes still exactly in hole order count as not set: opening the
-  // stroke-index editor seeds 1..N, which places the strokes no differently
-  // from having none, so the note stays until an index is actually changed.
-  // Suppressed when joining an event whose card is locked.
-  const showCourseNudge =
-    !courseLocked &&
-    strokesPerHole &&
-    cs.holes.every((h, i) => typeof h.strokeIndex !== 'number' || h.strokeIndex === i + 1);
+  // Indexes still exactly in hole order count as not set (`noCustomRanking`),
+  // so the note stays until an index is actually changed. Suppressed when
+  // joining an event whose card is locked.
+  const showCourseNudge = !courseLocked && strokesPerHole && noCustomRanking(cs.holes);
   const fixCourse = () => {
     if (!cs.course.trim()) return openRow('course');
     openRow('holes');

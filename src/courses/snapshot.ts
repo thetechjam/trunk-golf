@@ -1,5 +1,6 @@
-// The offline course list: a slim copy of the OpenGolfAPI open-data dump,
-// built by scripts/course-snapshot.mjs and served from this site at
+// The offline course list: a slim copy of a crawl of the OpenGolfAPI live
+// service (scripts/course-crawl.mjs), checked card by card and packed by
+// scripts/course-snapshot.mjs (snapshotBuild.ts), served from this site at
 // /courses/opengolfapi-us.json. Fetched only when live search fails or comes
 // back empty, never part of the app bundle or the precache; the service
 // worker keeps a copy once it has been fetched (vite.config.ts), so it also
@@ -9,6 +10,8 @@
 // the same for everybody and the request for it carries no search text.
 
 import type { Hole } from '../types';
+import { parseCardNotes } from './cardCheck';
+import { normalize } from './normalize';
 import {
   cleanCourseName,
   COURSE_REQUEST_TIMEOUT_MS,
@@ -22,8 +25,14 @@ export const SNAPSHOT_URL = `${import.meta.env.BASE_URL}courses/opengolfapi-us.j
 /** The par every hole the list has no entry for is set to — the app's own blank-card par. */
 export const ESTIMATED_PAR = 4;
 
-/** `[name, city, state, par, pars, strokeIndexes?]` — see the build script for the packing. */
-export type SnapshotRow = [string, string, string, number, string, number[]?];
+/**
+ * `[name, city, state, par, pars, strokeIndexes?, notes?]` — see
+ * snapshotBuild.ts for the packing. The last two came later and are optional,
+ * so a list built before them reads exactly as it did: a five- or six-element
+ * row is a row with no notes. `strokeIndexes` is null when a row has notes
+ * but no stroke index, which every version of this reader takes as none.
+ */
+export type SnapshotRow = [string, string, string, number, string, (number[] | null)?, string?];
 
 /** A row with its search keys worked out once, not on every keystroke. */
 export interface SnapshotEntry {
@@ -34,15 +43,7 @@ export interface SnapshotEntry {
 
 const ID_PREFIX = 'offline:';
 
-/** Lowercase, accents off, punctuation to spaces: "Saint-André's" → "saint andre s". */
-export function normalize(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
+export { normalize };
 
 export function indexRows(rows: SnapshotRow[]): SnapshotEntry[] {
   return rows.map((row) => ({
@@ -146,9 +147,10 @@ export function searchSnapshot(entries: SnapshotEntry[], q: string, limit = 8): 
  * cut to the holes that happened to be there) and the screen can say which
  * holes to check. Stroke indexes come through only as a full set; the build
  * script drops a partial one, so `hasStrokeIndex` is never true on a guess.
+ * `notes` say why a stroke index the source had was left out of the list.
  */
 export function courseFromRow(row: SnapshotRow, id: string): FetchedCourse {
-  const [name, , , par, pars, si] = row;
+  const [name, , , par, pars, si, rawNotes] = row;
   const estimated: number[] = [];
   const holes: Hole[] = [...pars].map((ch, i) => {
     const number = i + 1;
@@ -160,6 +162,7 @@ export function courseFromRow(row: SnapshotRow, id: string): FetchedCourse {
     return hole;
   });
   const hasStrokeIndex = holes.length > 0 && holes.every((h) => typeof h.strokeIndex === 'number');
+  const notes = parseCardNotes(rawNotes);
   return {
     id,
     name: cleanCourseName(name),
@@ -168,6 +171,7 @@ export function courseFromRow(row: SnapshotRow, id: string): FetchedCourse {
     offline: true,
     estimated,
     listedPar: par || undefined,
+    ...(notes.length ? { notes } : {}),
   };
 }
 

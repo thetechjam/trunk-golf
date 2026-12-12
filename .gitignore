@@ -36,3 +36,11 @@ dist-ssr
 
 # tutorial footage
 video-out/
+
+# What `npm run courses:crawl` has fetched so far, so a run stopped by the
+# rate limit carries on where it left off. Rebuilt by the crawl; the finished
+# crawl file beside it is what gets committed.
+scripts/data/.crawl-progress.ndjson
+# The build report `npm run courses:snapshot` writes: regenerated on every
+# build, and its "no longer listed" part depends on the list it replaces.
+scripts/data/course-snapshot-report.json

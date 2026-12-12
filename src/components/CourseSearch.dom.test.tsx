@@ -86,7 +86,12 @@ describe('CourseSearch offline fallback', () => {
     await user.type(screen.getByRole('textbox', { name: /Course/ }), 'Peb');
     expect(await screen.findByRole('button', { name: /Pebble Beach Golf Links/ })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toMatch(/^From the offline course list/);
-    expect(screen.getByText(/Contains data from OpenGolfAPI \(opengolfapi\.org\)/)).toBeTruthy();
+    const credit = document.querySelector('.cs-attribution');
+    expect(credit?.textContent).toBe('© OpenStreetMap contributors (ODbL 1.0) via OpenGolfAPI');
+    expect([...credit!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      'https://www.openstreetmap.org/copyright',
+      'https://opengolfapi.org',
+    ]);
   });
 
   it('hands over the whole card, with the guessed holes named, when one is picked', async () => {

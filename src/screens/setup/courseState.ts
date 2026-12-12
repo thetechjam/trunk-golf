@@ -1,6 +1,7 @@
 import type { Hole, Round, SavedCourse } from '../../types';
 import { sliceCourseHoles, type FetchedCourse } from '../../courses/openGolfApi';
-import { scorecardIssues, estimatedHoleIssues } from '../../courses/validate';
+import { scorecardIssues, estimatedHoleIssues, cardNoteIssues } from '../../courses/validate';
+import type { CardNote } from '../../courses/cardCheck';
 import { strokeIndexProblem, type StrokeIndexProblem } from '../../games/strokeIndex';
 import { validSlope, validRating, courseHandicap } from '../../games/courseHandicap';
 
@@ -67,9 +68,19 @@ export interface CourseState {
    *
    * `estimated` and `listedPar` come only with a card from the offline course
    * list: the holes it had to fill in, and the total par it lists. A hole
-   * leaves `estimated` once its par is set by hand.
+   * leaves `estimated` once its par is set by hand. `listedPar` also comes
+   * with a live card, when the service lists one.
+   *
+   * `notes` say why a stroke index the source had was left out (`CardNote`),
+   * so "par only" is not read as the source never having one.
    */
-  imported: { raw: Hole[]; expected: number; estimated?: number[]; listedPar?: number } | null;
+  imported: {
+    raw: Hole[];
+    expected: number;
+    estimated?: number[];
+    listedPar?: number;
+    notes?: CardNote[];
+  } | null;
   /**
    * The whole card a course was loaded from, saved or searched. Switching to
    * nine used to keep holes 1–9 with their eighteen-hole stroke indexes —
@@ -164,6 +175,7 @@ function loadFetched(state: CourseState, c: FetchedCourse, from: 'search' | 'sca
       expected: count,
       ...(c.estimated?.length ? { estimated: c.estimated } : {}),
       ...(c.listedPar ? { listedPar: c.listedPar } : {}),
+      ...(c.notes?.length ? { notes: c.notes } : {}),
     },
     // Neither carries a slope or rating, and the ones on screen were the last
     // course's: left in place they converted every Index with the wrong
@@ -218,9 +230,11 @@ export function courseReducer(state: CourseState, action: CourseAction): CourseS
         savedNote: {
           text: next.holes.some((h) => h.strokeIndex)
             ? `Loaded "${c.name}"${c.offline ? ' from the offline list' : ''} — par + stroke index`
-            : c.offline
-              ? `Loaded "${c.name}" from the offline list — par only`
-              : `Loaded "${c.name}" — par only (no stroke index in database)`,
+            : c.notes?.length
+              ? `Loaded "${c.name}"${c.offline ? ' from the offline list' : ''} — par only (stroke index left out)`
+              : c.offline
+                ? `Loaded "${c.name}" from the offline list — par only`
+                : `Loaded "${c.name}" — par only (no stroke index in database)`,
           row: 'course',
         },
       };
@@ -521,6 +535,16 @@ export interface DerivedCourse {
   siProblem: StrokeIndexProblem | null;
 }
 
+/**
+ * True while no hole carries a stroke index of the golfer's own: every one
+ * blank or still in hole order. Opening the stroke-index editor seeds 1..N,
+ * which places the strokes no differently from having none, so that does not
+ * count as one entered.
+ */
+export function noCustomRanking(holes: readonly Hole[]): boolean {
+  return holes.every((h, i) => typeof h.strokeIndex !== 'number' || h.strokeIndex === i + 1);
+}
+
 export function deriveCourse(s: CourseState): DerivedCourse {
   // Judged against the holes the rating covers, not the holes being played —
   // otherwise an eighteen-hole rating loaded to play nine reads as implausible
@@ -548,6 +572,9 @@ export function deriveCourse(s: CourseState): DerivedCourse {
             s.imported.listedPar,
             s.imported.raw.length
           ),
+          // "Holes are ranked in order until you enter the real ones": once
+          // they have been entered, it has stopped being true.
+          ...(noCustomRanking(s.holes) ? cardNoteIssues(s.imported.notes) : []),
           ...scorecardIssues(s.holes, s.imported.expected, s.imported.raw),
         ]
       : [];
