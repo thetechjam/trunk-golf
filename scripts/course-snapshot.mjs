@@ -24,7 +24,9 @@
  * the app runs on a live card. Alongside the list this writes
  * scripts/data/course-snapshot-report.json: per-state counts, every course
  * whose card something was said about, and every course in the list being
- * replaced that is not in the new one. Read it before committing a rebuild.
+ * replaced that is not in the new one. The report is not committed (it is
+ * gitignored and written again on every build); read it before committing a
+ * rebuild.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
