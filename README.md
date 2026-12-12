@@ -72,8 +72,10 @@ live from course search, which falls back to an offline course list when the
 service does not answer. Course data ©
 [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL
 1.0) via [OpenGolfAPI](https://opengolfapi.org); the offline list
-(`public/courses/opengolfapi-us.json`, rebuilt as below) is published under
-the same licence. A card's stroke index is used only when its pars add up to
+(`public/courses/opengolfapi-us.json`, rebuilt as below), the committed crawl
+it is built from (`scripts/data/opengolfapi-us-crawl.ndjson.gz`) and that
+crawl's manifest (`scripts/data/opengolfapi-us-crawl.json`) are published
+under the same licence. A card's stroke index is used only when its pars add up to
 the course's listed par and the index ranks the holes the way a real one does;
 otherwise it is left out and New Round says why.
 
@@ -244,8 +246,9 @@ Netlify never see it.
 manifest's SHA-256, runs every card through `src/courses/cardCheck.ts`, and
 writes the list plus `scripts/data/course-snapshot-report.json`: counts per
 state, every card it flagged and why, duplicates dropped, and courses the
-previous list had that this one does not. Read the report before committing
-the list. It refuses a crawl of some states, which would replace the whole US
+previous list had that this one does not. The report is not committed: it is
+gitignored and written again on every build. Read it before committing the
+list. It refuses a crawl of some states, which would replace the whole US
 list with them, unless given `--partial-ok` for a trial build that is not
 committed.
 
@@ -375,6 +378,13 @@ that, the oldest is discarded to make room for the newest.
 Trunk is released under the [PolyForm Noncommercial License 1.0.0](./LICENSE) —
 free to use, modify, and share for any **noncommercial** purpose (play all the
 golf games you want). Commercial rights are reserved.
+
+The course data is not under that licence: the offline course list
+(`public/courses/opengolfapi-us.json`), the committed crawl
+(`scripts/data/opengolfapi-us-crawl.ndjson.gz`) and its manifest
+(`scripts/data/opengolfapi-us-crawl.json`) are under the
+[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), attributed
+"© OpenStreetMap contributors (ODbL 1.0) via OpenGolfAPI".
 
 **Why this license?** It matches how Trunk is meant to be used today — shared
 freely with friends for their rounds — while keeping the door open to a paid
