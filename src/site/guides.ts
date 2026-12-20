@@ -277,7 +277,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
       },
       {
         q: 'How do handicaps work in a shamble?',
-        a: 'USGA Rules of Handicapping Appendix C has no separate shamble allowance row. Most groups either play gross or agree on a local percentage before the first tee, often adapting from 75% (best 1 of 4) or 85% (best 2 of 4) — or less if the group wants to account for the free tee shot.',
+        a: 'USGA Rules of Handicapping Appendix C has no separate shamble allowance row. Most groups either play gross or agree on a local percentage before the first tee, often adapting from 75% (best 1 of 4) or 85% (best 2 of 4) — or less if the group wants to account for the advantage of starting from the team’s best drive.',
       },
     ],
     relatedGames: ['scramble', 'matchPlay', 'nassau'],
@@ -459,7 +459,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
           {
             lead: 'Four-ball (2v2 best ball)',
             body: [
-              '85% in stroke play and 90% in match play (lowest Playing Handicap plays off scratch, and the others take the difference).',
+              '85% in stroke play and 90% in match play (played off the low handicap in the match: under current USGA guidance, the others receive 90% of the difference from the lowest Course Handicap; Trunk cuts each Course Handicap to 90% first and then takes the difference).',
             ],
           },
           {
