@@ -7,14 +7,25 @@ import { CHANNEL_URL } from '../videos';
 import { COPY, type PageVideo } from './content';
 import { EXAMPLES, type Example } from './examples';
 import {
+  GUIDES,
+  type GuideCta,
+  type GuideSection,
+  type GuideTable,
+  type InlinePart,
+  type InlineTarget,
+} from './guides';
+import {
   CALCULATOR_PATH,
   GAMES_INDEX_PATH,
   GAME_PAGES,
+  GUIDE_PAGES,
   SITE_ORIGIN,
   deepLink,
   gamePath,
+  guideFor,
   pageFor,
   type GamePage,
+  type GuidePage,
   type PageGame,
 } from './pages';
 
@@ -374,6 +385,80 @@ ${moneyBlock(ex)}
 </section>`;
 }
 
+// --- Guide page helpers ---------------------------------------------------
+
+function inlineHref(target: InlineTarget): string {
+  if (target.kind === 'calculator') return CALCULATOR_PATH;
+  if (target.kind === 'guide') return gamePath(guideFor(target.id)!.slug);
+  return gamePath(pageFor(target.id)!.slug);
+}
+
+function renderInline(parts: InlinePart[]): string {
+  return parts
+    .map((p) => (typeof p === 'string' ? esc(p) : `<a href="${inlineHref(p.to)}">${esc(p.label)}</a>`))
+    .join('');
+}
+
+function renderGuideCtas(ctas: GuideCta[]): string {
+  const links = ctas
+    .map((c) => {
+      const href = 'game' in c ? deepLink(c.game) : c.href;
+      const cls = c.style === 'outline' ? 'btn btn-outline' : 'btn btn-green';
+      return `<a class="${cls}" href="${href}">${esc(c.label)}</a>`;
+    })
+    .join('\n');
+  return `<p class="cta-row">\n${links}\n</p>`;
+}
+
+function renderGuideTable(t: GuideTable): string {
+  const head = t.headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('');
+  const rows = t.rows
+    .map(
+      (r) =>
+        `<tr><th scope="row">${esc(r.head)}</th>${r.cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`
+    )
+    .join('\n');
+  return `<div class="table-wrap">
+<table class="guide-table guide-table--${t.kind}">
+<caption>${esc(t.caption)}</caption>
+<thead><tr>${head}</tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+</div>`;
+}
+
+function renderGuideSection(s: GuideSection): string {
+  const parts: string[] = [
+    `<section aria-labelledby="${esc(s.id)}">`,
+    `<h2 id="${esc(s.id)}">${esc(s.heading)}</h2>`,
+  ];
+  if (s.paragraphs) {
+    for (const p of s.paragraphs) parts.push(`<p>${renderInline(p)}</p>`);
+  }
+  if (s.bullets) {
+    const items = s.bullets
+      .map((b) => `<li><strong>${esc(b.lead)}</strong> — ${renderInline(b.body)}</li>`)
+      .join('\n');
+    parts.push(`<ul class="guide-list">\n${items}\n</ul>`);
+  }
+  if (s.tables) {
+    for (const t of s.tables) parts.push(renderGuideTable(t));
+  }
+  if (s.afterParagraphs) {
+    for (const p of s.afterParagraphs) parts.push(`<p>${renderInline(p)}</p>`);
+  }
+  if (s.note) {
+    parts.push(`<p class="engine-note">${renderInline(s.note)}</p>`);
+  }
+  if (s.ctas) {
+    parts.push(renderGuideCtas(s.ctas));
+  }
+  parts.push('</section>');
+  return parts.join('\n');
+}
+
 // --- The pages ------------------------------------------------------------
 
 export function renderGamePage(p: GamePage): string {
@@ -388,6 +473,15 @@ export function renderGamePage(p: GamePage): string {
       return `<li><a href="${gamePath(rp.slug)}">${esc(rf.label)}</a> — ${esc(rf.blurb)}</li>`;
     })
     .join('\n');
+  const relatedGuides = copy.relatedGuides?.length
+    ? `\n<h3>Format guides</h3>\n<ul class="related">\n${copy.relatedGuides
+        .map((id) => {
+          const rg = guideFor(id)!;
+          const rcopy = GUIDES[id];
+          return `<li><a href="${gamePath(rg.slug)}">${esc(rcopy.label)}</a> — ${esc(rcopy.blurb)}</li>`;
+        })
+        .join('\n')}\n</ul>`
+    : '';
 
   const main = `<p class="eyebrow"><a href="${GAMES_INDEX_PATH}">Golf side games</a></p>
 <h1>${esc(h1)}</h1>
@@ -421,7 +515,7 @@ ${copy.faq.map((q) => `<h3>${esc(q.q)}</h3>\n<p>${esc(q.a)}</p>`).join('\n')}
 <h2 id="related">Played with it</h2>
 <ul class="related">
 ${related}
-</ul>
+</ul>${relatedGuides}
 </section>
 
 <section class="cta-final" aria-labelledby="play">
@@ -431,6 +525,55 @@ ${related}
 </section>`;
 
   return page({ path: gamePath(p.slug), title: copy.title, description: copy.description }, main);
+}
+
+export function renderGuidePage(g: GuidePage): string {
+  const copy = GUIDES[g.id];
+  const facts = copy.facts
+    .map((f) => `  <div><dt>${esc(f.term)}</dt><dd>${esc(f.value)}</dd></div>`)
+    .join('\n');
+  const sections = copy.sections.map(renderGuideSection).join('\n\n');
+  const related = [
+    ...copy.relatedGames.map((id) => {
+      const rp = pageFor(id)!;
+      const rf = formatOf(id);
+      return `<li><a href="${gamePath(rp.slug)}">${esc(rf.label)}</a> — ${esc(rf.blurb)}</li>`;
+    }),
+    ...copy.relatedGuides.map((id) => {
+      const rg = guideFor(id)!;
+      const rcopy = GUIDES[id];
+      return `<li><a href="${gamePath(rg.slug)}">${esc(rcopy.label)}</a> — ${esc(rcopy.blurb)}</li>`;
+    }),
+  ].join('\n');
+
+  const main = `<p class="eyebrow"><a href="${GAMES_INDEX_PATH}">Golf side games</a></p>
+<h1>${esc(copy.h1)}</h1>
+<p class="lede">${esc(copy.lede)}</p>
+<dl class="facts">
+${facts}
+</dl>
+
+${sections}
+
+<section aria-labelledby="questions">
+<h2 id="questions">Questions</h2>
+${copy.faq.map((q) => `<h3>${esc(q.q)}</h3>\n<p>${esc(q.a)}</p>`).join('\n')}
+</section>
+
+<section aria-labelledby="related">
+<h2 id="related">Related formats and guides</h2>
+<ul class="related">
+${related}
+</ul>
+</section>
+
+<section class="cta-final" aria-labelledby="play">
+<h2 id="play">${esc(copy.finalCta.heading)}</h2>
+<p>${renderInline(copy.finalCta.body)}</p>
+${renderGuideCtas(copy.finalCta.ctas)}
+</section>`;
+
+  return page({ path: gamePath(g.slug), title: copy.title, description: copy.description }, main);
 }
 
 export const INDEX_META: PageMeta = {
@@ -449,12 +592,27 @@ export function renderGamesIndex(): string {
 </li>`;
   }).join('\n');
 
+  const guideCards = GUIDE_PAGES.map((g) => {
+    const c = GUIDES[g.id];
+    return `<li class="format">
+  <h3><a href="${gamePath(g.slug)}">${esc(c.label)}</a></h3>
+  <p>${esc(c.blurb)}</p>
+</li>`;
+  }).join('\n');
+
   const main = `<p class="eyebrow">Golf side games</p>
 <h1>Golf side games and how the money works</h1>
 <p class="lede">The rules for every format Trunk scores, how each one pays, and a worked example of each — scored by the app itself.</p>
 <ul class="formats">
 ${cards}
 </ul>
+<section aria-labelledby="guides">
+<h2 id="guides">Format guides</h2>
+<p>Formats people search for and compare before the first tee.</p>
+<ul class="formats">
+${guideCards}
+</ul>
+</section>
 <section class="cta-final" aria-labelledby="paper">
 <h2 id="paper">Scored it on paper?</h2>
 <p>Type in what everyone won or lost and the <a href="${CALCULATOR_PATH}">settle-up calculator</a> works out the fewest payments. Or <a href="/">open Trunk</a> and let it keep the score next time.</p>
@@ -468,6 +626,7 @@ export function renderSite(): Map<string, string> {
   const out = new Map<string, string>();
   out.set(GAMES_INDEX_PATH, renderGamesIndex());
   for (const p of GAME_PAGES) out.set(gamePath(p.slug), renderGamePage(p));
+  for (const g of GUIDE_PAGES) out.set(gamePath(g.slug), renderGuidePage(g));
   return out;
 }
 

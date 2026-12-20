@@ -51,6 +51,7 @@ a { color: var(--green-700); }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 0 22px; border-radius: 14px; font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; font-size: 16px; text-decoration: none; }
 .btn-gold { background: linear-gradient(180deg, #f2cf6b, var(--gold) 55%, #d8a42c); color: #2a2206; }
 .btn-green { background: var(--green-600); color: #fff; box-shadow: 0 8px 20px rgba(11,61,46,0.18); }
+.btn-outline { background: #fff; color: var(--green-700); border: 1.5px solid var(--green-700); }
 
 /* Reading. */
 .page { padding: 28px 0 56px; }
@@ -65,7 +66,7 @@ h3 { font-size: 18px; margin: 26px 0 6px; }
 .facts div { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
 .facts dt { font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em; font-size: 13px; color: var(--ink-soft); }
 .facts dd { margin: 2px 0 0; }
-.cta-row { margin: 18px 0; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
 .fine { font-size: 15px; color: var(--ink-soft); }
 .engine-note { margin: 10px 0 0; padding: 10px 14px; border-left: 3px solid var(--gold); background: #fff; border-radius: 0 10px 10px 0; font-size: 16px; }
 
@@ -84,6 +85,10 @@ thead th { border-top: 0; font-family: var(--display); font-weight: 500; text-tr
 table.card td:not(.note), table.card th[scope="row"] { text-align: center; white-space: nowrap; }
 table.card thead th:not(:last-child) { text-align: center; }
 td.note { font-size: 14px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.guide-list { padding-left: 20px; margin: 10px 0 14px; }
+.guide-list li + li { margin-top: 6px; }
+.guide-table--scores th, .guide-table--scores td { text-align: center; white-space: nowrap; }
+.guide-table--compare th[scope="row"] { font-weight: 600; color: var(--ink); }
 
 .payments { list-style: none; padding: 0; margin: 14px 0; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .payments li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -95,9 +100,9 @@ td.note { font-size: 14px; color: var(--ink-soft); overflow-wrap: anywhere; }
 
 .formats { list-style: none; padding: 0; margin: 24px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .format { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; }
-.format h2 { font-size: 22px; margin: 0 0 6px; }
-.format h2 a { color: var(--ink); text-decoration: none; }
-.format h2 a:hover, .format h2 a:focus-visible { color: var(--green-700); text-decoration: underline; }
+.format h2, .format h3 { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; line-height: 1.08; font-size: 22px; margin: 0 0 6px; color: var(--ink); }
+.format h2 a, .format h3 a { color: var(--ink); text-decoration: none; }
+.format h2 a:hover, .format h2 a:focus-visible, .format h3 a:hover, .format h3 a:focus-visible { color: var(--green-700); text-decoration: underline; }
 .format p { margin: 0; font-size: 15px; color: var(--ink-soft); }
 .format .players { margin-top: 8px; font-size: 14px; }
 

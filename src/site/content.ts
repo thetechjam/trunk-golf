@@ -1,4 +1,4 @@
-import type { PageGame } from './pages';
+import type { GuideId, PageGame } from './pages';
 
 /**
  * The words on each rules page that are not the app's own.
@@ -45,6 +45,7 @@ export interface PageCopy {
   money: string[];
   faq: Faq[];
   related: PageGame[];
+  relatedGuides?: GuideId[];
   /**
    * An explainer from Trunk's YouTube channel, under the rules. Shown as a
    * picture from this site until it is tapped (videoFigure in render.ts).
@@ -104,6 +105,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['nassau', 'sixes', 'vegas'],
+    relatedGuides: ['bestBallVsScramble', 'shamble'],
   },
 
   skins: {
@@ -406,5 +408,6 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['strokePlay', 'skins', 'bbb'],
+    relatedGuides: ['shamble', 'bestBallVsScramble'],
   },
 };
