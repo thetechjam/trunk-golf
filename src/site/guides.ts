@@ -17,8 +17,10 @@ export type InlineTarget =
 
 export type InlinePart = string | { label: string; to: InlineTarget };
 
+export type GuideCtaGame = 'matchPlay' | 'nassau' | 'scramble';
+
 export type GuideCta =
-  | { label: string; game: PageGame; style?: 'green' | 'outline' }
+  | { label: string; game: GuideCtaGame; style?: 'green' | 'outline' }
   | { label: string; href: '/calculator/'; style?: 'green' | 'outline' };
 
 export interface GuideTable {
@@ -180,7 +182,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
             ', the team picks the best shot on every stroke — tee, approach, chip and putt — and writes down one team ball. In a shamble, the team only shares the tee shot; once you walk up to that drive, you have to hit your own iron, pitch and putt.',
           ],
           [
-            'That is why shamble scores sit between best ball and a full scramble: nobody loses a hole to a topped tee shot, yet four-footers still count because nobody gets three practice reads. For the full side-by-side of the two formats a shamble blends, see ',
+            'With best-1 scoring, shamble totals sit between best ball and a full scramble: nobody loses a hole to a topped tee shot, yet four-footers still count because nobody gets three practice reads. For the full side-by-side of the two formats a shamble blends, see ',
             { label: 'best ball vs scramble', to: { kind: 'guide', id: 'bestBallVsScramble' } },
             '.',
           ],
@@ -199,7 +201,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
           {
             lead: 'Tee-shot minimums',
             body: [
-              'Require each player’s drive to be used 2 or 3 times per nine so the longest hitter cannot carry every tee box while the rest of the group plays from the middle of the fairway all day.',
+              'Require each player’s drive to be used a set number of times — commonly 2 drives per player per nine (or 3 or 4 per player over 18 holes) — so the longest hitter cannot carry every tee box while the rest of the group plays from the middle of the fairway all day.',
             ],
           },
           {
@@ -249,7 +251,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
           ],
         ],
         note: [
-          'Trunk does not have a dedicated shamble mode or 4-person-team best ball. If you play a 2v2 shamble (two pairs, best 1 of 2 per hole), you can score it in Trunk as 2v2 Match Play or a 2v2 Nassau by entering each player’s own hole score (gross, or net with an adjustable handicap allowance that defaults to 90% off the low man); Trunk takes each side’s low ball, though it will not track whose drive was used. Playing a 4-player team shamble on paper? Use the ',
+          'Trunk does not have a dedicated shamble mode or 4-person-team best ball. If you play a 2v2 shamble (two pairs, best 1 of 2 per hole), you can keep it in Trunk as 2v2 Match Play or a 2v2 Nassau: enter each player’s gross score on every hole, even when playing net, and Trunk takes each side’s low ball. When net scoring is on, Trunk applies the handicap strokes automatically (90% four-ball allowance off the low man by default, adjustable in setup) — though it will not track whose drive was used. Playing a 4-player team shamble on paper? Use the ',
           { label: 'settle-up calculator', to: { kind: 'calculator' } },
           ' at the end for who pays whom.',
         ],
@@ -271,7 +273,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
       },
       {
         q: 'How do tee-shot minimums work in a shamble?',
-        a: 'Each player on the team must have their drive chosen a set number of times — commonly 2 or 3 per nine in a foursome. Keep a tally on the card so nobody reaches the 16th tee still owing two drives.',
+        a: 'Each player on the team must have their drive chosen a set number of times — commonly 2 drives per player per nine (or 3 or 4 per player over 18 holes) in a foursome. Keep a tally on the card so nobody reaches the 16th tee still owing two drives.',
       },
       {
         q: 'How do handicaps work in a shamble?',
@@ -317,7 +319,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
             'Both formats are team games, which is why golfers mix the names up on the first tee. The difference is what happens after the first shot: in best ball you keep playing your own ball until it is in the hole, while in a scramble the team picks one ball after every stroke and everybody hits again from there.',
           ],
           [
-            'One rules note before somebody brings it up in the bar: under Rule 23.1 of the Rules of Golf, two partners each playing their own ball is officially called four-ball, while best-ball strictly means one player against a side of two or three partners. On the course, almost every group calls any team low-ball format "best ball."',
+            'One rules note before somebody brings it up in the bar: under Rule 23.1 of the Rules of Golf, two partners each playing their own ball is officially called four-ball, while best-ball strictly means one player competing in match play against a side of two or three partners. On the course, almost every group calls any team low-ball format "best ball."',
           ],
         ],
       },
@@ -494,7 +496,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
     faq: [
       {
         q: 'Is best ball the same as four-ball?',
-        a: 'In casual golf, yes. Strictly under Rule 23.1 of the Rules of Golf, two partners each playing their own ball is four-ball, while best-ball means one golfer against a side of two or three partners. Almost every weekend group says "best ball" for both.',
+        a: 'In casual golf, yes. Strictly under Rule 23.1 of the Rules of Golf, two partners each playing their own ball is four-ball, while best-ball means one golfer competing in match play against a side of two or three partners. Almost every weekend group says "best ball" for both.',
       },
       {
         q: 'Which format plays faster, best ball or scramble?',

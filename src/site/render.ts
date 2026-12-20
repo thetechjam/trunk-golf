@@ -418,7 +418,7 @@ function renderGuideTable(t: GuideTable): string {
         `<tr><th scope="row">${esc(r.head)}</th>${r.cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`
     )
     .join('\n');
-  return `<div class="table-wrap">
+  return `<div class="table-wrap" tabindex="0" role="region" aria-label="${esc(t.caption)}">
 <table class="guide-table guide-table--${t.kind}">
 <caption>${esc(t.caption)}</caption>
 <thead><tr>${head}</tr></thead>

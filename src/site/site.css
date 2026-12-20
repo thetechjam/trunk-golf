@@ -37,7 +37,8 @@ body { margin: 0; overflow-x: clip; font-family: var(--body); color: var(--ink);
 img { display: block; max-width: 100%; height: auto; }
 a { color: var(--green-700); }
 .wrap { width: min(760px, 100% - 32px); margin-inline: auto; }
-:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--green-700); outline-offset: 2px; }
+.site-head :focus-visible, .site-foot :focus-visible { outline-color: var(--gold); }
 
 /* Header: the welcome page's felt, in a single bar. */
 .site-head { color: var(--cream); background: linear-gradient(160deg, var(--green-700) 0%, var(--green-900) 90%); }

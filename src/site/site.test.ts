@@ -588,7 +588,7 @@ describe('each guide page', () => {
   });
 
   it.each(GUIDE_PAGES.map((g) => [g.slug, g] as const))(
-    '%s has 3–4 FAQs, only valid ?game= links, and inbound links from index, scramble and match-play',
+    '%s has 3–4 FAQs, only allowed CTA destinations, keyboard-scrollable tables, and inbound links from index, scramble and match-play',
     (_, g) => {
       const path = gamePath(g.slug);
       const html = site.get(path)!;
@@ -605,6 +605,37 @@ describe('each guide page', () => {
       expect(gameLinks.length).toBeGreaterThan(0);
       for (const m of gameLinks) {
         expect(isPageGame(decodeURIComponent(m[1])), m[0]).toBe(true);
+      }
+
+      const main = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)![1];
+      const allowedCtaHrefs = new Set([
+        deepLink('matchPlay'),
+        deepLink('nassau'),
+        deepLink('scramble'),
+        CALCULATOR_PATH,
+      ]);
+      const ctaHrefs = [...main.matchAll(/<a\b[^>]*>/g)]
+        .map((m) => attrsOf(m[0]))
+        .filter((a) => /\bbtn\b/.test(a.class ?? ''))
+        .map((a) => decode(a.href));
+      expect(ctaHrefs.length).toBeGreaterThan(0);
+      for (const href of ctaHrefs) {
+        expect(allowedCtaHrefs.has(href), `${path} CTA ${href}`).toBe(true);
+      }
+
+      const tableCount = (main.match(/<table\b/g) ?? []).length;
+      const wrappedTables = [
+        ...main.matchAll(
+          /<div\b([^>]*\bclass="table-wrap"[^>]*)>\s*<table\b[^>]*>\s*<caption>([^<]+)<\/caption>/g
+        ),
+      ];
+      expect(tableCount).toBeGreaterThan(0);
+      expect(wrappedTables).toHaveLength(tableCount);
+      for (const [, wrapAttrs, caption] of wrappedTables) {
+        const attrs = attrsOf(`<div${wrapAttrs}>`);
+        expect(attrs.tabindex).toBe('0');
+        expect(attrs.role).toBe('region');
+        expect(decode(attrs['aria-label'] ?? '')).toBe(decode(caption));
       }
 
       expect(hrefs(site.get(GAMES_INDEX_PATH)!)).toContain(path);
@@ -679,6 +710,83 @@ describe('each guide page', () => {
     for (const p of round.players) {
       expect(paid[p.name] ?? 0, p.name).toBe(Math.round(settlement.totals[p.id] * 100));
     }
+  });
+
+  it('applies 90% four-ball strokes once from gross scores in a net 2v2 shamble (no double-deduction)', () => {
+    const holes = [4, 4, 3, 5, 4, 4, 3, 4, 5].map((par, i) => ({ number: i + 1, par, strokeIndex: i + 1 }));
+    // Gross scores: Al shoots par every hole; Bo and Cy shoot par+1;
+    // Di shoots par on holes 1–4 and par+1 on holes 5–9.
+    const grossScores: Round['scores'] = {};
+    const preNettedScores: Round['scores'] = {};
+    holes.forEach((h, i) => {
+      const diGross = i < 4 ? h.par : h.par + 1;
+      grossScores[h.number] = {
+        al: h.par,
+        bo: h.par + 1,
+        cy: h.par + 1,
+        di: diGross,
+      };
+      // If a player wrongly entered already-netted scores while useNet is on,
+      // Di's 1-stroke-per-hole allowance would be deducted a second time.
+      preNettedScores[h.number] = {
+        al: h.par,
+        bo: h.par + 1,
+        cy: h.par + 1,
+        di: diGross - 1,
+      };
+    });
+    const teams = { mode: '2v2' as const, teamA: ['al', 'bo'], teamB: ['cy', 'di'] };
+    // Course handicaps 2, 2, 2, 12 at 90% four-ball allowance -> playing 2, 2, 2, 11
+    // -> off the low man: 0, 0, 0, 9 (Di receives 1 stroke per hole on 9 holes).
+    const baseRound: Round = {
+      id: 'shamble-2v2-net-proof',
+      date: '2026-06-06',
+      createdAt: 0,
+      updatedAt: 0,
+      players: [
+        { id: 'al', name: 'Al', handicap: 2 },
+        { id: 'bo', name: 'Bo', handicap: 2 },
+        { id: 'cy', name: 'Cy', handicap: 2 },
+        { id: 'di', name: 'Di', handicap: 12 },
+      ],
+      holes,
+      games: ['matchPlay', 'nassau'],
+      options: {
+        ...DEFAULT_OPTIONS,
+        useNet: true,
+        matchPlay: teams,
+        nassau: teams,
+        stakes: { matchPlay: 10, nassau: 5 },
+      },
+      scores: grossScores,
+      wolf: {},
+      status: 'finished',
+    };
+
+    // Gross with the same card: holes 1–4 halved, Al wins 5–7 -> Al & Bo won 3&2.
+    const grossMp = computeMatchPlay({
+      ...baseRound,
+      options: { ...baseRound.options, useNet: false },
+    });
+    expect(grossMp.status).toBe('Al & Bo won 3&2');
+
+    // Net with gross scores entered: Di gets 9 shots (1/hole), wins 1–4 and halves 5–6 -> Cy & Di won 4&3.
+    const netMp = computeMatchPlay(baseRound);
+    expect(netMp.note).toBe('Al & Bo vs Cy & Di · Di gets 9 shots');
+    expect(netMp.status).toBe('Cy & Di won 4&3');
+
+    const netNas = computeNassau(baseRound);
+    expect(netNas.status).toBe('Cy & Di lead 1–0');
+    expect(netNas.standings).toEqual([
+      expect.objectContaining({ label: 'Total', detail: 'Cy & Di won 4&3' }),
+    ]);
+
+    const settlement = computeSettlement(baseRound);
+    expect(settlement.totals).toEqual({ al: -15, bo: -15, cy: 15, di: 15 });
+
+    // Contrast: entering already-netted scores with useNet: true double-deducts strokes (5&4 instead of 4&3).
+    const doubleDeductedMp = computeMatchPlay({ ...baseRound, scores: preNettedScores });
+    expect(doubleDeductedMp.status).toBe('Cy & Di won 5&4');
   });
 });
 
