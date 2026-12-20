@@ -4,19 +4,22 @@ import { resolve } from 'node:path';
 import { GAMES, activeResults } from '../games';
 import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
 import { computeSettlement, formatMoney, formatSignedMoney } from '../games/settlement';
-import { DEFAULT_OPTIONS } from '../types';
+import { DEFAULT_OPTIONS, type Round } from '../types';
 import { CHANNEL_URL } from '../videos';
 import { webpSize } from '../testWebp';
 import { isScramble } from '../games/scramble';
 import { vegasReady } from '../games/vegas';
-import { nassauSegments } from '../games/nassau';
+import { computeMatchPlay } from '../games/matchPlay';
+import { computeNassau, nassauSegments } from '../games/nassau';
 import * as build from './build';
 import { EXAMPLES } from './examples';
 import { COPY } from './content';
+import { GUIDES, SHAMBLE_EXAMPLE_HOLES } from './guides';
 import {
   CALCULATOR_PATH,
   GAMES_INDEX_PATH,
   GAME_PAGES,
+  GUIDE_PAGES,
   SITE_ORIGIN,
   deepLink,
   gamePath,
@@ -114,12 +117,30 @@ describe('the slug map', () => {
   it('has no page for Golf League, which is one league’s house rules', () => {
     expect(GAME_PAGES.some((p) => /league/.test(p.slug))).toBe(false);
   });
+
+  it('keeps guide page slugs unique, URL-safe, disjoint from game pages and out of deep links', () => {
+    const guideSlugs = GUIDE_PAGES.map((g) => g.slug);
+    const gameSlugs = new Set(GAME_PAGES.map((p) => p.slug));
+    expect(new Set(guideSlugs).size).toBe(guideSlugs.length);
+    for (const s of guideSlugs) {
+      expect(s).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(gameSlugs.has(s)).toBe(false);
+    }
+    expect([...guideSlugs].sort()).toEqual(['best-ball-vs-scramble', 'shamble']);
+    expect(isPageGame('shamble')).toBe(false);
+    expect(isPageGame('bestBallVsScramble')).toBe(false);
+    expect(isPageGame('best-ball-vs-scramble')).toBe(false);
+  });
 });
 
 describe('every generated page', () => {
-  it('is generated for the index and each format', () => {
+  it('is generated for the index, each format and each format guide', () => {
     expect([...site.keys()].sort()).toEqual(
-      [GAMES_INDEX_PATH, ...GAME_PAGES.map((p) => gamePath(p.slug))].sort()
+      [
+        GAMES_INDEX_PATH,
+        ...GAME_PAGES.map((p) => gamePath(p.slug)),
+        ...GUIDE_PAGES.map((g) => gamePath(g.slug)),
+      ].sort()
     );
   });
 
@@ -472,6 +493,303 @@ describe('the worked examples', () => {
   });
 });
 
+describe('each guide page', () => {
+  const h1Of = (html: string) => decode(/<h1>([^<]*)<\/h1>/.exec(html)?.[1] ?? '');
+  const ledeOf = (html: string) => decode(/<p class="lede">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
+
+  it('covers shamble golf in title, h1 and lede, links scramble and best-ball-vs-scramble, and checks table math', () => {
+    const html = site.get('/games/shamble/')!;
+    expect(titleOf(html).toLowerCase()).toContain('shamble golf');
+    expect(h1Of(html).toLowerCase()).toContain('shamble golf');
+    expect(textOf(ledeOf(html)).toLowerCase()).toContain('shamble golf');
+
+    const links = hrefs(html);
+    expect(links).toContain('/games/scramble/');
+    expect(links).toContain('/games/best-ball-vs-scramble/');
+
+    const table = /<table class="guide-table guide-table--scores">[\s\S]*?<\/table>/.exec(html)![0];
+    const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(table)![1];
+    const rows = body
+      .split('\n')
+      .filter((line) => line.startsWith('<tr>'))
+      .map((tr) => [...tr.matchAll(/<t[hd]\b[^>]*>([^<]*)<\/t[hd]>/g)].map((m) => decode(m[1])));
+
+    expect(rows).toHaveLength(SHAMBLE_EXAMPLE_HOLES.length + 1);
+
+    let parTotal = 0;
+    let alTotal = 0;
+    let boTotal = 0;
+    let cyTotal = 0;
+    let diTotal = 0;
+    let best1Total = 0;
+    let best2Total = 0;
+
+    SHAMBLE_EXAMPLE_HOLES.forEach((h, i) => {
+      const sorted = [h.scores.al, h.scores.bo, h.scores.cy, h.scores.di].sort((a, b) => a - b);
+      const best1 = sorted[0];
+      const best2 = sorted[0] + sorted[1];
+      parTotal += h.par;
+      alTotal += h.scores.al;
+      boTotal += h.scores.bo;
+      cyTotal += h.scores.cy;
+      diTotal += h.scores.di;
+      best1Total += best1;
+      best2Total += best2;
+      expect(rows[i]).toEqual([
+        String(h.hole),
+        String(h.par),
+        h.drive,
+        String(h.scores.al),
+        String(h.scores.bo),
+        String(h.scores.cy),
+        String(h.scores.di),
+        String(best1),
+        String(best2),
+      ]);
+    });
+
+    expect(rows[SHAMBLE_EXAMPLE_HOLES.length]).toEqual([
+      'Total',
+      String(parTotal),
+      '—',
+      String(alTotal),
+      String(boTotal),
+      String(cyTotal),
+      String(diTotal),
+      String(best1Total),
+      String(best2Total),
+    ]);
+  });
+
+  it('covers best ball vs scramble, explains four-ball, renders the 6-row comparison and links related pages', () => {
+    const html = site.get('/games/best-ball-vs-scramble/')!;
+    const text = textOf(html);
+    expect(titleOf(html).toLowerCase()).toContain('best ball vs scramble');
+    expect(h1Of(html).toLowerCase()).toContain('best ball vs scramble');
+    expect(textOf(ledeOf(html)).toLowerCase()).toContain('best ball vs scramble');
+    expect(textOf(ledeOf(html)).toLowerCase()).toContain('best ball golf');
+    expect(text.toLowerCase()).toContain('four-ball');
+
+    const compareTables = [...html.matchAll(/<table class="guide-table guide-table--compare">[\s\S]*?<\/table>/g)].map(
+      (m) => m[0]
+    );
+    const sideBySide = compareTables.find((t) => t.includes('<caption>Best ball vs scramble at a glance</caption>'));
+    expect(sideBySide).toBeTruthy();
+    const rows = /<tbody>([\s\S]*?)<\/tbody>/.exec(sideBySide!)![1]
+      .split('\n')
+      .filter((line) => line.startsWith('<tr>'));
+    expect(rows).toHaveLength(6);
+
+    const links = hrefs(html);
+    expect(links).toContain('/games/scramble/');
+    expect(links).toContain('/games/match-play/');
+    expect(links).toContain('/games/nassau/');
+    expect(links).toContain('/games/shamble/');
+  });
+
+  it.each(GUIDE_PAGES.map((g) => [g.slug, g] as const))(
+    '%s has 3–4 FAQs, only allowed CTA destinations, keyboard-scrollable tables, and inbound links from index, scramble and match-play',
+    (_, g) => {
+      const path = gamePath(g.slug);
+      const html = site.get(path)!;
+      const text = textOf(html);
+      const copy = GUIDES[g.id];
+
+      expect(copy.faq.length).toBeGreaterThanOrEqual(3);
+      expect(copy.faq.length).toBeLessThanOrEqual(4);
+      for (const q of copy.faq) expect(text).toContain(q.q);
+
+      const gameLinks = hrefs(html)
+        .map((h) => /^\/\?game=([^&#]+)$/.exec(h))
+        .filter((m): m is RegExpExecArray => Boolean(m));
+      expect(gameLinks.length).toBeGreaterThan(0);
+      for (const m of gameLinks) {
+        expect(isPageGame(decodeURIComponent(m[1])), m[0]).toBe(true);
+      }
+
+      const main = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)![1];
+      const allowedCtaHrefs = new Set([
+        deepLink('matchPlay'),
+        deepLink('nassau'),
+        deepLink('scramble'),
+        CALCULATOR_PATH,
+      ]);
+      const ctaHrefs = [...main.matchAll(/<a\b[^>]*>/g)]
+        .map((m) => attrsOf(m[0]))
+        .filter((a) => /\bbtn\b/.test(a.class ?? ''))
+        .map((a) => decode(a.href));
+      expect(ctaHrefs.length).toBeGreaterThan(0);
+      for (const href of ctaHrefs) {
+        expect(allowedCtaHrefs.has(href), `${path} CTA ${href}`).toBe(true);
+      }
+
+      const tableCount = (main.match(/<table\b/g) ?? []).length;
+      const wrappedTables = [
+        ...main.matchAll(
+          /<div\b([^>]*\bclass="table-wrap"[^>]*)>\s*<table\b[^>]*>\s*<caption>([^<]+)<\/caption>/g
+        ),
+      ];
+      expect(tableCount).toBeGreaterThan(0);
+      expect(wrappedTables).toHaveLength(tableCount);
+      for (const [, wrapAttrs, caption] of wrappedTables) {
+        const attrs = attrsOf(`<div${wrapAttrs}>`);
+        expect(attrs.tabindex).toBe('0');
+        expect(attrs.role).toBe('region');
+        expect(decode(attrs['aria-label'] ?? '')).toBe(decode(caption));
+      }
+
+      expect(hrefs(site.get(GAMES_INDEX_PATH)!)).toContain(path);
+      expect(hrefs(pageOf('scramble'))).toContain(path);
+      expect(hrefs(pageOf('matchPlay'))).toContain(path);
+    }
+  );
+
+  it('proves 2v2 Match Play and 2v2 Nassau score a 2v2 shamble by each side’s low ball and settle to zero', () => {
+    const holes = [4, 4, 3, 5, 4, 4, 3, 4, 5].map((par, i) => ({ number: i + 1, par, strokeIndex: i + 1 }));
+    const byPlayer: Record<string, number[]> = {
+      al: [4, 5, 3, 6, 4, 5, 4, 4, 5],
+      bo: [6, 4, 5, 5, 5, 4, 3, 6, 5],
+      cy: [5, 4, 4, 4, 5, 4, 3, 5, 5],
+      di: [5, 6, 4, 6, 5, 5, 5, 5, 6],
+    };
+    const scores: Round['scores'] = {};
+    holes.forEach((h, i) => {
+      scores[h.number] = {
+        al: byPlayer.al[i],
+        bo: byPlayer.bo[i],
+        cy: byPlayer.cy[i],
+        di: byPlayer.di[i],
+      };
+    });
+    const teams = { mode: '2v2' as const, teamA: ['al', 'bo'], teamB: ['cy', 'di'] };
+    const round: Round = {
+      id: 'shamble-2v2-proof',
+      date: '2026-06-06',
+      createdAt: 0,
+      updatedAt: 0,
+      players: [
+        { id: 'al', name: 'Al' },
+        { id: 'bo', name: 'Bo' },
+        { id: 'cy', name: 'Cy' },
+        { id: 'di', name: 'Di' },
+      ],
+      holes,
+      games: ['matchPlay', 'nassau'],
+      options: {
+        ...DEFAULT_OPTIONS,
+        matchPlay: teams,
+        nassau: teams,
+        stakes: { matchPlay: 10, nassau: 5 },
+      },
+      scores,
+      wolf: {},
+      status: 'finished',
+    };
+
+    const mp = computeMatchPlay(round);
+    expect(mp.title).toBe('Match Play (2v2)');
+    expect(mp.status).toBe('Al & Bo won 3&1');
+
+    const nas = computeNassau(round);
+    expect(nas.title).toBe('Nassau (2v2)');
+    expect(nas.status).toBe('Al & Bo lead 1–0');
+    expect(nas.standings).toEqual([
+      expect.objectContaining({ label: 'Total', detail: 'Al & Bo won 3&1' }),
+    ]);
+
+    const settlement = computeSettlement(round);
+    expect(settlement.totals).toEqual({ al: 15, bo: 15, cy: -15, di: -15 });
+    const totalCents = Object.values(settlement.totals).reduce((a, v) => a + Math.round(v * 100), 0);
+    expect(totalCents).toBe(0);
+    expect(settlement.transactions.length).toBeGreaterThan(0);
+    const paid: Record<string, number> = {};
+    for (const t of settlement.transactions) {
+      paid[t.from] = (paid[t.from] ?? 0) - Math.round(t.amount * 100);
+      paid[t.to] = (paid[t.to] ?? 0) + Math.round(t.amount * 100);
+    }
+    for (const p of round.players) {
+      expect(paid[p.name] ?? 0, p.name).toBe(Math.round(settlement.totals[p.id] * 100));
+    }
+  });
+
+  it('applies 90% four-ball strokes once from gross scores in a net 2v2 shamble (no double-deduction)', () => {
+    const holes = [4, 4, 3, 5, 4, 4, 3, 4, 5].map((par, i) => ({ number: i + 1, par, strokeIndex: i + 1 }));
+    // Gross scores: Al shoots par every hole; Bo and Cy shoot par+1;
+    // Di shoots par on holes 1–4 and par+1 on holes 5–9.
+    const grossScores: Round['scores'] = {};
+    const preNettedScores: Round['scores'] = {};
+    holes.forEach((h, i) => {
+      const diGross = i < 4 ? h.par : h.par + 1;
+      grossScores[h.number] = {
+        al: h.par,
+        bo: h.par + 1,
+        cy: h.par + 1,
+        di: diGross,
+      };
+      // If a player wrongly entered already-netted scores while useNet is on,
+      // Di's 1-stroke-per-hole allowance would be deducted a second time.
+      preNettedScores[h.number] = {
+        al: h.par,
+        bo: h.par + 1,
+        cy: h.par + 1,
+        di: diGross - 1,
+      };
+    });
+    const teams = { mode: '2v2' as const, teamA: ['al', 'bo'], teamB: ['cy', 'di'] };
+    // Course handicaps 2, 2, 2, 12 at 90% four-ball allowance -> playing 2, 2, 2, 11
+    // -> off the low man: 0, 0, 0, 9 (Di receives 1 stroke per hole on 9 holes).
+    const baseRound: Round = {
+      id: 'shamble-2v2-net-proof',
+      date: '2026-06-06',
+      createdAt: 0,
+      updatedAt: 0,
+      players: [
+        { id: 'al', name: 'Al', handicap: 2 },
+        { id: 'bo', name: 'Bo', handicap: 2 },
+        { id: 'cy', name: 'Cy', handicap: 2 },
+        { id: 'di', name: 'Di', handicap: 12 },
+      ],
+      holes,
+      games: ['matchPlay', 'nassau'],
+      options: {
+        ...DEFAULT_OPTIONS,
+        useNet: true,
+        matchPlay: teams,
+        nassau: teams,
+        stakes: { matchPlay: 10, nassau: 5 },
+      },
+      scores: grossScores,
+      wolf: {},
+      status: 'finished',
+    };
+
+    // Gross with the same card: holes 1–4 halved, Al wins 5–7 -> Al & Bo won 3&2.
+    const grossMp = computeMatchPlay({
+      ...baseRound,
+      options: { ...baseRound.options, useNet: false },
+    });
+    expect(grossMp.status).toBe('Al & Bo won 3&2');
+
+    // Net with gross scores entered: Di gets 9 shots (1/hole), wins 1–4 and halves 5–6 -> Cy & Di won 4&3.
+    const netMp = computeMatchPlay(baseRound);
+    expect(netMp.note).toBe('Al & Bo vs Cy & Di · Di gets 9 shots');
+    expect(netMp.status).toBe('Cy & Di won 4&3');
+
+    const netNas = computeNassau(baseRound);
+    expect(netNas.status).toBe('Cy & Di lead 1–0');
+    expect(netNas.standings).toEqual([
+      expect.objectContaining({ label: 'Total', detail: 'Cy & Di won 4&3' }),
+    ]);
+
+    const settlement = computeSettlement(baseRound);
+    expect(settlement.totals).toEqual({ al: -15, bo: -15, cy: 15, di: 15 });
+
+    // Contrast: entering already-netted scores with useNet: true double-deducts strokes (5&4 instead of 4&3).
+    const doubleDeductedMp = computeMatchPlay({ ...baseRound, scores: preNettedScores });
+    expect(doubleDeductedMp.status).toBe('Cy & Di won 5&4');
+  });
+});
+
 describe('the games index', () => {
   const html = site.get(GAMES_INDEX_PATH)!;
 
@@ -498,6 +816,7 @@ describe('the sitemap', () => {
       `${SITE_ORIGIN}/welcome/`,
       `${SITE_ORIGIN}/games/`,
       ...GAME_PAGES.map((p) => `${SITE_ORIGIN}/games/${p.slug}/`),
+      ...GUIDE_PAGES.map((g) => `${SITE_ORIGIN}/games/${g.slug}/`),
       `${SITE_ORIGIN}/calculator/`,
       `${SITE_ORIGIN}/privacy.html`,
     ]);
@@ -535,7 +854,8 @@ describe('the build', () => {
     const deny = new RegExp(src!);
     // Workbox matches the denylist against pathname + search.
     for (const p of [
-      '/games', '/games/', '/games/wolf/', '/games/?utm_source=x', '/games/wolf/?utm_source=x',
+      '/games', '/games/', '/games/wolf/', '/games/shamble/', '/games/best-ball-vs-scramble/',
+      '/games/?utm_source=x', '/games/wolf/?utm_source=x',
       '/calculator', '/calculator/', '/calculator/?utm_source=x', '/calculator?x=1',
     ]) {
       expect(deny.test(p), p).toBe(true);

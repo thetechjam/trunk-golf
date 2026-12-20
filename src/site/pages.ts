@@ -43,6 +43,18 @@ export const GAME_PAGES: readonly GamePage[] = [
   { slug: 'scramble', id: 'scramble' },
 ];
 
+export type GuideId = 'shamble' | 'bestBallVsScramble';
+
+export interface GuidePage {
+  slug: string;
+  id: GuideId;
+}
+
+export const GUIDE_PAGES: readonly GuidePage[] = [
+  { slug: 'shamble', id: 'shamble' },
+  { slug: 'best-ball-vs-scramble', id: 'bestBallVsScramble' },
+];
+
 export const SITE_ORIGIN = 'https://trunk.golf';
 
 /** `/games/wolf/` — always with the trailing slash, which is the canonical form. */
@@ -54,6 +66,11 @@ export const CALCULATOR_PATH = '/calculator/';
 /** The page for a format, by its app id. */
 export function pageFor(id: PageGame): GamePage | undefined {
   return GAME_PAGES.find((p) => p.id === id);
+}
+
+/** The page for a format guide, by its guide id. */
+export function guideFor(id: GuideId): GuidePage | undefined {
+  return GUIDE_PAGES.find((g) => g.id === id);
 }
 
 /** Whether `value` names something the app's `?game=` link can open. */
@@ -75,6 +92,7 @@ export function sitePaths(): string[] {
     '/welcome/',
     GAMES_INDEX_PATH,
     ...GAME_PAGES.map((p) => gamePath(p.slug)),
+    ...GUIDE_PAGES.map((g) => gamePath(g.slug)),
     CALCULATOR_PATH,
     '/privacy.html',
   ];
