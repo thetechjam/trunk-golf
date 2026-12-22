@@ -485,7 +485,7 @@ export function renderGamePage(p: GamePage): string {
 
   const main = `<p class="eyebrow"><a href="${GAMES_INDEX_PATH}">Golf side games</a></p>
 <h1>${esc(h1)}</h1>
-<p class="lede">${esc(f.blurb)}</p>
+<p class="lede">${esc(copy.lede ?? f.blurb)}</p>
 <dl class="facts">
   <div><dt>Players</dt><dd>${esc(f.players)}</dd></div>
   <div><dt>Stake</dt><dd>Per ${esc(f.unit)}</dd></div>
