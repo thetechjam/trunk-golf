@@ -39,6 +39,8 @@ export interface PageCopy {
   h1?: string;
   title: string;
   description: string;
+  /** Page-only intro paragraph under the h1; falls back to the registry blurb. */
+  lede?: string;
   /** Beside the player count: "1v1 or two teams of two". */
   playersNote?: string;
   /** How the money works, after "One $5 stake buys one ___". */
@@ -143,6 +145,7 @@ export const COPY: Record<PageGame, PageCopy> = {
     title: 'Stableford scoring: points table and payouts — Trunk',
     description:
       'How Stableford scoring works: points for each hole against par, the modified scale, net Stableford, and a worked example with who pays whom.',
+    lede: 'Stableford (sometimes spelled Stapleford) is a golf scoring format where you earn points on each hole based on your score against par, and the highest total wins. Because double bogey or worse scores zero in standard play, one bad hole cannot wreck your round.',
     money: [
       'Between any two players, the one with more points collects the stake for every point between them. Add that up across the group and it is what each player settles.',
       'Only players who posted a score settle. Somebody who never teed off is not counted as scoring zero.',
@@ -282,6 +285,7 @@ export const COPY: Record<PageGame, PageCopy> = {
     title: 'Nassau golf bet: rules, presses and payouts — Trunk',
     description:
       'How the Nassau golf bet works: front nine, back nine and total, what a press is and when it ends, auto-press at two down, and a worked example.',
+    lede: 'A Nassau bet in golf splits an 18-hole round into three separate match-play bets for the same stake: the front nine, the back nine, and the overall 18. Play it one-on-one or as 2v2 best ball, with optional presses when a side falls behind.',
     playersNote: 'one against one, or two teams of two playing best ball',
     money: [
       'Each bet — the front, the back, the total and every press — is worth the stake, and each is played as its own match. The winner of a bet collects the stake from the loser; in 2v2, each player on the winning side collects it from one on the losing side.',

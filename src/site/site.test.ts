@@ -267,10 +267,10 @@ describe('each rules page', () => {
     expect(text).toContain(rules);
     expect(rulesParagraphs(rules).join(' ')).toBe(rules);
 
-    // The registry's blurb and player count.
+    // The registry's blurb (or page-only lede override) and player count.
     if (p.id !== 'scramble') {
       const g = GAMES.find((m) => m.id === p.id)!;
-      expect(text).toContain(g.blurb);
+      expect(text).toContain(copy.lede ?? g.blurb);
       expect(text).toContain(g.maxPlayers === g.minPlayers ? `Exactly ${g.minPlayers}` : `${g.minPlayers} or more`);
     }
 
@@ -301,6 +301,37 @@ describe('each rules page', () => {
     expect(COPY.wolf.faq.map((q) => q.a).join(' ')).toContain(
       `a lone wolf wins ${DEFAULT_OPTIONS.loneWolfMultiplier} points and a blind wolf ${DEFAULT_OPTIONS.blindWolfMultiplier}`
     );
+  });
+
+  it('uses page-only lede overrides on Stableford and Nassau without changing the index or registry blurbs', () => {
+    const ledeOf = (html: string) => decode(/<p class="lede">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
+    const indexText = textOf(site.get(GAMES_INDEX_PATH)!);
+
+    const stablefordHtml = pageOf('stableford');
+    const stablefordLede = ledeOf(stablefordHtml);
+    expect(COPY.stableford.lede).toBeTruthy();
+    expect(stablefordLede).toBe(COPY.stableford.lede);
+    expect(textOf(stablefordHtml).match(/Stapleford/g)).toHaveLength(1);
+    expect(stablefordLede).not.toContain('—');
+    const stablefordGame = GAMES.find((g) => g.id === 'stableford')!;
+    expect(indexText).toContain(stablefordGame.blurb);
+
+    const nassauHtml = pageOf('nassau');
+    const nassauLede = ledeOf(nassauHtml);
+    expect(COPY.nassau.lede).toBeTruthy();
+    expect(nassauLede).toBe(COPY.nassau.lede);
+    expect(nassauLede).toContain('front nine');
+    expect(nassauLede).toContain('back nine');
+    expect(nassauLede).toContain('overall 18');
+    expect(nassauLede).not.toContain('—');
+    const nassauGame = GAMES.find((g) => g.id === 'nassau')!;
+    expect(indexText).toContain(nassauGame.blurb);
+
+    for (const p of GAME_PAGES) {
+      if (p.id === 'stableford' || p.id === 'nassau') continue;
+      expect(COPY[p.id].lede, p.id).toBeUndefined();
+      expect(ledeOf(pageOf(p.id)), p.id).toBe(formatOf(p.id).blurb);
+    }
   });
 });
 
