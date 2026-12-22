@@ -311,6 +311,7 @@ describe('each rules page', () => {
     const stablefordLede = ledeOf(stablefordHtml);
     expect(COPY.stableford.lede).toBeTruthy();
     expect(stablefordLede).toBe(COPY.stableford.lede);
+    expect(stablefordLede).toContain('often misspelled Stapleford');
     expect(textOf(stablefordHtml).match(/Stapleford/g)).toHaveLength(1);
     expect(stablefordLede).not.toContain('—');
     const stablefordGame = GAMES.find((g) => g.id === 'stableford')!;
@@ -326,6 +327,11 @@ describe('each rules page', () => {
     expect(nassauLede).not.toContain('—');
     const nassauGame = GAMES.find((g) => g.id === 'nassau')!;
     expect(indexText).toContain(nassauGame.blurb);
+
+    const pagesWithText = (needle: string) =>
+      [...site.entries()].filter(([, html]) => textOf(html).includes(needle)).map(([path]) => path);
+    expect(pagesWithText(COPY.stableford.lede!)).toEqual(['/games/stableford/']);
+    expect(pagesWithText(COPY.nassau.lede!)).toEqual(['/games/nassau/']);
 
     for (const p of GAME_PAGES) {
       if (p.id === 'stableford' || p.id === 'nassau') continue;
