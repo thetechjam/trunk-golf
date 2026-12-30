@@ -8,7 +8,7 @@ import { formatMoney, settleTransactions, type Transaction } from './payments';
 
 // The payments half lives in payments.ts so the calculator can use it alone;
 // re-exported here, where the app has always imported it from.
-export { formatMoney, settleBalances, type Transaction } from './payments';
+export { formatMoney, formatSignedMoney, settleBalances, type Transaction } from './payments';
 
 export interface GameMoney {
   gameType: GameType;
@@ -49,15 +49,6 @@ export function unitFor(round: Round, game: GameType): string {
   if (game !== 'nassau') return gameMeta(game).unit;
   const bets = nassauSegments(round).length;
   return `bet (×${bets})`;
-}
-
-/**
- * `+$18`, `−$9`, `$0`: a running net, where winnings beside a `−$59` must not
- * be told apart by colour alone. Only for figures that are a balance — a
- * stake, or "Al pays Bo $10", is an amount and stays unsigned.
- */
-export function formatSignedMoney(n: number, mode: StakeMode = 'cash'): string {
-  return n > 0 ? `+${formatMoney(n, mode)}` : formatMoney(n, mode);
 }
 
 /**

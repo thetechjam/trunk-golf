@@ -124,6 +124,31 @@ td.note { font-size: 14px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .calc-actions button:disabled { opacity: 0.5; cursor: default; }
 .calc-out { margin-top: 18px; }
 .calc-error { color: var(--down); font-weight: 600; }
+
+/* Side-game calculators embedded on /games/nassau/ and /games/wolf/. */
+.side-calc { display: grid; gap: 14px; margin-top: 14px; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.side-top-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+.side-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.side-fieldset { margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--cream); min-width: 0; }
+.side-fieldset legend { font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; font-size: 13px; color: var(--ink-soft); padding: 0 6px; }
+.side-fieldset[aria-invalid="true"] { border-color: var(--down); }
+.side-team { display: grid; gap: 8px; }
+.side-bets { display: grid; gap: 10px; }
+.side-radio-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.side-radio { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px; border: 1.5px solid #9fb3a8; border-radius: 10px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 500; cursor: pointer; }
+.side-radio:has(input:checked) { border-color: var(--green-700); background: var(--paper); color: var(--green-900); font-weight: 600; }
+.side-radio input { accent-color: var(--green-700); margin: 0; }
+.side-field { display: grid; gap: 4px; min-width: 0; }
+.side-field label { font-size: 14px; font-weight: 600; color: var(--ink); }
+.side-calc input[type="text"], .side-calc select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; font: inherit; border: 1.5px solid #9fb3a8; border-radius: 10px; background: #fff; color: var(--ink); }
+.side-calc input[aria-invalid="true"] { border-color: var(--down); }
+.side-hint { margin: 0; }
+.side-wolf-head, .side-wolf-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; align-items: center; }
+.side-wolf-head { font-family: var(--display); font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; font-size: 13px; color: var(--ink-soft); }
+.side-wolf-rows { display: grid; gap: 8px; }
+.wolf-hole { display: grid; gap: 10px; background: var(--paper); }
+.wolf-undo-note { margin: 0; min-height: 1.4em; }
+
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [hidden] { display: none !important; }
 

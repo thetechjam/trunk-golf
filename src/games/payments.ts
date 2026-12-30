@@ -39,6 +39,15 @@ export function formatMoney(n: number, mode: StakeMode = 'cash'): string {
 }
 
 /**
+ * `+$18`, `−$9`, `$0`: a running net, where winnings beside a `−$59` must not
+ * be told apart by colour alone. Only for figures that are a balance — a
+ * stake, or "Al pays Bo $10", is an amount and stays unsigned.
+ */
+export function formatSignedMoney(n: number, mode: StakeMode = 'cash'): string {
+  return n > 0 ? `+${formatMoney(n, mode)}` : formatMoney(n, mode);
+}
+
+/**
  * Who pays whom for balances already keyed by name — the trip ledger's, which
  * adds up several rounds whose player ids have nothing to do with each other.
  */
@@ -116,7 +125,7 @@ function greedyTransactions(parties: readonly Party[]): [Party, Party, number][]
 function fewestTransactions(parties: readonly Party[]): [Party, Party, number][] {
   const n = parties.length;
   const full = (1 << n) - 1;
-  const sum = new Int32Array(1 << n);
+  const sum = new Float64Array(1 << n);
   for (let mask = 1; mask <= full; mask += 1) {
     const low = mask & -mask;
     sum[mask] = sum[mask ^ low] + parties[31 - Math.clz32(low)].cents;

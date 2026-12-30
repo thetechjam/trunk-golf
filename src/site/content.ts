@@ -80,6 +80,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['stableford', 'quota', 'scramble'],
+    relatedGuides: ['strokeVsMatch'],
   },
 
   matchPlay: {
@@ -107,7 +108,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['nassau', 'sixes', 'vegas'],
-    relatedGuides: ['bestBallVsScramble', 'shamble'],
+    relatedGuides: ['strokeVsMatch', 'bestBallVsScramble', 'shamble'],
   },
 
   skins: {
@@ -138,6 +139,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['nassau', 'junk', 'bbb'],
+    relatedGuides: ['threePlayers', 'banker'],
   },
 
   stableford: {
@@ -165,6 +167,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['quota', 'strokePlay', 'skins'],
+    relatedGuides: ['threePlayers'],
   },
 
   wolf: {
@@ -194,6 +197,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['sixes', 'nines', 'skins'],
+    relatedGuides: ['threePlayers', 'banker'],
     video: {
       id: 'EJcmDmJy7HI',
       title: 'How to Play Wolf in Golf',
@@ -253,6 +257,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['stableford', 'strokePlay', 'skins'],
+    relatedGuides: ['threePlayers'],
   },
 
   junk: {
@@ -310,6 +315,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['matchPlay', 'skins', 'sixes'],
+    relatedGuides: ['strokeVsMatch', 'banker'],
   },
 
   nines: {
@@ -335,6 +341,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['wolf', 'skins', 'stableford'],
+    relatedGuides: ['threePlayers'],
   },
 
   sixes: {
@@ -387,6 +394,7 @@ export const COPY: Record<PageGame, PageCopy> = {
       },
     ],
     related: ['junk', 'skins', 'wolf'],
+    relatedGuides: ['threePlayers'],
   },
 
   scramble: {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GAMES, activeResults } from '../games';
 import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
@@ -14,7 +14,14 @@ import { computeNassau, nassauSegments } from '../games/nassau';
 import * as build from './build';
 import { EXAMPLES } from './examples';
 import { COPY } from './content';
-import { GUIDES, SHAMBLE_EXAMPLE_HOLES } from './guides';
+import {
+  BANKER_EXAMPLE_HOLES,
+  BANKER_PLAYERS,
+  GUIDES,
+  SHAMBLE_EXAMPLE_HOLES,
+  THREE_PLAYER_RECOMMENDED_GAMES,
+  bankerHoleNets,
+} from './guides';
 import {
   CALCULATOR_PATH,
   GAMES_INDEX_PATH,
@@ -26,9 +33,12 @@ import {
   isPageGame,
   sitePaths,
   sitemapXml,
+  type GuideId,
   type PageGame,
 } from './pages';
 import {
+  SIDE_CALC_GAMES,
+  SIDE_CALC_SCRIPT_SRC,
   VIDEO_FRAME_ORIGIN,
   fillCalculatorHtml,
   formatOf,
@@ -38,6 +48,7 @@ import {
   videoPosterDoc,
   videoWatchUrl,
 } from './render';
+import { parseAmount } from './calculator';
 
 /**
  * The rules pages, the games index and the sitemap, as the build writes
@@ -126,10 +137,25 @@ describe('the slug map', () => {
       expect(s).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
       expect(gameSlugs.has(s)).toBe(false);
     }
-    expect([...guideSlugs].sort()).toEqual(['best-ball-vs-scramble', 'shamble']);
-    expect(isPageGame('shamble')).toBe(false);
-    expect(isPageGame('bestBallVsScramble')).toBe(false);
-    expect(isPageGame('best-ball-vs-scramble')).toBe(false);
+    expect([...guideSlugs].sort()).toEqual([
+      'banker',
+      'best-ball-vs-scramble',
+      'golf-games-for-3-players',
+      'shamble',
+      'stroke-play-vs-match-play',
+    ]);
+    for (const bad of [
+      'shamble',
+      'bestBallVsScramble',
+      'best-ball-vs-scramble',
+      'strokeVsMatch',
+      'stroke-play-vs-match-play',
+      'threePlayers',
+      'golf-games-for-3-players',
+      'banker',
+    ]) {
+      expect(isPageGame(bad), bad).toBe(false);
+    }
   });
 });
 
@@ -177,12 +203,35 @@ describe('every generated page', () => {
     }
   });
 
-  it.each(pages)('%s runs no script at all', (_, html) => {
-    // The CSP is script-src 'self'; these pages need none and carry none.
-    expect(html).not.toMatch(/<script/i);
+  const EXPECTED_SIDE_CALC_PATHS = new Set(['/games/nassau/', '/games/wolf/']);
+
+  it('enables the side-game calculator on exactly Nassau and Wolf', () => {
+    expect(
+      GAME_PAGES.filter((p) => SIDE_CALC_GAMES.has(p.id))
+        .map((p) => gamePath(p.slug))
+        .sort()
+    ).toEqual([...EXPECTED_SIDE_CALC_PATHS].sort());
+  });
+
+  it.each(pages)('%s carries no inline scripts, and only calculator-enabled game pages carry the module script', (path, html) => {
+    // The CSP is script-src 'self'; no inline scripts, no event handlers, no javascript: URLs.
     expect(html).not.toMatch(/\son\w+\s*=/i);
     expect(html).not.toMatch(/javascript:/i);
     expect(html).not.toMatch(/application\/ld\+json/);
+
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+    if (EXPECTED_SIDE_CALC_PATHS.has(path)) {
+      expect(scripts).toHaveLength(1);
+      const attrs = attrsOf(`<script${scripts[0][1]}>`);
+      expect(attrs.type).toBe('module');
+      expect(decode(attrs.src)).toBe(SIDE_CALC_SCRIPT_SRC);
+      expect(decode(attrs.src)).toMatch(/^\/(?!\/)/);
+      expect(scripts[0][2].trim()).toBe('');
+      expect(html).toContain('id="side-calc-fallback"');
+    } else {
+      expect(scripts).toEqual([]);
+      expect(html).not.toMatch(/<script/i);
+    }
   });
 
   it.each(allPages)('%s loads nothing from another origin', (path, html) => {
@@ -624,8 +673,156 @@ describe('each guide page', () => {
     expect(links).toContain('/games/shamble/');
   });
 
+  it('covers stroke play vs match play R&A/USGA rules differences with a comparison table', () => {
+    const html = site.get('/games/stroke-play-vs-match-play/')!;
+    const text = textOf(html);
+    expect(titleOf(html)).toBe('Stroke play vs match play: rules and bets — Trunk');
+    expect(h1Of(html).toLowerCase()).toContain('stroke play vs match play');
+    expect(text).toMatch(/concession/i);
+    expect(text).toMatch(/hole out/i);
+    expect(text).toMatch(/two penalty strokes/i);
+    expect(text).toMatch(/loss of hole/i);
+    expect(text).toMatch(/out of turn/i);
+
+    const compareTables = [...html.matchAll(/<table class="guide-table guide-table--compare">[\s\S]*?<\/table>/g)].map(
+      (m) => m[0]
+    );
+    expect(compareTables.length).toBeGreaterThanOrEqual(1);
+    const rows = /<tbody>([\s\S]*?)<\/tbody>/.exec(compareTables[0])![1]
+      .split('\n')
+      .filter((line) => line.startsWith('<tr>'));
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+
+    const links = hrefs(html);
+    expect(links).toContain('/games/stroke-play/');
+    expect(links).toContain('/games/match-play/');
+    expect(links).toContain('/games/nassau/');
+    expect(links).toContain('/games/skins/');
+  });
+
+  it('recommends only valid 3-player Trunk games on the 3-player guide and excludes 4-player-only formats', () => {
+    const html = site.get('/games/golf-games-for-3-players/')!;
+    const text = textOf(html);
+    expect(titleOf(html)).toBe('Golf games for 3 players: rules and payouts — Trunk');
+    expect(h1Of(html).toLowerCase()).toContain('golf games for 3 players');
+
+    // Every Trunk game listed in the rendered 3-player comparison table must resolve to a
+    // registry game whose player bounds allow 3 players (not just a separate constant).
+    const compareTable = /<table class="guide-table guide-table--compare">[\s\S]*?<\/table>/.exec(html)![0];
+    const tableRowHeads = [
+      ...(/<tbody>([\s\S]*?)<\/tbody>/.exec(compareTable)![1].matchAll(/<th scope="row">([^<]+)<\/th>/g)),
+    ].map((m) => decode(m[1]));
+    expect(tableRowHeads.length).toBeGreaterThanOrEqual(6);
+    for (const head of tableRowHeads) {
+      const normalized = head.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+      const meta = GAMES.find((g) => g.label.toLowerCase() === normalized);
+      expect(meta, `table row "${head}" should match a registry game`).toBeTruthy();
+      expect(meta!.minPlayers, head).toBeLessThanOrEqual(3);
+      expect(meta!.maxPlayers == null || meta!.maxPlayers >= 3, head).toBe(true);
+    }
+
+    // Every game linked in the recommended 3-player sections must also allow 3 players.
+    const threeCopy = GUIDES.threePlayers;
+    for (const secId of ['nine-point-and-wolf', 'more-threesome-games']) {
+      const sec = threeCopy.sections.find((s) => s.id === secId)!;
+      const parts = [
+        ...(sec.paragraphs?.flat() ?? []),
+        ...(sec.bullets?.flatMap((b) => b.body) ?? []),
+      ];
+      for (const part of parts) {
+        if (typeof part !== 'string' && part.to.kind === 'game') {
+          const meta = GAMES.find((g) => g.id === part.to.id)!;
+          expect(meta, part.to.id).toBeTruthy();
+          expect(meta.minPlayers, part.to.id).toBeLessThanOrEqual(3);
+          expect(meta.maxPlayers == null || meta.maxPlayers >= 3, part.to.id).toBe(true);
+        }
+      }
+    }
+
+    // Every Trunk game recommended for 3 players must satisfy registry minPlayers <= 3 && (maxPlayers == null || maxPlayers >= 3).
+    expect(THREE_PLAYER_RECOMMENDED_GAMES).toEqual(['nines', 'wolf', 'skins', 'stableford', 'bbb', 'quota']);
+    for (const id of THREE_PLAYER_RECOMMENDED_GAMES) {
+      const meta = GAMES.find((g) => g.id === id)!;
+      expect(meta, id).toBeTruthy();
+      expect(meta.minPlayers, id).toBeLessThanOrEqual(3);
+      expect(meta.maxPlayers == null || meta.maxPlayers >= 3, id).toBe(true);
+    }
+    for (const id of threeCopy.relatedGames) {
+      expect(id).not.toBe('scramble');
+      expect(id).not.toBe('nassau');
+      expect(id).not.toBe('matchPlay');
+      const meta = GAMES.find((g) => g.id === id)!;
+      expect(meta.minPlayers, id).toBeLessThanOrEqual(3);
+      expect(meta.maxPlayers == null || meta.maxPlayers >= 3, id).toBe(true);
+    }
+    // CTAs must not pitch Nassau or Match Play as 3-way Trunk games.
+    const main = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)![1];
+    const ctaHrefs = [...main.matchAll(/<a\b[^>]*>/g)]
+      .map((m) => attrsOf(m[0]))
+      .filter((a) => /\bbtn\b/.test(a.class ?? ''))
+      .map((a) => decode(a.href));
+    expect(ctaHrefs).not.toContain(deepLink('nassau'));
+    expect(ctaHrefs).not.toContain(deepLink('matchPlay'));
+
+    // Notes 4-player games explicitly.
+    expect(text).toContain('Vegas');
+    expect(text).toContain('Sixes');
+    expect(text).toMatch(/2v2.*Match Play|Match Play.*2v2/i);
+    expect(text).toMatch(/2v2.*Nassau|Nassau.*2v2/i);
+  });
+
+  it('covers Banker with "agree before the first tee", states Trunk does not score it, and verifies every table row sums to $0', () => {
+    const html = site.get('/games/banker/')!;
+    const text = textOf(html);
+    expect(titleOf(html)).toBe('Banker golf game: rules, bets and payouts — Trunk');
+    expect(h1Of(html).toLowerCase()).toContain('banker golf game');
+    expect(text.toLowerCase()).toContain('agree before the first tee');
+    expect(text).toMatch(/Trunk does not score Banker directly/);
+    expect(hrefs(html)).toContain(CALCULATOR_PATH);
+
+    const table = /<table class="guide-table guide-table--scores">[\s\S]*?<\/table>/.exec(html)![0];
+    const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(table)![1];
+    const rows = body
+      .split('\n')
+      .filter((line) => line.startsWith('<tr>'))
+      .map((tr) => [...tr.matchAll(/<t[hd]\b[^>]*>([^<]*)<\/t[hd]>/g)].map((m) => decode(m[1])));
+
+    expect(rows).toHaveLength(BANKER_EXAMPLE_HOLES.length + 1);
+
+    const runningTotals = { al: 0, bo: 0, cy: 0, di: 0 };
+    BANKER_EXAMPLE_HOLES.forEach((h, i) => {
+      const expected = bankerHoleNets(h);
+      const payoutCells = rows[i].slice(4); // Al, Bo, Cy, Di
+      expect(payoutCells).toHaveLength(BANKER_PLAYERS.length);
+      const cents = payoutCells.map((c) => parseAmount(c)!);
+      expect(cents.every((v) => v != null)).toBe(true);
+      // Every hole row sums to $0.
+      expect(cents.reduce((a, b) => a + b, 0), `hole ${h.hole}`).toBe(0);
+      BANKER_PLAYERS.forEach((p, idx) => {
+        expect(cents[idx], `hole ${h.hole} ${p.id}`).toBe(expected[p.id] * 100);
+        runningTotals[p.id] += expected[p.id];
+      });
+    });
+
+    const totalRow = rows[BANKER_EXAMPLE_HOLES.length];
+    expect(totalRow[0]).toBe('Total');
+    const totalCents = totalRow.slice(4).map((c) => parseAmount(c)!);
+    expect(totalCents.reduce((a, b) => a + b, 0)).toBe(0);
+    BANKER_PLAYERS.forEach((p, idx) => {
+      expect(totalCents[idx], `total ${p.id}`).toBe(runningTotals[p.id] * 100);
+    });
+  });
+
+  const EXPECTED_GUIDE_INBOUND: Record<GuideId, PageGame[]> = {
+    shamble: ['scramble', 'matchPlay'],
+    bestBallVsScramble: ['scramble', 'matchPlay'],
+    strokeVsMatch: ['strokePlay', 'matchPlay'],
+    threePlayers: ['nines', 'wolf', 'skins'],
+    banker: ['nassau', 'skins'],
+  };
+
   it.each(GUIDE_PAGES.map((g) => [g.slug, g] as const))(
-    '%s has 3–4 FAQs, only allowed CTA destinations, keyboard-scrollable tables, and inbound links from index, scramble and match-play',
+    '%s has 3–4 FAQs, only allowed CTA destinations, keyboard-scrollable tables, and inbound links from index and relevant game pages',
     (_, g) => {
       const path = gamePath(g.slug);
       const html = site.get(path)!;
@@ -649,6 +846,10 @@ describe('each guide page', () => {
         deepLink('matchPlay'),
         deepLink('nassau'),
         deepLink('scramble'),
+        deepLink('strokePlay'),
+        deepLink('nines'),
+        deepLink('wolf'),
+        deepLink('skins'),
         CALCULATOR_PATH,
       ]);
       const ctaHrefs = [...main.matchAll(/<a\b[^>]*>/g)]
@@ -676,8 +877,9 @@ describe('each guide page', () => {
       }
 
       expect(hrefs(site.get(GAMES_INDEX_PATH)!)).toContain(path);
-      expect(hrefs(pageOf('scramble'))).toContain(path);
-      expect(hrefs(pageOf('matchPlay'))).toContain(path);
+      for (const gameId of EXPECTED_GUIDE_INBOUND[g.id]) {
+        expect(hrefs(pageOf(gameId)), `${gameId} -> ${path}`).toContain(path);
+      }
     }
   );
 
@@ -879,9 +1081,15 @@ describe('the build', () => {
     for (const n of names) expect(typeof (build as Record<string, unknown>)[n]).toBe('function');
   });
 
-  it('keeps the pages and the calculator out of the precache', () => {
+  it('keeps the pages and the calculators out of the precache', () => {
     const ignores = /globIgnores:\s*\[([^\]]*)\]/.exec(config)?.[1] ?? '';
-    for (const glob of ["'**/games/**'", "'**/calculator/**'", "'**/assets/calculator-*'"]) {
+    for (const glob of [
+      "'**/games/**'",
+      "'**/calculator/**'",
+      "'**/assets/calculator-*'",
+      "'**/assets/calculator-core-*'",
+      "'**/assets/side-calc-*'",
+    ]) {
       expect(ignores).toContain(glob);
     }
   });
@@ -892,6 +1100,7 @@ describe('the build', () => {
     // Workbox matches the denylist against pathname + search.
     for (const p of [
       '/games', '/games/', '/games/wolf/', '/games/shamble/', '/games/best-ball-vs-scramble/',
+      '/games/stroke-play-vs-match-play/', '/games/golf-games-for-3-players/', '/games/banker/',
       '/games/?utm_source=x', '/games/wolf/?utm_source=x',
       '/calculator', '/calculator/', '/calculator/?utm_source=x', '/calculator?x=1',
     ]) {
@@ -902,8 +1111,9 @@ describe('the build', () => {
     }
   });
 
-  it('builds the calculator as a second page beside the app', () => {
+  it('builds the calculator and side-calc as separate entries beside the app', () => {
     expect(config).toMatch(/calculator: fileURLToPath\(new URL\('\.\/calculator\/index\.html'/);
+    expect(config).toMatch(/'side-calc': fileURLToPath\(new URL\('\.\/src\/site\/sideCalcEntry\.ts'/);
     expect(calculatorHtml).toContain('<script type="module" src="/src/site/calculatorEntry.ts"></script>');
     expect(calculatorHtml).not.toMatch(/<!-- site:/);
   });
@@ -927,11 +1137,60 @@ describe('netlify.toml', () => {
     expect(sources('script-src')).toEqual(["'self'"]);
   });
 
-  it('serves the generated files ahead of the SPA catch-all', () => {
+  it('serves the generated files ahead of the SPA catch-all and returns 404 for missing /assets/*', () => {
+    // Missing hashed assets must return 404 rather than falling through to
+    // index.html under the immutable /assets/* cache header.
+    const assetsRule = /\[\[redirects\]\]\s*from = "\/assets\/\*"[\s\S]*?(?=\n\[|\n#|$)/.exec(toml)?.[0] ?? '';
+    expect(assetsRule).toContain('to = "/404.html"');
+    expect(assetsRule).toContain('status = 404');
+    expect(assetsRule).not.toMatch(/force\s*=\s*true/);
+
     // Netlify serves a file that exists before a rewrite that is not forced;
     // a `force = true` on the catch-all would swallow every page here.
     const catchAll = /\[\[redirects\]\]\s*from = "\/\*"[\s\S]*?(?=\n\[|\n#|$)/.exec(toml)![0];
     expect(catchAll).toContain('to = "/index.html"');
     expect(catchAll).not.toMatch(/force\s*=\s*true/);
+    expect(toml.indexOf('from = "/assets/*"')).toBeLessThan(toml.indexOf('from = "/*"'));
+  });
+});
+
+const distDir = resolve(root, 'dist');
+describe.skipIf(!existsSync(resolve(distDir, 'sw.js')))('built dist/ artifacts', () => {
+  it('rewrites side-calc scripts on Nassau and Wolf to existing hashed chunks and leaves other game/guide pages script-free', () => {
+    const expectedCalcSlugs = new Set(['nassau', 'wolf']);
+    const allSlugs = [...GAME_PAGES.map((p) => p.slug), ...GUIDE_PAGES.map((g) => g.slug)];
+
+    for (const slug of allSlugs) {
+      const htmlPath = resolve(distDir, 'games', slug, 'index.html');
+      expect(existsSync(htmlPath), htmlPath).toBe(true);
+      const html = readFileSync(htmlPath, 'utf8');
+      const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+
+      if (expectedCalcSlugs.has(slug)) {
+        expect(scripts, slug).toHaveLength(1);
+        const src = decode(attrsOf(`<script${scripts[0][1]}>`).src);
+        expect(src, slug).toMatch(/^\/assets\/side-calc-[^/]+\.js$/);
+        expect(src, slug).not.toBe(SIDE_CALC_SCRIPT_SRC);
+        const assetPath = resolve(distDir, src.slice(1));
+        expect(existsSync(assetPath), assetPath).toBe(true);
+        const js = readFileSync(assetPath, 'utf8');
+        for (const [, relImport] of js.matchAll(/\bfrom\s*["'](\.[^"']+)["']/g)) {
+          const depPath = resolve(distDir, 'assets', relImport);
+          expect(existsSync(depPath), `${src} -> ${relImport}`).toBe(true);
+        }
+        expect(html, slug).toContain('id="side-calc-fallback"');
+      } else {
+        expect(scripts, slug).toEqual([]);
+      }
+    }
+  });
+
+  it('excludes /games/, /calculator/, and calculator JS chunks from the built service worker precache', () => {
+    const sw = readFileSync(resolve(distDir, 'sw.js'), 'utf8');
+    expect(sw).not.toMatch(/games\/|calculator\/|side-calc-|calculator-core-|assets\/calculator-/);
+    const sideCalcAssets = readdirSync(resolve(distDir, 'assets')).filter((f) =>
+      f.startsWith('side-calc-')
+    );
+    expect(sideCalcAssets.length).toBe(1);
   });
 });

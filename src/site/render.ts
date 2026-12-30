@@ -37,9 +37,20 @@ import {
  * build can write them without a browser. The Vite plugin in vite.config.ts
  * is the only caller that writes them anywhere.
  *
- * The pages carry no script at all. The site CSP is `script-src 'self'`, so an
- * inline one would be blocked, and nothing on a rules page needs one.
+ * Most pages carry no script at all; only calculator-enabled game pages
+ * (Nassau and Wolf) load a single same-origin module script (`script-src 'self'`).
  */
+
+/** Rules pages that embed an interactive side-game payout calculator. */
+export const SIDE_CALC_GAMES: ReadonlySet<PageGame> = new Set<PageGame>(['nassau', 'wolf']);
+
+/** Dev/default module path for the side-game calculator; the build swaps in the hashed asset path. */
+export const SIDE_CALC_SCRIPT_SRC = '/src/site/sideCalcEntry.ts';
+
+export interface RenderSiteOptions {
+  /** Override the `<script type="module" src="...">` URL on side-calc game pages (used by Vite build). */
+  sideCalcScript?: string;
+}
 
 /** Text into HTML, for element content and double-quoted attributes alike. */
 export const esc = (s: string): string =>
@@ -126,7 +137,8 @@ export function siteFooter(): string {
 </footer>`;
 }
 
-function page(meta: PageMeta, main: string): string {
+function page(meta: PageMeta, main: string, { scriptSrc }: { scriptSrc?: string } = {}): string {
+  const script = scriptSrc ? `\n<script type="module" src="${esc(scriptSrc)}"></script>` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -136,7 +148,7 @@ function page(meta: PageMeta, main: string): string {
   Generated at build time from the app's own rules and scoring engines
   (src/site/). Do not edit the output: change src/site/ or the engine.
 -->
-${headTags(meta)}
+${headTags(meta)}${script}
 </head>
 <body>
 ${siteHeader()}
@@ -459,9 +471,31 @@ function renderGuideSection(s: GuideSection): string {
   return parts.join('\n');
 }
 
+function sideCalcSection(id: PageGame): string {
+  if (!SIDE_CALC_GAMES.has(id)) return '';
+  const isNassau = id === 'nassau';
+  const heading = isNassau ? 'Nassau payout calculator' : 'Wolf payout calculator';
+  const intro = isNassau
+    ? 'Scored your Nassau on paper? Pick who won each bet, add any presses, and get each player’s net and the fewest payments to settle up. Nothing is stored or sent anywhere.'
+    : 'Scored Wolf on paper? Type each player’s total points — or log holes one by one below — and get each player’s net and the fewest payments to settle up. Nothing is stored or sent anywhere.';
+  const noscript = isNassau
+    ? `The Nassau calculator needs JavaScript, which is off in this browser. <a href="${deepLink('nassau')}">Trunk</a> scores Nassau and works out the settle-up automatically.`
+    : `The Wolf calculator needs JavaScript, which is off in this browser. <a href="${deepLink('wolf')}">Trunk</a> scores Wolf and works out the settle-up automatically.`;
+  return `\n<section class="side-calc-section" aria-labelledby="calculator">
+<h2 id="calculator">${esc(heading)}</h2>
+<p>${esc(intro)}</p>
+<noscript>
+<style>#side-calc-fallback{display:none}</style>
+<p class="engine-note">${noscript}</p>
+</noscript>
+<p id="side-calc-fallback" class="engine-note side-calc-fallback">Loading calculator… If it doesn’t appear, reload the page or use the <a href="${CALCULATOR_PATH}">settle-up calculator</a>.</p>
+<form id="side-calc" class="calc side-calc" data-game="${esc(id)}" hidden novalidate></form>
+</section>\n`;
+}
+
 // --- The pages ------------------------------------------------------------
 
-export function renderGamePage(p: GamePage): string {
+export function renderGamePage(p: GamePage, opts: RenderSiteOptions = {}): string {
   const f = formatOf(p.id);
   const copy = COPY[p.id];
   const h1 = copy.h1 ?? `How to play ${copy.name} in golf`;
@@ -503,7 +537,7 @@ ${copy.video ? videoFigure(copy.video) : ''}
 ${copy.money.map((t) => `<p>${esc(t)}</p>`).join('\n')}
 <p>However many games a group plays at once, Trunk adds each player’s games together and settles the round in the fewest payments. Scored on paper? The <a href="${CALCULATOR_PATH}">settle-up calculator</a> does that part.</p>
 </section>
-
+${sideCalcSection(p.id)}
 ${exampleSection(f)}
 
 <section aria-labelledby="questions">
@@ -524,7 +558,14 @@ ${related}
 <p class="cta-row">${cta}</p>
 </section>`;
 
-  return page({ path: gamePath(p.slug), title: copy.title, description: copy.description }, main);
+  const scriptSrc = SIDE_CALC_GAMES.has(p.id)
+    ? (opts.sideCalcScript ?? SIDE_CALC_SCRIPT_SRC)
+    : undefined;
+  return page(
+    { path: gamePath(p.slug), title: copy.title, description: copy.description },
+    main,
+    { scriptSrc }
+  );
 }
 
 export function renderGuidePage(g: GuidePage): string {
@@ -622,10 +663,10 @@ ${guideCards}
 }
 
 /** Every generated page by its path, for the plugin, the dev server and the tests. */
-export function renderSite(): Map<string, string> {
+export function renderSite(opts: RenderSiteOptions = {}): Map<string, string> {
   const out = new Map<string, string>();
   out.set(GAMES_INDEX_PATH, renderGamesIndex());
-  for (const p of GAME_PAGES) out.set(gamePath(p.slug), renderGamePage(p));
+  for (const p of GAME_PAGES) out.set(gamePath(p.slug), renderGamePage(p, opts));
   for (const g of GUIDE_PAGES) out.set(gamePath(g.slug), renderGuidePage(g));
   return out;
 }
