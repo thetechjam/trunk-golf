@@ -1,8 +1,12 @@
+import type { GameType } from '../types';
+import { formatSignedMoney } from '../games/payments';
 import type { Faq } from './content';
 import type { GuideId, PageGame } from './pages';
 
 /**
- * Static format guide pages (/games/shamble/, /games/best-ball-vs-scramble/).
+ * Static format guide pages (/games/shamble/, /games/best-ball-vs-scramble/,
+ * /games/stroke-play-vs-match-play/, /games/golf-games-for-3-players/,
+ * /games/banker/).
  *
  * Unlike `COPY` in content.ts, these are standalone golf-format guides rather
  * than screens in the app. Every text string is plain text escaped by render.ts
@@ -17,7 +21,14 @@ export type InlineTarget =
 
 export type InlinePart = string | { label: string; to: InlineTarget };
 
-export type GuideCtaGame = 'matchPlay' | 'nassau' | 'scramble';
+export type GuideCtaGame =
+  | 'matchPlay'
+  | 'nassau'
+  | 'scramble'
+  | 'strokePlay'
+  | 'nines'
+  | 'wolf'
+  | 'skins';
 
 export type GuideCta =
   | { label: string; game: GuideCtaGame; style?: 'green' | 'outline' }
@@ -127,6 +138,124 @@ function shambleExampleTable(): GuideTable {
   return {
     caption: 'Three holes of a four-player shamble: Best 1 vs Best 2 scoring',
     headers: ['Hole', 'Par', 'Drive', 'Al', 'Bo', 'Cy', 'Di', 'Best 1', 'Best 2'],
+    rows,
+    kind: 'scores',
+  };
+}
+
+/** Trunk games recommended on the 3-player guide; site.test.ts checks registry bounds for every entry. */
+export const THREE_PLAYER_RECOMMENDED_GAMES: readonly GameType[] = [
+  'nines',
+  'wolf',
+  'skins',
+  'stableford',
+  'bbb',
+  'quota',
+];
+
+export type BankerPlayer = 'al' | 'bo' | 'cy' | 'di';
+
+export const BANKER_PLAYERS: readonly { id: BankerPlayer; name: string }[] = [
+  { id: 'al', name: 'Al' },
+  { id: 'bo', name: 'Bo' },
+  { id: 'cy', name: 'Cy' },
+  { id: 'di', name: 'Di' },
+];
+
+export interface BankerExampleHole {
+  hole: number;
+  par: number;
+  banker: BankerPlayer;
+  /** Individual wager in whole dollars between each non-banker and the Banker on this hole. */
+  bets: Partial<Record<BankerPlayer, number>>;
+  scores: Record<BankerPlayer, number>;
+}
+
+/** Four-hole Banker sample card; site.test.ts verifies every hole row and the total row sum to $0. */
+export const BANKER_EXAMPLE_HOLES: readonly BankerExampleHole[] = [
+  {
+    hole: 1,
+    par: 4,
+    banker: 'al',
+    bets: { bo: 2, cy: 4, di: 2 },
+    scores: { al: 4, bo: 5, cy: 4, di: 3 },
+  },
+  {
+    hole: 2,
+    par: 3,
+    banker: 'bo',
+    bets: { al: 2, cy: 2, di: 4 },
+    scores: { al: 3, bo: 3, cy: 4, di: 2 },
+  },
+  {
+    hole: 3,
+    par: 5,
+    banker: 'cy',
+    bets: { al: 2, bo: 4, di: 2 },
+    scores: { al: 5, bo: 6, cy: 4, di: 5 },
+  },
+  {
+    hole: 4,
+    par: 4,
+    banker: 'di',
+    bets: { al: 4, bo: 2, cy: 2 },
+    scores: { al: 4, bo: 4, cy: 5, di: 5 },
+  },
+];
+
+/** Computes each player's whole-dollar net on one Banker hole (always sums to $0). */
+export function bankerHoleNets(hole: BankerExampleHole): Record<BankerPlayer, number> {
+  const nets: Record<BankerPlayer, number> = { al: 0, bo: 0, cy: 0, di: 0 };
+  const bankerScore = hole.scores[hole.banker];
+  for (const { id } of BANKER_PLAYERS) {
+    if (id === hole.banker) continue;
+    const bet = hole.bets[id] ?? 0;
+    const score = hole.scores[id];
+    if (score < bankerScore) {
+      nets[id] += bet;
+      nets[hole.banker] -= bet;
+    } else if (score > bankerScore) {
+      nets[id] -= bet;
+      nets[hole.banker] += bet;
+    }
+  }
+  return nets;
+}
+
+function bankerExampleTable(): GuideTable {
+  let parTotal = 0;
+  const totals: Record<BankerPlayer, number> = { al: 0, bo: 0, cy: 0, di: 0 };
+  const nameOf = (id: BankerPlayer) => BANKER_PLAYERS.find((p) => p.id === id)!.name;
+
+  const rows = BANKER_EXAMPLE_HOLES.map((h) => {
+    const nets = bankerHoleNets(h);
+    parTotal += h.par;
+    for (const { id } of BANKER_PLAYERS) totals[id] += nets[id];
+    const scoreStr = BANKER_PLAYERS.map((p) => String(h.scores[p.id])).join('-');
+    return {
+      head: String(h.hole),
+      cells: [
+        String(h.par),
+        nameOf(h.banker),
+        scoreStr,
+        ...BANKER_PLAYERS.map((p) => formatSignedMoney(nets[p.id])),
+      ],
+    };
+  });
+
+  rows.push({
+    head: 'Total',
+    cells: [
+      String(parTotal),
+      '—',
+      '—',
+      ...BANKER_PLAYERS.map((p) => formatSignedMoney(totals[p.id])),
+    ],
+  });
+
+  return {
+    caption: 'Four holes of Banker: scores and net payouts per hole ($2 base, $4 when pressed)',
+    headers: ['Hole', 'Par', 'Banker', 'Scores', 'Al', 'Bo', 'Cy', 'Di'],
     rows,
     kind: 'scores',
   };
@@ -512,7 +641,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
       },
     ],
     relatedGames: ['scramble', 'matchPlay', 'nassau'],
-    relatedGuides: ['shamble'],
+    relatedGuides: ['shamble', 'strokeVsMatch'],
     finalCta: {
       heading: 'Ready to tee it up?',
       body: [
@@ -521,6 +650,532 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
       ctas: [
         { label: 'Start a scramble', game: 'scramble', style: 'green' },
         { label: 'Start a Match Play game', game: 'matchPlay', style: 'outline' },
+      ],
+    },
+  },
+
+  strokeVsMatch: {
+    id: 'strokeVsMatch',
+    label: 'Stroke play vs match play',
+    blurb: 'Total strokes over 18 vs winning holes one at a time — rules, penalties and bets.',
+    h1: 'Stroke play vs match play in golf',
+    title: 'Stroke play vs match play: rules and bets — Trunk',
+    description:
+      'Stroke play vs match play in golf: R&A and USGA rules differences on concessions, holing out, penalties, playing out of turn, scoring and side bets.',
+    lede: 'The short answer on stroke play vs match play: in stroke play you count every stroke across the entire round and the lowest total wins; in match play you compete hole by hole and the side that wins more holes takes the match.',
+    facts: [
+      { term: 'Stroke play', value: 'Lowest total strokes over 9 or 18 holes wins' },
+      { term: 'Match play', value: 'Hole-by-hole duel; ends once the lead exceeds holes left' },
+      { term: 'Biggest rules gap', value: 'Concessions allowed in match play; 2 strokes vs loss of hole' },
+    ],
+    sections: [
+      {
+        id: 'core-difference',
+        heading: 'The core difference',
+        paragraphs: [
+          [
+            'In ',
+            { label: 'stroke play', to: { kind: 'game', id: 'strokePlay' } },
+            ' (Rule 3.3 of the R&A and USGA Rules of Golf), every single swing counts toward one cumulative total. An 8 on the 4th hole stays on your card all afternoon, and every golfer in the field competes against every other golfer at once.',
+          ],
+          [
+            'In ',
+            { label: 'match play', to: { kind: 'game', id: 'matchPlay' } },
+            ' (Rule 3.2), two sides — 1v1 or 2v2 four-ball — play each hole as its own mini-contest. Make an 8 on the 4th and you only lose one hole; step onto the 5th tee and you can win it right back. Once one side is further up than there are holes left (such as 3 up with 2 to play, written "3&2"), the match is over.',
+          ],
+        ],
+      },
+      {
+        id: 'rules-comparison',
+        heading: 'Rules differences side by side',
+        paragraphs: [
+          [
+            'Because match play only affects two sides while stroke play affects the entire field, the R&A and USGA Rules of Golf treat several common situations differently.',
+          ],
+        ],
+        tables: [
+          {
+            caption: 'Stroke play vs match play under the R&A and USGA Rules of Golf',
+            headers: ['Rule area', 'Stroke play', 'Match play'],
+            kind: 'compare',
+            rows: [
+              {
+                head: 'How you win',
+                cells: [
+                  'Lowest total strokes over all stipulated holes (Rule 3.3).',
+                  'Most holes won; match closes early when the lead exceeds holes remaining (Rule 3.2).',
+                ],
+              },
+              {
+                head: 'Concessions ("gimmes")',
+                cells: [
+                  'Not allowed. Nobody can concede a putt or a hole (Rule 3.3c).',
+                  'Allowed at any time for the next stroke, the hole, or the match; once given, a concession cannot be declined or withdrawn (Rule 3.2b).',
+                ],
+              },
+              {
+                head: 'Holing out',
+                cells: [
+                  'Required on every hole — failing to hole out before teeing off on the next hole is disqualification (Rule 3.3c).',
+                  'Optional once the opponent concedes the putt or hole, or once your score can no longer win or tie the hole.',
+                ],
+              },
+              {
+                head: 'General penalty',
+                cells: [
+                  'Two penalty strokes (Rule 1.3c).',
+                  'Loss of hole (Rule 1.3c).',
+                ],
+              },
+              {
+                head: 'Playing out of turn',
+                cells: [
+                  'No penalty — "ready golf" is encouraged to keep pace moving (Rule 6.4b).',
+                  'No penalty, but the opponent may immediately cancel the stroke and require a replay in the right order (Rule 6.4a).',
+                ],
+              },
+              {
+                head: 'Teeing outside the teeing area',
+                cells: [
+                  'Two-stroke penalty and you must replay from inside the teeing area before teeing off on the next hole (Rule 6.1b).',
+                  'No penalty, but the opponent may immediately cancel the stroke and require a replay from the teeing area (Rule 6.1b).',
+                ],
+              },
+              {
+                head: 'Handicap allowance (USGA)',
+                cells: [
+                  '95% in individual stroke-play competitions (100% in casual rounds), taken off the total hole by hole.',
+                  '100% in 1v1 match play and 90% in 2v2 four-ball, played off the lowest handicap in the match.',
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'concessions-and-penalties',
+        heading: 'Concessions, holing out and penalties',
+        paragraphs: [
+          [
+            'Concessions are the rule weekend groups mix up most often. In match play (Rule 3.2b), your opponent can say "that’s good" for a putt, concede the hole from a bunker, or concede the whole match — and once spoken, the concession is final. In formal stroke play, picking up a two-footer without holing out means you failed to complete the hole and are disqualified from the stroke-play competition.',
+          ],
+          [
+            'The general penalty (Rule 1.3c) follows the same split. Breaches such as playing a wrong ball, giving advice (Rule 10.2), or improving your lie cost two penalty strokes in stroke play and loss of hole in match play. Even penalty-free rules differ: in match play you protect your turn off the tee and on the green because an opponent can recall an out-of-turn shot that ends up stiff to the pin, whereas stroke play encourages ready golf.',
+          ],
+        ],
+      },
+      {
+        id: 'scoring-and-bets',
+        heading: 'How the format shapes side bets',
+        paragraphs: [
+          [
+            'Most weekend money games grow directly out of one of these two roots:',
+          ],
+        ],
+        bullets: [
+          {
+            lead: 'Built on stroke play',
+            body: [
+              'Low-round ',
+              { label: 'stroke play', to: { kind: 'game', id: 'strokePlay' } },
+              ', points formats like ',
+              { label: 'Stableford', to: { kind: 'game', id: 'stableford' } },
+              ' and ',
+              { label: 'Quota', to: { kind: 'game', id: 'quota' } },
+              ', and hole-by-hole ',
+              { label: 'skins', to: { kind: 'game', id: 'skins' } },
+              ' across the whole group. Everyone posts a number on every hole (or picks up in Stableford once out of points).',
+            ],
+          },
+          {
+            lead: 'Built on match play',
+            body: [
+              '1v1 or 2v2 ',
+              { label: 'match play', to: { kind: 'game', id: 'matchPlay' } },
+              ', the three-bet ',
+              { label: 'Nassau', to: { kind: 'game', id: 'nassau' } },
+              ' (front nine, back nine, overall 18, plus presses), and rotating 2v2 pairs in ',
+              { label: 'Sixes', to: { kind: 'game', id: 'sixes' } },
+              '. A single disaster hole stays contained to one hole.',
+            ],
+          },
+        ],
+        note: [
+          'Running a stroke-play bet or skins game alongside a Nassau or match? Remember that conceding a putt in the match leaves you with no real score for the stroke-play card. Hole everything out whenever stroke play or skins are riding on the same round.',
+        ],
+        ctas: [
+          { label: 'Start a Match Play game', game: 'matchPlay', style: 'green' },
+          { label: 'Start a Stroke Play game', game: 'strokePlay', style: 'outline' },
+          { label: 'Start a Nassau game', game: 'nassau', style: 'outline' },
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: 'Can you concede a putt in stroke play?',
+        a: 'No. Under Rule 3.3c of the Rules of Golf, every player in stroke play must hole out on every hole. Picking up a "gimme" without holing out results in disqualification from a stroke-play event (and leaves a blank hole in Trunk’s stroke play bet, which cannot win the money).',
+      },
+      {
+        q: 'What is the general penalty in match play vs stroke play?',
+        a: 'Under Rule 1.3c, the general penalty is two penalty strokes in stroke play and loss of hole in match play. That applies to breaches like playing a wrong ball, giving advice, or grounding a club to improve the area of intended swing.',
+      },
+      {
+        q: 'What happens if someone plays out of turn in match play?',
+        a: 'There is no penalty, but under Rule 6.4a the opponent may immediately cancel the stroke and require the player to replay it in the proper order. In stroke play (Rule 6.4b), there is no recall and ready golf is encouraged.',
+      },
+      {
+        q: 'Can you play stroke play and match play bets in the same round?',
+        a: 'Yes — many groups run a Nassau or match alongside skins or low gross/net. Just make sure everyone holes out every putt so the stroke-play scores stay valid alongside the match.',
+      },
+    ],
+    relatedGames: ['strokePlay', 'matchPlay', 'nassau', 'skins'],
+    relatedGuides: ['bestBallVsScramble', 'threePlayers'],
+    finalCta: {
+      heading: 'Score both on the same card',
+      body: [
+        'Run Stroke Play, Match Play, Nassau and Skins together on one phone — enter each hole’s score once and Trunk settles every bet in the fewest payments. Free, no account, no app store.',
+      ],
+      ctas: [
+        { label: 'Start a Match Play game', game: 'matchPlay', style: 'green' },
+        { label: 'Start a Stroke Play game', game: 'strokePlay', style: 'outline' },
+      ],
+    },
+  },
+
+  threePlayers: {
+    id: 'threePlayers',
+    label: 'Golf games for 3 players',
+    blurb: 'Six side games built for or great with a threesome, plus which four-player games to skip.',
+    h1: 'Golf games for 3 players: rules and payouts',
+    title: 'Golf games for 3 players: rules and payouts — Trunk',
+    description:
+      'Best golf games for 3 players: Nine Point (5-3-1), Wolf, skins, Stableford, Bingo Bango Bongo and Quota — rules, payouts and which games need 4.',
+    lede: 'A threesome does not have to settle for plain stroke play. Nine Point (5-3-1) was built specifically for three golfers, and Wolf, skins, Stableford, Bingo Bango Bongo and Quota all run cleanly with three.',
+    facts: [
+      { term: 'Made for 3', value: 'Nine Point (5-3-1) — nine points split on every hole' },
+      { term: 'Best strategy', value: 'Wolf — 2v1 with a partner, or 1v2 going lone or blind' },
+      { term: 'Skip with 3', value: 'Vegas, Sixes, and 2v2 Nassau or Match Play (need 4)' },
+    ],
+    sections: [
+      {
+        id: 'best-threesome-games',
+        heading: 'Six games that work cleanly with three players',
+        paragraphs: [
+          [
+            'Every format below is built for three players or scales naturally to a threesome without inventing awkward ghost players — and Trunk scores all six out of the box.',
+          ],
+        ],
+        tables: [
+          {
+            caption: 'Six golf side games Trunk scores for a threesome',
+            headers: ['Game', 'How it scores', 'Handicaps', 'Best for'],
+            kind: 'compare',
+            rows: [
+              {
+                head: 'Nine Point (9s)',
+                cells: [
+                  '5 pts low, 3 second, 1 third on every hole; ties split evenly (4-4-1, 5-2-2, 3-3-3).',
+                  'Gross or net',
+                  'Dedicated 3-player game where every hole moves points.',
+                ],
+              },
+              {
+                head: 'Wolf',
+                cells: [
+                  'Rotating Wolf plays 2v1 with a partner (1 pt each) or 1v2 lone (2 pts) / blind (3 pts).',
+                  'Gross or net',
+                  'Strategy and tee-box banter; each player is Wolf 6 times in 18.',
+                ],
+              },
+              {
+                head: 'Skins',
+                cells: [
+                  'Outright low score takes the skin; ties carry over and stack the pot.',
+                  'Gross or net',
+                  'Simple side action that runs alongside Nine Point or Wolf.',
+                ],
+              },
+              {
+                head: 'Stableford',
+                cells: [
+                  'Points vs par per hole (bogey 1, par 2, birdie 3, eagle 4); highest total wins.',
+                  'Gross or net',
+                  'Mixed skill levels where one blow-up hole should not end the day.',
+                ],
+              },
+              {
+                head: 'Bingo Bango Bongo',
+                cells: [
+                  '3 pts per hole: first on green, closest once all are on, first in the cup.',
+                  'No handicap needed',
+                  'Big skill gaps — playing first from farther out gives shorter hitters the edge.',
+                ],
+              },
+              {
+                head: 'Quota',
+                cells: [
+                  'Target is 36 minus your handicap; score Stableford points gross and beat your number.',
+                  'Built into target',
+                  'Three different handicaps competing on level ground.',
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'nine-point-and-wolf',
+        heading: 'Start with Nine Point (9s) or 3-player Wolf',
+        paragraphs: [
+          [
+            { label: 'Nine Point', to: { kind: 'game', id: 'nines' } },
+            ' (often called 9s or 5-3-1) is the gold-standard threesome game because it was designed for exactly three cards. Nine points go out on every single hole — 5 for the low score, 3 for middle, 1 for high — and ties split the tied spots cleanly (4-4-1 for two tied low, 5-2-2 for two tied high, 3-3-3 when all three match). Nobody can coast on one birdie because every hole puts nine points back on the table.',
+          ],
+          [
+            { label: 'Wolf', to: { kind: 'game', id: 'wolf' } },
+            ' is the other standout with three. The Wolf rotates 1-2-3 on every hole, so each golfer gets six holes as Wolf in an 18-hole round. After watching the other two tee shots, the Wolf picks one partner for a 2v1 best-ball hole (1 point each if the pair wins) or turns both down to go lone wolf (2 points) or blind wolf before anyone swings (3 points) against the other two. If the Wolf’s side loses in Trunk, each opponent takes 1 point.',
+          ],
+        ],
+      },
+      {
+        id: 'more-threesome-games',
+        heading: 'Four more formats that fit a threesome',
+        bullets: [
+          {
+            lead: 'Skins',
+            body: [
+              'With only three balls in play, outright hole winners happen more often than in a foursome, while carry-overs still build real pots. ',
+              { label: 'Skins', to: { kind: 'game', id: 'skins' } },
+              ' pairs easily on top of Nine Point or Wolf.',
+            ],
+          },
+          {
+            lead: 'Stableford',
+            body: [
+              { label: 'Stableford', to: { kind: 'game', id: 'stableford' } },
+              ' turns each hole into points against par (or steeper modified Stableford). A triple bogey costs zero points instead of wrecking your scorecard.',
+            ],
+          },
+          {
+            lead: 'Bingo Bango Bongo',
+            body: [
+              { label: 'Bingo Bango Bongo', to: { kind: 'game', id: 'bbb' } },
+              ' awards three points per hole regardless of score — first on the green, closest to the pin once all three balls are on, and first in the hole. Strictly honoring away-plays-first keeps every player live.',
+            ],
+          },
+          {
+            lead: 'Quota',
+            body: [
+              'In ',
+              { label: 'Quota', to: { kind: 'game', id: 'quota' } },
+              ', each golfer gets a gross Stableford target of 36 minus their handicap over 18 holes. Whoever finishes furthest ahead of their own quota collects the stake per point of margin from the other two.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'games-that-need-four',
+        heading: 'Popular games that need four players',
+        paragraphs: [
+          [
+            'Several weekend favorites are built around two pairs and do not work as written with three golfers: ',
+            { label: 'Vegas', to: { kind: 'game', id: 'vegas' } },
+            ' needs two 2-player teams to form two-digit team scores, ',
+            { label: 'Sixes (6-6-6)', to: { kind: 'game', id: 'sixes' } },
+            ' needs four players so everyone can partner everyone once across three six-hole segments, and 2v2 ',
+            { label: 'Match Play', to: { kind: 'game', id: 'matchPlay' } },
+            ' or 2v2 ',
+            { label: 'Nassau', to: { kind: 'game', id: 'nassau' } },
+            ' require two balanced pairs.',
+          ],
+        ],
+        note: [
+          'Trunk’s Nassau and Match Play are two-side formats (1v1 or 2v2), not 3-way round-robin matches. If your threesome wants three separate 1v1 Nassau bets running on paper at the same time, tally each player’s up/down total at the end and drop the figures into the ',
+          { label: 'settle-up calculator', to: { kind: 'calculator' } },
+          ' for who pays whom.',
+        ],
+      },
+      {
+        id: 'threesome-payouts',
+        heading: 'How payouts work in a threesome',
+        paragraphs: [
+          [
+            'In Nine Point, Wolf, Skins, Stableford, Bingo Bango Bongo and Quota, every point or skin you finish ahead of another player collects the stake from that player. With three golfers, each point you gain over the rest of the group shifts the stake from two rivals instead of three — so stakes stay easy to size ($1 per point in Nine Point or Wolf, $2 to $5 per skin).',
+          ],
+          [
+            'In Nine Point specifically, because 9 points are handed out on every hole (162 over 18), 54 points is dead even. Finish at 60 while the other two finish at 54 and 48 at $1 a point, and you collect $6 from the middle player and $12 from third place (+$18 total).',
+          ],
+        ],
+        ctas: [
+          { label: 'Start a Nine Point game', game: 'nines', style: 'green' },
+          { label: 'Start a Wolf game', game: 'wolf', style: 'outline' },
+          { label: 'Start a Skins game', game: 'skins', style: 'outline' },
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: 'What is the best golf game made just for 3 players?',
+        a: 'Nine Point (5-3-1). Nine points are split on every hole — 5 for low score, 3 for second, 1 for third — with clean tie splits (4-4-1, 5-2-2, 3-3-3) so every hole matters for all three golfers.',
+      },
+      {
+        q: 'How does Wolf work with 3 players instead of 4?',
+        a: 'The Wolf rotates 1-2-3 each hole (six times per player over 18). After watching the tee shots, the Wolf picks one partner for a 2v1 best-ball hole or goes lone wolf (2 points) or blind wolf (3 points) against the other two.',
+      },
+      {
+        q: 'Can you play Nassau or Match Play with 3 players in Trunk?',
+        a: 'Not as a 3-way round-robin. Trunk scores Nassau and Match Play between two sides (1v1 or 2v2). For a threesome in Trunk, pick Nine Point, Wolf, Skins, Stableford, Bingo Bango Bongo or Quota — or settle a paper round-robin with the settle-up calculator.',
+      },
+      {
+        q: 'What stake works well for Nine Point (5-3-1)?',
+        a: 'Most threesomes start at $0.50 or $1 per point. Because 162 points go out over 18 holes and each point moves between two other players, a rough 15-point gap at $1 a point is already a $30 to $45 swing.',
+      },
+    ],
+    relatedGames: ['nines', 'wolf', 'skins', 'stableford', 'bbb', 'quota'],
+    relatedGuides: ['strokeVsMatch', 'banker'],
+    finalCta: {
+      heading: 'Teeing off as a threesome?',
+      body: [
+        'Start Nine Point, 3-player Wolf, or stack Skins and Stableford on the same card. One phone, live money totals, fewest payments at the trunk.',
+      ],
+      ctas: [
+        { label: 'Start a Nine Point game', game: 'nines', style: 'green' },
+        { label: 'Start a Wolf game', game: 'wolf', style: 'outline' },
+      ],
+    },
+  },
+
+  banker: {
+    id: 'banker',
+    label: 'Banker',
+    blurb: 'One player banks each hole and takes separate bets from the rest of the group.',
+    h1: 'Banker golf game: rules, bets and payouts',
+    title: 'Banker golf game: rules, bets and payouts — Trunk',
+    description:
+      'How to play the Banker golf game: rotating the Banker, setting bets, pressing on the tee or green, house rules to agree first, and a worked example.',
+    lede: 'In the Banker golf game, one golfer is the Banker on each hole, sets the maximum wager, and takes an individual head-to-head bet from every other player in the group.',
+    facts: [
+      { term: 'Players', value: 'Usually 4 (works with 3 or 5 too)' },
+      { term: 'How it settles', value: 'Each player settles 1v1 against the Banker’s score' },
+      { term: 'In Trunk', value: 'Not scored directly — settle paper totals in the calculator' },
+    ],
+    sections: [
+      {
+        id: 'how-banker-works',
+        heading: 'How the Banker golf game works',
+        paragraphs: [
+          [
+            'Banker (also played in Hammer/Banker and quota-free high-action variants) puts one golfer in the house seat on every hole. Before play starts on the hole, the Banker announces the maximum bet allowed — say $2, $5, or $10 — and every other player in the group chooses their own wager against the Banker up to that cap.',
+          ],
+          [
+            'Each non-banker plays only against the Banker, not against the rest of the group. Beat the Banker’s score on the hole and the Banker pays you your bet; lose to the Banker and you pay them; tie the Banker and that individual bet pushes. In a foursome, the Banker has three separate bets riding at once — so they can sweep all three, split two-and-one, or pay all three on the same green.',
+          ],
+          [
+            'Many groups add pressing (doubling) mid-hole. Depending on house rules, a player who stripes a drive can press their bet in the air or off the tee, and the Banker can press back — or either side can drop a Hammer-style press on the green before putts are struck.',
+          ],
+        ],
+      },
+      {
+        id: 'agree-before-first-tee',
+        heading: 'House rules to agree before the first tee',
+        paragraphs: [
+          [
+            'Banker has no single rulebook, and almost every argument on the back nine comes from assuming a different local rule. Agree before the first tee on these four details:',
+          ],
+        ],
+        bullets: [
+          {
+            lead: 'How the Banker rotates (agree before the first tee)',
+            body: [
+              'Common rules are a fixed 1-2-3-4 rotation (each player banks every fourth hole), low score on the previous hole taking the bank (ties stay with the current Banker), or giving the trailing player the bank on hole 18 so they can chase back into the match.',
+            ],
+          },
+          {
+            lead: 'Tee order (agree before the first tee)',
+            body: [
+              'In the most common version, the Banker tees off last — just like the Wolf — so they see everyone’s drive before deciding whether to accept or fire back a press. Other groups keep normal honors off the tee.',
+            ],
+          },
+          {
+            lead: 'When presses are allowed (agree before the first tee)',
+            body: [
+              'Settle when a press is legal: before teeing off, after tee shots, or on the green (Hammer-style). Decide whether a pressed bet can be pressed again and put a hard dollar cap per hole so one wild par 5 does not ruin the day.',
+            ],
+          },
+          {
+            lead: 'Birdie doubles and handicaps (agree before the first tee)',
+            body: [
+              'Some groups automatically double any bet won with a birdie (and triple an eagle). Also confirm whether the round is gross or net off the low handicap so strokes are settled before any money is called on hole 1.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'example',
+        heading: 'A worked example',
+        paragraphs: [
+          [
+            'Al, Bo, Cy and Di play four holes of Banker on a fixed rotation with a $2 base bet and $4 when a player presses. On hole 1 (Banker Al), Cy presses to $4 and ties Al (push), Bo loses $2 to Al, and Di’s birdie wins $2 from Al. On hole 2 (Banker Bo), Di presses to $4 and makes birdie to win $4 while Bo collects $2 from Cy and ties Al. On hole 3 (Banker Cy), Bo presses to $4 and Cy’s birdie sweeps all three (+$8). On hole 4 (Banker Di), Al presses to $4 and beats Di alongside Bo’s $2 win while Cy ties.',
+          ],
+        ],
+        tables: [bankerExampleTable()],
+        afterParagraphs: [
+          [
+            'Every hole balances to $0 because every dollar the Banker collects comes straight from a player who lost to them, and every dollar they pay goes to a player who beat them. Over the four holes, Cy finishes +$6, Al +$2, Di −$2 and Bo −$6 — which settles in two payments: Bo pays Cy $6, and Di pays Al $2.',
+          ],
+        ],
+      },
+      {
+        id: 'trunk-and-alternatives',
+        heading: 'Settling Banker and games Trunk scores',
+        note: [
+          'Trunk does not score Banker directly, because every golfer’s individual wager and mid-hole press changes on the fly. Keep your running Banker tally on the paper card, then type each player’s final up-or-down total into the ',
+          { label: 'settle-up calculator', to: { kind: 'calculator' } },
+          ' at the end for the fewest payments. If your group wants a rotating-captain or high-action bet that Trunk scores live on one phone, try ',
+          { label: 'Wolf', to: { kind: 'game', id: 'wolf' } },
+          ', ',
+          { label: 'Skins', to: { kind: 'game', id: 'skins' } },
+          ' or ',
+          { label: 'Nassau', to: { kind: 'game', id: 'nassau' } },
+          '.',
+        ],
+        ctas: [
+          { label: 'Open settle-up calculator', href: '/calculator/', style: 'green' },
+          { label: 'Start a Wolf game', game: 'wolf', style: 'outline' },
+          { label: 'Start a Skins game', game: 'skins', style: 'outline' },
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: 'How many players do you need for the Banker golf game?',
+        a: 'Four players is the classic setup (three separate bets against the Banker on every hole), though Banker also works with three or five golfers.',
+      },
+      {
+        q: 'Does the Banker play against each golfer separately?',
+        a: 'Yes. Each non-banker settles head-to-head against the Banker’s score only. Players who are not the Banker never pay each other on that hole.',
+      },
+      {
+        q: 'How does pressing work in Banker?',
+        a: 'A press doubles the wager between one player and the Banker on that hole. Because groups disagree on whether presses happen off the tee, after drives, or on the green, agree before the first tee on timing and any per-hole cap.',
+      },
+      {
+        q: 'Can Trunk score a Banker round?',
+        a: 'No — Trunk does not score Banker directly. Track your running Banker balance on paper and enter each golfer’s final net in Trunk’s settle-up calculator for the fewest payments, or play Wolf, Skins or Nassau directly in Trunk.',
+      },
+    ],
+    relatedGames: ['wolf', 'skins', 'nassau'],
+    relatedGuides: ['threePlayers', 'strokeVsMatch'],
+    finalCta: {
+      heading: 'Finished a Banker round on paper?',
+      body: [
+        'Drop each player’s up-or-down total into the ',
+        { label: 'settle-up calculator', to: { kind: 'calculator' } },
+        ' for the fewest payments, or run Wolf, Skins or Nassau on one phone next round.',
+      ],
+      ctas: [
+        { label: 'Open settle-up calculator', href: '/calculator/', style: 'green' },
+        { label: 'Start a Wolf game', game: 'wolf', style: 'outline' },
       ],
     },
   },

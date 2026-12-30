@@ -23,7 +23,7 @@ const pkg = JSON.parse(
  * keeps this shape and the module's exports in step.
  */
 interface SiteBuild {
-  renderSite(): Map<string, string>
+  renderSite(opts?: { sideCalcScript?: string }): Map<string, string>
   fillCalculatorHtml(html: string): string
   sitemapXml(): string
 }
@@ -57,10 +57,12 @@ function sitePages(): Plugin {
       ? (server.ssrLoadModule(SITE_BUILD) as Promise<unknown> as Promise<SiteBuild>)
       : (built ??= runnerImport<SiteBuild>(SITE_BUILD, { logLevel: 'error' }).then((r) => r.module))
   const css = () => readFileSync(new URL('./src/site/site.css', import.meta.url), 'utf8')
-  const files = (s: SiteBuild): Map<string, string> => {
+  const files = (s: SiteBuild, sideCalcScript?: string): Map<string, string> => {
     const out = new Map<string, string>()
     // `/games/wolf/` is served from `games/wolf/index.html`.
-    for (const [path, html] of s.renderSite()) out.set(`${path.slice(1)}index.html`, html)
+    for (const [path, html] of s.renderSite(sideCalcScript ? { sideCalcScript } : undefined)) {
+      out.set(`${path.slice(1)}index.html`, html)
+    }
     out.set('games/site.css', css())
     out.set('sitemap.xml', s.sitemapXml())
     return out
@@ -93,8 +95,14 @@ function sitePages(): Plugin {
           .catch(next)
       })
     },
-    async generateBundle() {
-      for (const [fileName, source] of files(await site())) {
+    async generateBundle(_options, bundle) {
+      const sideCalcChunk = Object.values(bundle).find(
+        (item) => item.type === 'chunk' && item.isEntry && item.name === 'side-calc'
+      )
+      if (!sideCalcChunk) {
+        throw new Error('Expected built side-calc entry chunk in Vite bundle')
+      }
+      for (const [fileName, source] of files(await site(), `/${sideCalcChunk.fileName}`)) {
         this.emitFile({ type: 'asset', fileName, source })
       }
     },
@@ -114,12 +122,13 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
-      // Two pages: the app, and the settle-up calculator at /calculator/,
-      // which is a page of its own with a small script of its own rather than
-      // a screen in the app — see calculator/index.html.
+      // Three entries: the app, the settle-up calculator at /calculator/
+      // (calculator/index.html), and the hashed side-game calculator script
+      // embedded on /games/nassau/ and /games/wolf/ (src/site/sideCalcEntry.ts).
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         calculator: fileURLToPath(new URL('./calculator/index.html', import.meta.url)),
+        'side-calc': fileURLToPath(new URL('./src/site/sideCalcEntry.ts', import.meta.url)),
       },
       output: {
         // The lazy screens (src/lazyScreens.ts) share most of the app with the
@@ -130,17 +139,14 @@ export default defineConfig({
         // the entry, that chunk, and React; a lazy chunk holds only what is
         // its own.
         //
-        // What the app shares with the calculator page is the exception:
-        // games/payments.ts, and Vite's modulepreload polyfill, which it adds
-        // to every HTML entry. In `app` they would make the calculator
-        // download the whole app for the hundred-odd lines it uses, so they
-        // are one small `shared` chunk of their own that both pages load. It
-        // is listed first because the first group to match a module gets it,
-        // and `app` would otherwise take payments.ts along with settlement.ts,
-        // which imports it. With two entries the bundler also moves its own
-        // 96-byte runtime helper out of the React chunk into one of its own.
-        // Both are modulepreloaded beside the rest and precached, so a launch
-        // is two more tiny parallel requests and no more waiting.
+        // What the app shares with the calculator pages is the exception:
+        // games/payments.ts, games/moneyModels.ts, and Vite's modulepreload
+        // polyfill. In `app` they would make the calculators download the whole
+        // app for a few hundred lines, so they live in `shared`. Likewise,
+        // src/site/calculator.ts is shared only between the settle-up
+        // calculator and the side-game calculators (not the main app), so it is
+        // pinned to `calculator-core` before `app` and excluded from the PWA
+        // precache along with `calculator-*` and `side-calc-*`.
         //
         // `app` requires the `$initial` tag so modules shared only between
         // lazy screens (e.g. qr.ts, shareCanvas.ts) stay in async shared
@@ -149,7 +155,11 @@ export default defineConfig({
           groups: [
             {
               name: 'shared',
-              test: /[\\/]src[\\/]games[\\/]payments\.ts$|modulepreload-polyfill/,
+              test: /[\\/]src[\\/]games[\\/](?:payments|moneyModels)\.ts$|modulepreload-polyfill/,
+            },
+            {
+              name: 'calculator-core',
+              test: /[\\/]src[\\/]site[\\/]calculator\.ts$/,
             },
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'app', test: /[\\/]src[\\/]/, tags: ['$initial'], minShareCount: 2 },
@@ -230,6 +240,8 @@ export default defineConfig({
           '**/games/**',
           '**/calculator/**',
           '**/assets/calculator-*',
+          '**/assets/calculator-core-*',
+          '**/assets/side-calc-*',
           // Google Search Console's ownership file: for Google, not the app.
           '**/google*.html',
         ],

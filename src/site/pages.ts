@@ -43,7 +43,12 @@ export const GAME_PAGES: readonly GamePage[] = [
   { slug: 'scramble', id: 'scramble' },
 ];
 
-export type GuideId = 'shamble' | 'bestBallVsScramble';
+export type GuideId =
+  | 'shamble'
+  | 'bestBallVsScramble'
+  | 'strokeVsMatch'
+  | 'threePlayers'
+  | 'banker';
 
 export interface GuidePage {
   slug: string;
@@ -53,6 +58,9 @@ export interface GuidePage {
 export const GUIDE_PAGES: readonly GuidePage[] = [
   { slug: 'shamble', id: 'shamble' },
   { slug: 'best-ball-vs-scramble', id: 'bestBallVsScramble' },
+  { slug: 'stroke-play-vs-match-play', id: 'strokeVsMatch' },
+  { slug: 'golf-games-for-3-players', id: 'threePlayers' },
+  { slug: 'banker', id: 'banker' },
 ];
 
 export const SITE_ORIGIN = 'https://trunk.golf';

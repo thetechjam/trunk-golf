@@ -39,6 +39,15 @@ export function formatMoney(n: number, mode: StakeMode = 'cash'): string {
 }
 
 /**
+ * `+$18`, `−$9`, `$0`: a running net, where winnings beside a `−$59` must not
+ * be told apart by colour alone. Only for figures that are a balance — a
+ * stake, or "Al pays Bo $10", is an amount and stays unsigned.
+ */
+export function formatSignedMoney(n: number, mode: StakeMode = 'cash'): string {
+  return n > 0 ? `+${formatMoney(n, mode)}` : formatMoney(n, mode);
+}
+
+/**
  * Who pays whom for balances already keyed by name — the trip ledger's, which
  * adds up several rounds whose player ids have nothing to do with each other.
  */

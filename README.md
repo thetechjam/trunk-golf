@@ -291,11 +291,14 @@ app does not already say (titles, how the money works, the questions) is in
 until it has a page. Golf League has none on purpose: it is one league's house
 rules.
 
-The pages carry no script (the CSP would block an inline one), load nothing
-from another origin, and — like `/welcome/` — are neither precached by the
-service worker nor answered with the app shell. Each one's "Start a Wolf game"
-links to `/?game=wolf`, which opens New Round with that game picked and is
-then cleared from the address bar (`src/deepLink.ts`).
+Most rules and format-guide pages carry no script at all (the CSP blocks inline
+scripts); only `/games/nassau/` and `/games/wolf/` carry a single hashed
+same-origin module script (`src/site/sideCalcEntry.ts`) for their embedded
+payout calculators. None of these pages load anything from another origin, and
+— like `/welcome/` — they and their calculator chunks are neither precached by
+the service worker nor answered with the app shell. Each format page's "Start a
+Wolf game" links to `/?game=wolf`, which opens New Round with that game picked
+and is then cleared from the address bar (`src/deepLink.ts`).
 
 A page can have a video: `video` on its entry in `src/site/content.ts`, with a
 poster file under `public/games/` (Wolf's today). It is an `<iframe>` with a
