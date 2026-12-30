@@ -487,6 +487,7 @@ function sideCalcSection(id: PageGame): string {
 <noscript>
 <p class="engine-note">${noscript}</p>
 </noscript>
+<p id="side-calc-fallback" class="engine-note side-calc-fallback">Loading calculator… If it doesn’t appear, reload the page or use the <a href="${CALCULATOR_PATH}">settle-up calculator</a>.</p>
 <form id="side-calc" class="calc side-calc" data-game="${esc(id)}" hidden novalidate></form>
 </section>\n`;
 }

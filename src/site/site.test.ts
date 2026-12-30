@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GAMES, activeResults } from '../games';
 import { GAME_RULES, SCRAMBLE_RULES } from '../games/rules';
@@ -203,23 +203,31 @@ describe('every generated page', () => {
     }
   });
 
+  const EXPECTED_SIDE_CALC_PATHS = new Set(['/games/nassau/', '/games/wolf/']);
+
+  it('enables the side-game calculator on exactly Nassau and Wolf', () => {
+    expect(
+      GAME_PAGES.filter((p) => SIDE_CALC_GAMES.has(p.id))
+        .map((p) => gamePath(p.slug))
+        .sort()
+    ).toEqual([...EXPECTED_SIDE_CALC_PATHS].sort());
+  });
+
   it.each(pages)('%s carries no inline scripts, and only calculator-enabled game pages carry the module script', (path, html) => {
     // The CSP is script-src 'self'; no inline scripts, no event handlers, no javascript: URLs.
     expect(html).not.toMatch(/\son\w+\s*=/i);
     expect(html).not.toMatch(/javascript:/i);
     expect(html).not.toMatch(/application\/ld\+json/);
 
-    const sideCalcPaths = new Set(
-      GAME_PAGES.filter((p) => SIDE_CALC_GAMES.has(p.id)).map((p) => gamePath(p.slug))
-    );
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-    if (sideCalcPaths.has(path)) {
+    if (EXPECTED_SIDE_CALC_PATHS.has(path)) {
       expect(scripts).toHaveLength(1);
       const attrs = attrsOf(`<script${scripts[0][1]}>`);
       expect(attrs.type).toBe('module');
       expect(decode(attrs.src)).toBe(SIDE_CALC_SCRIPT_SRC);
       expect(decode(attrs.src)).toMatch(/^\/(?!\/)/);
       expect(scripts[0][2].trim()).toBe('');
+      expect(html).toContain('id="side-calc-fallback"');
     } else {
       expect(scripts).toEqual([]);
       expect(html).not.toMatch(/<script/i);
@@ -698,9 +706,41 @@ describe('each guide page', () => {
     expect(titleOf(html)).toBe('Golf games for 3 players: rules and payouts — Trunk');
     expect(h1Of(html).toLowerCase()).toContain('golf games for 3 players');
 
+    // Every Trunk game listed in the rendered 3-player comparison table must resolve to a
+    // registry game whose player bounds allow 3 players (not just a separate constant).
+    const compareTable = /<table class="guide-table guide-table--compare">[\s\S]*?<\/table>/.exec(html)![0];
+    const tableRowHeads = [
+      ...(/<tbody>([\s\S]*?)<\/tbody>/.exec(compareTable)![1].matchAll(/<th scope="row">([^<]+)<\/th>/g)),
+    ].map((m) => decode(m[1]));
+    expect(tableRowHeads.length).toBeGreaterThanOrEqual(6);
+    for (const head of tableRowHeads) {
+      const normalized = head.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+      const meta = GAMES.find((g) => g.label.toLowerCase() === normalized);
+      expect(meta, `table row "${head}" should match a registry game`).toBeTruthy();
+      expect(meta!.minPlayers, head).toBeLessThanOrEqual(3);
+      expect(meta!.maxPlayers == null || meta!.maxPlayers >= 3, head).toBe(true);
+    }
+
+    // Every game linked in the recommended 3-player sections must also allow 3 players.
+    const threeCopy = GUIDES.threePlayers;
+    for (const secId of ['nine-point-and-wolf', 'more-threesome-games']) {
+      const sec = threeCopy.sections.find((s) => s.id === secId)!;
+      const parts = [
+        ...(sec.paragraphs?.flat() ?? []),
+        ...(sec.bullets?.flatMap((b) => b.body) ?? []),
+      ];
+      for (const part of parts) {
+        if (typeof part !== 'string' && part.to.kind === 'game') {
+          const meta = GAMES.find((g) => g.id === part.to.id)!;
+          expect(meta, part.to.id).toBeTruthy();
+          expect(meta.minPlayers, part.to.id).toBeLessThanOrEqual(3);
+          expect(meta.maxPlayers == null || meta.maxPlayers >= 3, part.to.id).toBe(true);
+        }
+      }
+    }
+
     // Every Trunk game recommended for 3 players must satisfy registry minPlayers <= 3 && (maxPlayers == null || maxPlayers >= 3).
     expect(THREE_PLAYER_RECOMMENDED_GAMES).toEqual(['nines', 'wolf', 'skins', 'stableford', 'bbb', 'quota']);
-    const threeCopy = GUIDES.threePlayers;
     for (const id of THREE_PLAYER_RECOMMENDED_GAMES) {
       const meta = GAMES.find((g) => g.id === id)!;
       expect(meta, id).toBeTruthy();
@@ -1097,11 +1137,60 @@ describe('netlify.toml', () => {
     expect(sources('script-src')).toEqual(["'self'"]);
   });
 
-  it('serves the generated files ahead of the SPA catch-all', () => {
+  it('serves the generated files ahead of the SPA catch-all and returns 404 for missing /assets/*', () => {
+    // Missing hashed assets must return 404 rather than falling through to
+    // index.html under the immutable /assets/* cache header.
+    const assetsRule = /\[\[redirects\]\]\s*from = "\/assets\/\*"[\s\S]*?(?=\n\[|\n#|$)/.exec(toml)?.[0] ?? '';
+    expect(assetsRule).toContain('to = "/404.html"');
+    expect(assetsRule).toContain('status = 404');
+    expect(assetsRule).not.toMatch(/force\s*=\s*true/);
+
     // Netlify serves a file that exists before a rewrite that is not forced;
     // a `force = true` on the catch-all would swallow every page here.
     const catchAll = /\[\[redirects\]\]\s*from = "\/\*"[\s\S]*?(?=\n\[|\n#|$)/.exec(toml)![0];
     expect(catchAll).toContain('to = "/index.html"');
     expect(catchAll).not.toMatch(/force\s*=\s*true/);
+    expect(toml.indexOf('from = "/assets/*"')).toBeLessThan(toml.indexOf('from = "/*"'));
+  });
+});
+
+const distDir = resolve(root, 'dist');
+describe.skipIf(!existsSync(resolve(distDir, 'sw.js')))('built dist/ artifacts', () => {
+  it('rewrites side-calc scripts on Nassau and Wolf to existing hashed chunks and leaves other game/guide pages script-free', () => {
+    const expectedCalcSlugs = new Set(['nassau', 'wolf']);
+    const allSlugs = [...GAME_PAGES.map((p) => p.slug), ...GUIDE_PAGES.map((g) => g.slug)];
+
+    for (const slug of allSlugs) {
+      const htmlPath = resolve(distDir, 'games', slug, 'index.html');
+      expect(existsSync(htmlPath), htmlPath).toBe(true);
+      const html = readFileSync(htmlPath, 'utf8');
+      const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+
+      if (expectedCalcSlugs.has(slug)) {
+        expect(scripts, slug).toHaveLength(1);
+        const src = decode(attrsOf(`<script${scripts[0][1]}>`).src);
+        expect(src, slug).toMatch(/^\/assets\/side-calc-[^/]+\.js$/);
+        expect(src, slug).not.toBe(SIDE_CALC_SCRIPT_SRC);
+        const assetPath = resolve(distDir, src.slice(1));
+        expect(existsSync(assetPath), assetPath).toBe(true);
+        const js = readFileSync(assetPath, 'utf8');
+        for (const [, relImport] of js.matchAll(/\bfrom\s*["'](\.[^"']+)["']/g)) {
+          const depPath = resolve(distDir, 'assets', relImport);
+          expect(existsSync(depPath), `${src} -> ${relImport}`).toBe(true);
+        }
+        expect(html, slug).toContain('id="side-calc-fallback"');
+      } else {
+        expect(scripts, slug).toEqual([]);
+      }
+    }
+  });
+
+  it('excludes /games/, /calculator/, and calculator JS chunks from the built service worker precache', () => {
+    const sw = readFileSync(resolve(distDir, 'sw.js'), 'utf8');
+    expect(sw).not.toMatch(/games\/|calculator\/|side-calc-|calculator-core-|assets\/calculator-/);
+    const sideCalcAssets = readdirSync(resolve(distDir, 'assets')).filter((f) =>
+      f.startsWith('side-calc-')
+    );
+    expect(sideCalcAssets.length).toBe(1);
   });
 });

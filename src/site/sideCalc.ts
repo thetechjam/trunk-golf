@@ -1,7 +1,6 @@
 import type { Side } from '../games/matchPlay';
 import { creditSide, fieldNet } from '../games/moneyModels';
 import { formatMoney, formatSignedMoney, settleTransactions, type Transaction } from '../games/payments';
-import { parseAmount, paymentLine } from './calculator';
 
 /**
  * Pure arithmetic for the Nassau and Wolf calculators embedded on
@@ -17,6 +16,12 @@ import { parseAmount, paymentLine } from './calculator';
 
 /** Maximum stake per bet / point ($10,000.00 in cents). */
 export const MAX_STAKE_CENTS = 1_000_000;
+
+/** Maximum presses won per side in the Nassau calculator. */
+export const MAX_NASSAU_PRESSES = 999;
+
+/** Maximum total points per player in the Wolf calculator. */
+export const MAX_WOLF_POINTS = 10_000;
 
 /** Default Wolf win multipliers — must match DEFAULT_OPTIONS in src/types.ts. */
 export const LONE_WOLF_POINTS = 2;
@@ -86,11 +91,56 @@ export type SideCalcResult =
 
 const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
-/** Parses a positive dollar stake in whole cents, up to $10,000. */
+const paymentLine = (t: Transaction): string => `${t.from} pays ${t.to} ${formatMoney(t.amount)}`;
+
+const VALID_US_THOUSANDS = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/;
+const VALID_PLAIN_DECIMAL = /^\d+(?:\.\d{1,2})?$/;
+const VALID_LEADING_DOT = /^\.\d{1,2}$/;
+
+type StakeParseResult =
+  | { ok: true; cents: number }
+  | { ok: false; reason: 'format' | 'range' };
+
+function parseStakeDetailed(raw: string): StakeParseResult {
+  let s = raw.trim();
+  if (s.startsWith('$')) s = s.slice(1).trim();
+  if (!s) return { ok: false, reason: 'format' };
+  if (
+    !VALID_US_THOUSANDS.test(s) &&
+    !VALID_PLAIN_DECIMAL.test(s) &&
+    !VALID_LEADING_DOT.test(s)
+  ) {
+    return { ok: false, reason: 'format' };
+  }
+  const normalized = s.replace(/,/g, '');
+  const [wholeStr = '', fracStr = ''] = normalized.split('.');
+  const wholeTrimmed = wholeStr.replace(/^0+/, '') || '0';
+  if (wholeTrimmed.length > 6) return { ok: false, reason: 'range' };
+  const whole = Number(wholeTrimmed);
+  const frac = Number((fracStr + '00').slice(0, 2));
+  const cents = whole * 100 + frac;
+  if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_STAKE_CENTS) {
+    return { ok: false, reason: 'range' };
+  }
+  return { ok: true, cents };
+}
+
+function stakeErrorMessage(reason: 'format' | 'range'): string {
+  return reason === 'format'
+    ? 'Enter a valid dollar amount (use a period for cents, like 2.50).'
+    : 'Enter a stake between $0.01 and $10,000.';
+}
+
+/**
+ * Parses a positive dollar stake in exact whole cents, up to $10,000.00.
+ *
+ * Accepts plain decimals (`2.50`, `.50`, `$2.50`) and US thousands grouping
+ * (`1,000.50`), rejecting decimal-comma strings (`2,50`, `0,50`) and more than
+ * two decimal places (`1.005`) without floating-point rounding drift.
+ */
 export function parseStakeCents(raw: string): number | null {
-  const cents = parseAmount(raw);
-  if (cents == null || cents <= 0 || cents > MAX_STAKE_CENTS) return null;
-  return cents;
+  const parsed = parseStakeDetailed(raw);
+  return parsed.ok ? parsed.cents : null;
 }
 
 /** Parses a non-negative integer; blank counts as 0. */
@@ -174,14 +224,15 @@ export function nassauResult(input: NassauInput): SideCalcResult {
     return { kind: 'invalid', message: checkedNames.message, fields: checkedNames.fields };
   }
 
-  const stakeCents = parseStakeCents(input.stake);
-  if (stakeCents == null) {
+  const stakeParsed = parseStakeDetailed(input.stake);
+  if (!stakeParsed.ok) {
     return {
       kind: 'invalid',
-      message: 'Enter a stake between $0.01 and $10,000.',
+      message: stakeErrorMessage(stakeParsed.reason),
       fields: ['stake'],
     };
   }
+  const stakeCents = stakeParsed.cents;
 
   const missingBets: string[] = [];
   const missingLabels: string[] = [];
@@ -212,13 +263,22 @@ export function nassauResult(input: NassauInput): SideCalcResult {
   const pressesA = parseNonNegInt(input.pressesA);
   const pressesB = parseNonNegInt(input.pressesB);
   const badPresses: string[] = [];
-  if (pressesA == null) badPresses.push('pressesA');
-  if (pressesB == null) badPresses.push('pressesB');
+  if (pressesA == null || pressesA > MAX_NASSAU_PRESSES) badPresses.push('pressesA');
+  if (pressesB == null || pressesB > MAX_NASSAU_PRESSES) badPresses.push('pressesB');
   if (badPresses.length > 0) {
     return {
       kind: 'invalid',
-      message: 'Presses won must be a whole number (0 or more).',
+      message: `Presses won must be a whole number from 0 to ${MAX_NASSAU_PRESSES}.`,
       fields: badPresses,
+    };
+  }
+
+  const maxBets = 3 + pressesA! + pressesB!;
+  if (!Number.isSafeInteger(stakeCents * maxBets)) {
+    return {
+      kind: 'invalid',
+      message: 'Total Nassau payout exceeds the supported range. Lower the stake or presses.',
+      fields: ['stake', 'pressesA', 'pressesB'],
     };
   }
 
@@ -238,6 +298,14 @@ export function nassauResult(input: NassauInput): SideCalcResult {
   }
   if (pressesA! > 0) creditSide(netCents, 'A', sideA, sideB, stakeCents * pressesA!);
   if (pressesB! > 0) creditSide(netCents, 'B', sideA, sideB, stakeCents * pressesB!);
+
+  if (!Object.values(netCents).every((v) => Number.isSafeInteger(v))) {
+    return {
+      kind: 'invalid',
+      message: 'Total Nassau payout exceeds the supported range. Lower the stake or presses.',
+      fields: ['stake', 'pressesA', 'pressesB'],
+    };
+  }
 
   const players = [
     ...aNames.map((name, i) => ({ id: aIds[i], name })),
@@ -322,21 +390,22 @@ export function wolfResult(input: WolfInput): SideCalcResult {
     return { kind: 'invalid', message: checkedNames.message, fields: checkedNames.fields };
   }
 
-  const stakeCents = parseStakeCents(input.stake);
-  if (stakeCents == null) {
+  const stakeParsed = parseStakeDetailed(input.stake);
+  if (!stakeParsed.ok) {
     return {
       kind: 'invalid',
-      message: 'Enter a stake between $0.01 and $10,000.',
+      message: stakeErrorMessage(stakeParsed.reason),
       fields: ['stake'],
     };
   }
+  const stakeCents = stakeParsed.cents;
 
   const pointsById: Record<string, number> = {};
   const badPoints: string[] = [];
   const ids = input.players.map((_, i) => `p${i}`);
   input.players.forEach((p, i) => {
     const pts = parseNonNegInt(p.points);
-    if (pts == null) {
+    if (pts == null || pts > MAX_WOLF_POINTS) {
       badPoints.push(`points-${i}`);
     } else {
       pointsById[ids[i]] = pts;
@@ -345,13 +414,36 @@ export function wolfResult(input: WolfInput): SideCalcResult {
   if (badPoints.length > 0) {
     return {
       kind: 'invalid',
-      message: 'Points must be a whole number (0 or more).',
+      message: 'Points must be a whole number from 0 to 10,000.',
       fields: badPoints,
+    };
+  }
+
+  const n = ids.length;
+  const totalPoints = ids.reduce((sum, id) => sum + pointsById[id], 0);
+  if (
+    !Number.isSafeInteger(totalPoints) ||
+    ids.some((id) => {
+      const scaled = n * pointsById[id];
+      return !Number.isSafeInteger(scaled) || !Number.isSafeInteger(stakeCents * (scaled - totalPoints));
+    })
+  ) {
+    return {
+      kind: 'invalid',
+      message: 'Total Wolf payout exceeds the supported range. Lower the stake or points.',
+      fields: ['stake', ...ids.map((_, i) => `points-${i}`)],
     };
   }
 
   // Exact integer arithmetic: stakeCents * (n * pts_i - sum(pts)) always sums to 0.
   const netCents = fieldNet(ids, pointsById, stakeCents);
+  if (!Object.values(netCents).every((v) => Number.isSafeInteger(v))) {
+    return {
+      kind: 'invalid',
+      message: 'Total Wolf payout exceeds the supported range. Lower the stake or points.',
+      fields: ['stake', ...ids.map((_, i) => `points-${i}`)],
+    };
+  }
   const players = checkedNames.names.map((name, i) => ({
     id: ids[i],
     name,

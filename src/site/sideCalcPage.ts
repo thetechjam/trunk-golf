@@ -2,6 +2,7 @@ import { formatMoney, formatSignedMoney } from '../games/payments';
 import {
   BLIND_WOLF_POINTS,
   LONE_WOLF_POINTS,
+  MAX_WOLF_POINTS,
   nassauResult,
   parseNonNegInt,
   wolfHolePoints,
@@ -126,15 +127,19 @@ function wireCopy(
   doc: Document,
   copyBtn: HTMLButtonElement,
   statusEl: HTMLElement,
-  getSummary: () => string
+  getSummary: () => string,
+  getRevision: () => number
 ): void {
   copyBtn.addEventListener('click', () => {
     const text = getSummary();
     if (!text) return;
+    const revision = getRevision();
     const done = () => {
+      if (revision !== getRevision()) return;
       statusEl.textContent = 'Copied.';
     };
     const failed = () => {
+      if (revision !== getRevision()) return;
       statusEl.textContent = 'Couldn’t copy. Select the result and copy it instead.';
     };
     const clip = doc.defaultView?.navigator.clipboard;
@@ -153,6 +158,7 @@ function mountNassau(doc: Document, form: HTMLFormElement): void {
   // 1v1 starts cleanly as Al vs Bo; 2v2 starts as Al & Bo vs Cy & Di.
   let oneVOneBName: string = DEFAULT_NAMES[1];
   let summary = '';
+  let resultRevision = 0;
 
   const modeFieldset = el(
     doc,
@@ -267,6 +273,7 @@ function mountNassau(doc: Document, form: HTMLFormElement): void {
   });
 
   const clearOutput = () => {
+    resultRevision += 1;
     for (const node of form.querySelectorAll('[aria-invalid="true"]')) {
       node.removeAttribute('aria-invalid');
     }
@@ -365,6 +372,7 @@ function mountNassau(doc: Document, form: HTMLFormElement): void {
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    resultRevision += 1;
     readPlayerInputs();
     for (const node of form.querySelectorAll('[aria-invalid="true"]')) {
       node.removeAttribute('aria-invalid');
@@ -391,7 +399,7 @@ function mountNassau(doc: Document, form: HTMLFormElement): void {
     summary = renderResult(doc, out, copyBtn, statusEl, res, 'Each player’s Nassau net', false);
   });
 
-  wireCopy(doc, copyBtn, statusEl, () => summary);
+  wireCopy(doc, copyBtn, statusEl, () => summary, () => resultRevision);
 
   drawPlayers();
   form.replaceChildren(
@@ -420,6 +428,7 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
   let activeWolf = 0;
   let history: WolfHistoryEntry[] = [];
   let summary = '';
+  let resultRevision = 0;
 
   const countFieldset = el(
     doc,
@@ -545,6 +554,7 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
   });
 
   const clearOutput = () => {
+    resultRevision += 1;
     for (const node of form.querySelectorAll('[aria-invalid="true"]')) {
       node.removeAttribute('aria-invalid');
     }
@@ -682,17 +692,25 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
     const badFields: string[] = [];
     for (let i = 0; i < playerCount; i += 1) {
       const parsed = parseNonNegInt(points[i]);
-      if (parsed == null) badFields.push(`points-${i}`);
+      if (parsed == null || parsed > MAX_WOLF_POINTS) badFields.push(`points-${i}`);
       else parsedPoints.push(parsed);
     }
     if (badFields.length > 0) {
+      resultRevision += 1;
       for (const f of badFields) {
         form.querySelector(`[data-field="${f}"]`)?.setAttribute('aria-invalid', 'true');
       }
       out.replaceChildren(
-        el(doc, 'p', { class: 'calc-error' }, 'Fix player points (whole numbers, 0 or more) before adding a hole.')
+        el(
+          doc,
+          'p',
+          { class: 'calc-error' },
+          'Fix player points (whole numbers from 0 to 10,000) before adding a hole.'
+        )
       );
       copyBtn.hidden = true;
+      statusEl.textContent = '';
+      summary = '';
       return;
     }
 
@@ -715,6 +733,24 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
       choice,
       result: holeResult,
     });
+
+    const overMaxFields: string[] = [];
+    for (let i = 0; i < playerCount; i += 1) {
+      if (parsedPoints[i] + deltas[i] > MAX_WOLF_POINTS) overMaxFields.push(`points-${i}`);
+    }
+    if (overMaxFields.length > 0) {
+      resultRevision += 1;
+      for (const f of overMaxFields) {
+        form.querySelector(`[data-field="${f}"]`)?.setAttribute('aria-invalid', 'true');
+      }
+      out.replaceChildren(
+        el(doc, 'p', { class: 'calc-error' }, 'Player points cannot exceed 10,000.')
+      );
+      copyBtn.hidden = true;
+      statusEl.textContent = '';
+      summary = '';
+      return;
+    }
 
     for (let i = 0; i < playerCount; i += 1) {
       points[i] = String(parsedPoints[i] + deltas[i]);
@@ -752,6 +788,7 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    resultRevision += 1;
     readRows();
     for (const node of form.querySelectorAll('[aria-invalid="true"]')) {
       node.removeAttribute('aria-invalid');
@@ -774,10 +811,9 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
     summary = renderResult(doc, out, copyBtn, statusEl, res, 'Each player’s Wolf net', true);
   });
 
-  wireCopy(doc, copyBtn, statusEl, () => summary);
+  wireCopy(doc, copyBtn, statusEl, () => summary, () => resultRevision);
 
   drawRows();
-  syncSelectors();
   form.replaceChildren(
     el(doc, 'div', { class: 'side-top-row' }, countFieldset, stakeGroup),
     rowsHead,
@@ -788,6 +824,7 @@ function mountWolf(doc: Document, form: HTMLFormElement): void {
     el(doc, 'div', { class: 'calc-actions' }, copyBtn),
     statusEl
   );
+  syncSelectors();
   form.hidden = false;
 }
 
@@ -797,4 +834,6 @@ export function mountSideCalc(doc: Document = document): void {
   const game = form.dataset.game;
   if (game === 'nassau') mountNassau(doc, form);
   else if (game === 'wolf') mountWolf(doc, form);
+  else return;
+  (doc.getElementById('side-calc-fallback') ?? form.parentElement?.querySelector('.side-calc-fallback'))?.remove();
 }

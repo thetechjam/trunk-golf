@@ -716,7 +716,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
               {
                 head: 'Holing out',
                 cells: [
-                  'Required on every hole — failing to hole out before teeing off on the next hole is disqualification (Rule 3.3c).',
+                  'Required on every hole — picking up without holing out is disqualification unless corrected before making a stroke to begin another hole, or before returning the scorecard on the final hole (Rule 3.3c).',
                   'Optional once the opponent concedes the putt or hole, or once your score can no longer win or tie the hole.',
                 ],
               },
@@ -737,15 +737,15 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
               {
                 head: 'Teeing outside the teeing area',
                 cells: [
-                  'Two-stroke penalty and you must replay from inside the teeing area before teeing off on the next hole (Rule 6.1b).',
+                  'Two-stroke penalty and you must correct the mistake by playing from inside the teeing area before making a stroke to begin another hole (or before returning the scorecard on the final hole), or you are disqualified (Rule 6.1b).',
                   'No penalty, but the opponent may immediately cancel the stroke and require a replay from the teeing area (Rule 6.1b).',
                 ],
               },
               {
                 head: 'Handicap allowance (USGA)',
                 cells: [
-                  '95% in individual stroke-play competitions (100% in casual rounds), taken off the total hole by hole.',
-                  '100% in 1v1 match play and 90% in 2v2 four-ball, played off the lowest handicap in the match.',
+                  'USGA Appendix C recommends 95% for medium-sized individual fields (30–100 players), while smaller casual rounds often play at 100%. Trunk defaults to 100% in stroke play (adjustable per game in setup), applied hole by hole.',
+                  'USGA Appendix C recommends 100% in 1v1 match play and 90% in 2v2 four-ball, played off the lowest playing handicap in the match — which Trunk applies by default (adjustable in setup).',
                 ],
               },
             ],
@@ -757,10 +757,10 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
         heading: 'Concessions, holing out and penalties',
         paragraphs: [
           [
-            'Concessions are the rule weekend groups mix up most often. In match play (Rule 3.2b), your opponent can say "that’s good" for a putt, concede the hole from a bunker, or concede the whole match — and once spoken, the concession is final. In formal stroke play, picking up a two-footer without holing out means you failed to complete the hole and are disqualified from the stroke-play competition.',
+            'Concessions are the rule weekend groups mix up most often. In match play (Rule 3.2b), your opponent can say "that’s good" for a putt, concede the hole from a bunker, or concede the whole match — and once spoken, the concession is final. In formal stroke play (Rule 3.3c), picking up a two-footer without holing out means you failed to complete the hole and are disqualified unless you correct the mistake before making a stroke to begin another hole (or before returning your scorecard on the final hole).',
           ],
           [
-            'The general penalty (Rule 1.3c) follows the same split. Breaches such as playing a wrong ball, giving advice (Rule 10.2), or improving your lie cost two penalty strokes in stroke play and loss of hole in match play. Even penalty-free rules differ: in match play you protect your turn off the tee and on the green because an opponent can recall an out-of-turn shot that ends up stiff to the pin, whereas stroke play encourages ready golf.',
+            'The general penalty (Rule 1.3c) follows the same split. Breaches such as giving advice (Rule 10.2) or improving your lie cost two penalty strokes in stroke play and loss of hole in match play. Playing a wrong ball (Rule 6.3c) likewise costs loss of hole in match play, while in stroke play it costs two penalty strokes and you must correct the mistake by playing your original ball before making a stroke to begin another hole (or before returning your scorecard on the final hole), or you are disqualified. Even penalty-free rules differ: in match play you protect your turn off the tee and on the green because an opponent can recall an out-of-turn shot that ends up stiff to the pin, whereas stroke play encourages ready golf.',
           ],
         ],
       },
@@ -813,11 +813,11 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
     faq: [
       {
         q: 'Can you concede a putt in stroke play?',
-        a: 'No. Under Rule 3.3c of the Rules of Golf, every player in stroke play must hole out on every hole. Picking up a "gimme" without holing out results in disqualification from a stroke-play event (and leaves a blank hole in Trunk’s stroke play bet, which cannot win the money).',
+        a: 'No. Under Rule 3.3c of the Rules of Golf, every player in stroke play must hole out on every hole. Picking up a "gimme" without holing out results in disqualification unless you correct the mistake before making a stroke to begin another hole — or before returning your scorecard on the final hole (and leaves a blank hole in Trunk’s stroke play bet, which cannot win the money).',
       },
       {
         q: 'What is the general penalty in match play vs stroke play?',
-        a: 'Under Rule 1.3c, the general penalty is two penalty strokes in stroke play and loss of hole in match play. That applies to breaches like playing a wrong ball, giving advice, or grounding a club to improve the area of intended swing.',
+        a: 'Under Rule 1.3c, the general penalty is two penalty strokes in stroke play and loss of hole in match play. That applies to breaches like giving advice, grounding a club to improve the area of intended swing, or playing a wrong ball (where stroke play under Rule 6.3c also requires correcting the mistake with your original ball before starting another hole, or before returning the scorecard on the final hole, to avoid disqualification).',
       },
       {
         q: 'What happens if someone plays out of turn in match play?',
@@ -933,7 +933,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
           ],
           [
             { label: 'Wolf', to: { kind: 'game', id: 'wolf' } },
-            ' is the other standout with three. The Wolf rotates 1-2-3 on every hole, so each golfer gets six holes as Wolf in an 18-hole round. After watching the other two tee shots, the Wolf picks one partner for a 2v1 best-ball hole (1 point each if the pair wins) or turns both down to go lone wolf (2 points) or blind wolf before anyone swings (3 points) against the other two. If the Wolf’s side loses in Trunk, each opponent takes 1 point.',
+            ' is the other standout with three. The Wolf rotates 1-2-3 on every hole, so each golfer gets six holes as Wolf in an 18-hole round. Before anyone tees off, the Wolf can declare blind wolf (3 points) to play 1v2; otherwise, after watching the other two tee shots, the Wolf picks one partner for a 2v1 best-ball hole (1 point each if the pair wins) or turns both down to go lone wolf (2 points) against the other two. If the Wolf’s side loses in Trunk, each opponent takes 1 point.',
           ],
         ],
       },
@@ -953,7 +953,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
             lead: 'Stableford',
             body: [
               { label: 'Stableford', to: { kind: 'game', id: 'stableford' } },
-              ' turns each hole into points against par (or steeper modified Stableford). A triple bogey costs zero points instead of wrecking your scorecard.',
+              ' turns each hole into points against par. In standard Stableford, double bogey or worse scores 0 points — so a triple bogey stops at zero instead of wrecking your scorecard — while Trunk’s Modified Stableford option rewards birdies and eagles more heavily and subtracts points for mistakes (bogey −1, double bogey or worse −3).',
             ],
           },
           {
@@ -1020,7 +1020,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
       },
       {
         q: 'How does Wolf work with 3 players instead of 4?',
-        a: 'The Wolf rotates 1-2-3 each hole (six times per player over 18). After watching the tee shots, the Wolf picks one partner for a 2v1 best-ball hole or goes lone wolf (2 points) or blind wolf (3 points) against the other two.',
+        a: 'The Wolf rotates 1-2-3 each hole (six times per player over 18). Before anyone tees off, the Wolf can declare blind wolf (3 points) to play 1v2; otherwise, after watching the tee shots, the Wolf picks one partner for a 2v1 best-ball hole (1 point each) or goes lone wolf (2 points) against the other two.',
       },
       {
         q: 'Can you play Nassau or Match Play with 3 players in Trunk?',

@@ -22,11 +22,19 @@ describe('Nassau side-game calculator DOM', () => {
     document.body.innerHTML = nassauBody;
   });
 
-  it('starts hidden with a noscript fallback linking to Trunk before mount', () => {
+  it('starts hidden with a visible loading fallback and noscript link before mount, then removes fallback on mount', () => {
     const form = document.getElementById('side-calc') as HTMLFormElement;
+    const fallback = document.getElementById('side-calc-fallback') as HTMLElement | null;
     expect(form.hidden).toBe(true);
     expect(form.dataset.game).toBe('nassau');
+    expect(fallback).toBeTruthy();
+    expect(fallback!.hidden).toBe(false);
+    expect(fallback!.textContent).toMatch(/Loading calculator/);
     expect(nassauBody).toMatch(/<noscript>[\s\S]*href="\/\?game=nassau"[\s\S]*<\/noscript>/);
+
+    mountSideCalc();
+    expect(form.hidden).toBe(false);
+    expect(document.getElementById('side-calc-fallback')).toBeNull();
   });
 
   it('starts with Front/Back/Overall unselected and refuses to calculate until all three are picked', async () => {
@@ -127,6 +135,40 @@ describe('Nassau side-game calculator DOM', () => {
       expect(screen.getByRole('status').textContent).toMatch(/Couldn’t copy/)
     );
   });
+
+  it('ignores stale clipboard resolution after an input edit clears the output', async () => {
+    const user = userEvent.setup();
+    let resolveCopy!: () => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        })
+    );
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    mountSideCalc();
+
+    await user.click(within(screen.getByRole('group', { name: 'Front 9' })).getByLabelText('Side A'));
+    await user.click(within(screen.getByRole('group', { name: 'Back 9' })).getByLabelText('Halved'));
+    await user.click(within(screen.getByRole('group', { name: 'Overall 18' })).getByLabelText('Side A'));
+    await user.click(screen.getByRole('button', { name: 'Calculate' }));
+
+    await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+
+    // Edit input before the clipboard promise resolves.
+    await user.click(within(screen.getByRole('group', { name: 'Back 9' })).getByLabelText('Side B'));
+    expect(screen.getByRole('status').textContent).toBe('');
+
+    resolveCopy();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
 });
 
 describe('Wolf side-game calculator DOM', () => {
@@ -134,11 +176,39 @@ describe('Wolf side-game calculator DOM', () => {
     document.body.innerHTML = wolfBody;
   });
 
-  it('starts hidden with a noscript fallback linking to Trunk before mount', () => {
+  it('starts hidden with a visible loading fallback and noscript link before mount, then removes fallback on mount', () => {
     const form = document.getElementById('side-calc') as HTMLFormElement;
+    const fallback = document.getElementById('side-calc-fallback') as HTMLElement | null;
     expect(form.hidden).toBe(true);
     expect(form.dataset.game).toBe('wolf');
+    expect(fallback).toBeTruthy();
+    expect(fallback!.hidden).toBe(false);
+    expect(fallback!.textContent).toMatch(/Loading calculator/);
     expect(wolfBody).toMatch(/<noscript>[\s\S]*href="\/\?game=wolf"[\s\S]*<\/noscript>/);
+
+    mountSideCalc();
+    expect(form.hidden).toBe(false);
+    expect(document.getElementById('side-calc-fallback')).toBeNull();
+  });
+
+  it('shows and enables the partner selector immediately on initial mount so the first hole can pick Cy with zero prior clicks', async () => {
+    const user = userEvent.setup();
+    mountSideCalc();
+
+    const partnerSelect = document.getElementById('wolf-partner') as HTMLSelectElement;
+    const partnerField = partnerSelect.closest('.side-field') as HTMLElement;
+    expect(partnerSelect.disabled).toBe(false);
+    expect(partnerField.hidden).toBe(false);
+
+    // Select Cy (index 2) immediately with zero prior radio clicks and add the hole.
+    await user.selectOptions(partnerSelect, '2');
+    expect(partnerSelect.value).toBe('2');
+    await user.click(screen.getByRole('button', { name: 'Add hole' }));
+
+    expect((screen.getByLabelText('Player 1 points') as HTMLInputElement).value).toBe('1');
+    expect((screen.getByLabelText('Player 2 points') as HTMLInputElement).value).toBe('0');
+    expect((screen.getByLabelText('Player 3 points') as HTMLInputElement).value).toBe('1');
+    expect((screen.getByLabelText('Player 4 points') as HTMLInputElement).value).toBe('0');
   });
 
   it('logs holes with rotation, supports Undo, disables Undo on manual edit and 3/4-player switch, and settles accurately', async () => {

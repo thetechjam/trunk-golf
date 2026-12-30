@@ -7,7 +7,10 @@ import { computeSettlement } from '../games/settlement';
 import {
   BLIND_WOLF_POINTS,
   LONE_WOLF_POINTS,
+  MAX_NASSAU_PRESSES,
+  MAX_WOLF_POINTS,
   nassauResult,
+  parseStakeCents,
   wolfHolePoints,
   wolfResult,
   type NassauOutcome,
@@ -154,8 +157,6 @@ function makeWolfRound(playerNames: string[], stake: number, script: WolfHoleScr
     games: ['wolf'],
     options: {
       ...DEFAULT_OPTIONS,
-      loneWolfMultiplier: LONE_WOLF_POINTS,
-      blindWolfMultiplier: BLIND_WOLF_POINTS,
       stakes: { wolf: stake },
     },
     scores,
@@ -163,6 +164,48 @@ function makeWolfRound(playerNames: string[], stake: number, script: WolfHoleScr
     status: 'finished',
   };
 }
+
+describe('parseStakeCents — strict decimal parsing without comma 100x bugs', () => {
+  it.each([
+    ['2.50', 250],
+    ['0.30', 30],
+    ['10000', 1_000_000],
+    ['1,000.50', 100_050],
+    ['10,000.00', 1_000_000],
+    ['.50', 50],
+    ['.5', 50],
+    ['$2.50', 250],
+    ['$1,000.50', 100_050],
+    ['0.01', 1],
+  ])('parses %j to %d cents', (raw, expected) => {
+    expect(parseStakeCents(raw)).toBe(expected);
+  });
+
+  it.each(['2,50', '0,50', '1,00', '1.005', '0', '0.00', '-5', '$', '10000.01', 'abc', ''])(
+    'rejects invalid stake %j',
+    (raw) => {
+      expect(parseStakeCents(raw)).toBeNull();
+    }
+  );
+
+  it('returns a clear period-format error for decimal-comma and >2 decimal stakes', () => {
+    for (const raw of ['2,50', '0,50', '1.005']) {
+      const res = nassauResult({
+        mode: '1v1',
+        stake: raw,
+        sideA: ['Al'],
+        sideB: ['Bo'],
+        front: 'A',
+        back: 'halved',
+        overall: 'A',
+        pressesA: '0',
+        pressesB: '0',
+      });
+      expect(res).toMatchObject({ kind: 'invalid', fields: ['stake'] });
+      if (res.kind === 'invalid') expect(res.message).toMatch(/period for cents/);
+    }
+  });
+});
 
 describe('nassauResult — matches Trunk engine 100%', () => {
   it('matches nassauMoney + computeSettlement on a 1v1 18-hole round with auto-presses', () => {
@@ -199,17 +242,19 @@ describe('nassauResult — matches Trunk engine 100%', () => {
   });
 
   it.each([0.3, 2.5, 10])(
-    'matches nassauMoney + computeSettlement on a 2v2 round at $%s per bet (per-player stake)',
+    'matches nassauMoney + computeSettlement on a nonzero 2v2 round with presses at $%s per bet',
     (stake) => {
       const round = makeNassauRound({
         mode: '2v2',
         stake,
-        // Front: A wins; Back: B wins; Total: A wins; manual press on 14 won by B
-        holeResults: [1, 1, 1, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, 0],
+        // Front: A wins (holes 1-3); Back: halved (B wins 10, A wins 14); Total: A wins;
+        // manual press starting on 14 won by A -> net +3 bets for Side A (nonzero!).
+        holeResults: [1, 1, 1, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 0],
         presses: [14],
       });
       const engineSettle = computeSettlement(round);
       const picked = nassauSummaryFromRound(round);
+      expect(picked.pressesA).toBe(1);
 
       const calc = nassauResult({
         mode: '2v2',
@@ -225,6 +270,8 @@ describe('nassauResult — matches Trunk engine 100%', () => {
 
       expect(calc.kind).toBe('settled');
       if (calc.kind !== 'settled') return;
+      expect(calc.payments.length).toBeGreaterThan(0);
+      expect(calc.nets.some((n) => n.cents !== 0)).toBe(true);
       expect(calc.nets.map((n) => n.amount)).toEqual([
         engineSettle.totals.a0,
         engineSettle.totals.a1,
@@ -338,10 +385,45 @@ describe('nassauResult — matches Trunk engine 100%', () => {
         pressesB: '1.5',
       })
     ).toMatchObject({ kind: 'invalid', fields: ['pressesA', 'pressesB'] });
+
+    // Reject presses above MAX_NASSAU_PRESSES and huge safe-integer boundary inputs.
+    expect(
+      nassauResult({
+        mode: '1v1',
+        stake: '10000',
+        sideA: ['Al'],
+        sideB: ['Bo'],
+        front: 'A',
+        back: 'A',
+        overall: 'A',
+        pressesA: String(MAX_NASSAU_PRESSES + 1),
+        pressesB: '9007199254740991',
+      })
+    ).toMatchObject({ kind: 'invalid', fields: ['pressesA', 'pressesB'] });
+
+    const maxPresses = nassauResult({
+      mode: '1v1',
+      stake: '10000',
+      sideA: ['Al'],
+      sideB: ['Bo'],
+      front: 'A',
+      back: 'A',
+      overall: 'A',
+      pressesA: String(MAX_NASSAU_PRESSES),
+      pressesB: '0',
+    });
+    expect(maxPresses.kind).toBe('settled');
+    if (maxPresses.kind === 'settled') {
+      expect(maxPresses.nets.reduce((s, n) => s + n.cents, 0)).toBe(0);
+    }
   });
 });
 
 describe('wolfHolePoints and wolfResult — matches Trunk engine 100%', () => {
+  it('matches DEFAULT_OPTIONS Wolf multipliers directly', () => {
+    expect(LONE_WOLF_POINTS).toBe(DEFAULT_OPTIONS.loneWolfMultiplier);
+    expect(BLIND_WOLF_POINTS).toBe(DEFAULT_OPTIONS.blindWolfMultiplier);
+  });
   const fourPlayerScript: WolfHoleScript[] = [
     { choice: { type: 'partner', partnerIndex: 2 }, result: 'wolf' }, // wolf 0 + partner 2 win (+1 each)
     { choice: { type: 'partner', partnerIndex: 0 }, result: 'opponents' }, // wolf 1 + partner 0 lose -> 2,3 (+1 each)
@@ -485,12 +567,24 @@ describe('wolfHolePoints and wolfResult — matches Trunk engine 100%', () => {
       wolfResult({
         stake: '10000',
         players: [
-          { name: 'Al', points: '2' },
+          { name: 'Al', points: String(MAX_WOLF_POINTS) },
           { name: 'Bo', points: '1' },
           { name: 'Cy', points: '0' },
         ],
       }).kind
     ).toBe('settled');
+
+    // Reject Wolf points above MAX_WOLF_POINTS and huge safe-integer boundary inputs.
+    expect(
+      wolfResult({
+        stake: '10000',
+        players: [
+          { name: 'Al', points: '9007199254740991' },
+          { name: 'Bo', points: String(MAX_WOLF_POINTS + 1) },
+          { name: 'Cy', points: '0' },
+        ],
+      })
+    ).toMatchObject({ kind: 'invalid', fields: ['points-0', 'points-1'] });
 
     expect(() =>
       wolfHolePoints({
