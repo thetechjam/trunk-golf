@@ -760,7 +760,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
             'Concessions are the rule weekend groups mix up most often. In match play (Rule 3.2b), your opponent can say "that’s good" for a putt, concede the hole from a bunker, or concede the whole match — and once spoken, the concession is final. In formal stroke play (Rule 3.3c), picking up a two-footer without holing out means you failed to complete the hole and are disqualified unless you correct the mistake before making a stroke to begin another hole (or before returning your scorecard on the final hole).',
           ],
           [
-            'The general penalty (Rule 1.3c) follows the same split. Breaches such as giving advice (Rule 10.2) or improving your lie cost two penalty strokes in stroke play and loss of hole in match play. Playing a wrong ball (Rule 6.3c) likewise costs loss of hole in match play, while in stroke play it costs two penalty strokes and you must correct the mistake by playing your original ball before making a stroke to begin another hole (or before returning your scorecard on the final hole), or you are disqualified. Even penalty-free rules differ: in match play you protect your turn off the tee and on the green because an opponent can recall an out-of-turn shot that ends up stiff to the pin, whereas stroke play encourages ready golf.',
+            'The general penalty (Rule 1.3c) follows the same split. Breaches such as giving advice (Rule 10.2) or improving your lie cost two penalty strokes in stroke play and loss of hole in match play. Playing a wrong ball (Rule 6.3c) likewise costs loss of hole in match play, while in stroke play it costs two penalty strokes and you must correct the mistake by continuing with your original ball as it lies or taking permitted relief under the Rules before making a stroke to begin another hole (or before returning your scorecard on the final hole), or you are disqualified. Even penalty-free rules differ: in match play you protect your turn off the tee and on the green because an opponent can recall an out-of-turn shot that ends up stiff to the pin, whereas stroke play encourages ready golf.',
           ],
         ],
       },
@@ -817,7 +817,7 @@ export const GUIDES: Record<GuideId, GuideCopy> = {
       },
       {
         q: 'What is the general penalty in match play vs stroke play?',
-        a: 'Under Rule 1.3c, the general penalty is two penalty strokes in stroke play and loss of hole in match play. That applies to breaches like giving advice, grounding a club to improve the area of intended swing, or playing a wrong ball (where stroke play under Rule 6.3c also requires correcting the mistake with your original ball before starting another hole, or before returning the scorecard on the final hole, to avoid disqualification).',
+        a: 'Under Rule 1.3c, the general penalty is two penalty strokes in stroke play and loss of hole in match play. That applies to breaches like giving advice, grounding a club to improve the area of intended swing, or playing a wrong ball (where stroke play under Rule 6.3c also requires correcting the mistake by continuing with your original ball as it lies or taking permitted relief before starting another hole, or before returning the scorecard on the final hole, to avoid disqualification).',
       },
       {
         q: 'What happens if someone plays out of turn in match play?',

@@ -485,6 +485,7 @@ function sideCalcSection(id: PageGame): string {
 <h2 id="calculator">${esc(heading)}</h2>
 <p>${esc(intro)}</p>
 <noscript>
+<style>#side-calc-fallback{display:none}</style>
 <p class="engine-note">${noscript}</p>
 </noscript>
 <p id="side-calc-fallback" class="engine-note side-calc-fallback">Loading calculator… If it doesn’t appear, reload the page or use the <a href="${CALCULATOR_PATH}">settle-up calculator</a>.</p>

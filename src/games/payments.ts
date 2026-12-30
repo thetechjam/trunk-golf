@@ -125,7 +125,7 @@ function greedyTransactions(parties: readonly Party[]): [Party, Party, number][]
 function fewestTransactions(parties: readonly Party[]): [Party, Party, number][] {
   const n = parties.length;
   const full = (1 << n) - 1;
-  const sum = new Int32Array(1 << n);
+  const sum = new Float64Array(1 << n);
   for (let mask = 1; mask <= full; mask += 1) {
     const low = mask & -mask;
     sum[mask] = sum[mask ^ low] + parties[31 - Math.clz32(low)].cents;

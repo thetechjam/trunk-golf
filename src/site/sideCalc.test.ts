@@ -586,6 +586,32 @@ describe('wolfHolePoints and wolfResult — matches Trunk engine 100%', () => {
       })
     ).toMatchObject({ kind: 'invalid', fields: ['points-0', 'points-1'] });
 
+    // Regression (Astra R2-M1): balances crossing 2^32 cents (4,294,967,296)
+    // must not wrap in subset-sum settlement and drop payments.
+    const largeExact = wolfResult({
+      stake: '5242.88',
+      players: [
+        { name: 'Al', points: '8192' },
+        { name: 'Bo', points: '0' },
+        { name: 'Cy', points: '0' },
+      ],
+    });
+    expect(largeExact.kind).toBe('settled');
+    if (largeExact.kind === 'settled') {
+      expect(largeExact.nets.map((n) => n.cents)).toEqual([8_589_934_592, -4_294_967_296, -4_294_967_296]);
+      expect(largeExact.payments).toEqual([
+        { from: 'Bo', to: 'Al', amount: 42_949_672.96 },
+        { from: 'Cy', to: 'Al', amount: 42_949_672.96 },
+      ]);
+      // Verify payments fully reconcile every player's net balance.
+      const settled: Record<string, number> = Object.fromEntries(largeExact.nets.map((n) => [n.name, n.cents]));
+      for (const tx of largeExact.payments) {
+        settled[tx.from] += Math.round(tx.amount * 100);
+        settled[tx.to] -= Math.round(tx.amount * 100);
+      }
+      expect(Object.values(settled)).toEqual([0, 0, 0]);
+    }
+
     expect(() =>
       wolfHolePoints({
         playerCount: 3,
