@@ -12,6 +12,7 @@ const root = resolve(__dirname, '..');
 const html = readFileSync(resolve(root, 'public', 'privacy.html'), 'utf8');
 const md = readFileSync(resolve(root, 'PRIVACY.md'), 'utf8');
 const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 
 /** The claims both copies must carry, word for word. */
 const CLAIMS = [
@@ -21,7 +22,7 @@ const CLAIMS = [
   // The fallback: where it comes from and that searching it sends nothing.
   'offline course list',
   'searched on your device',
-  'Contains data from OpenGolfAPI (opengolfapi.org)',
+  'Course data © OpenStreetMap contributors (ODbL 1.0) via OpenGolfAPI (opengolfapi.org)',
   'Netlify Forms',
   'Include this round',
   'compressed, not encrypted',
@@ -75,10 +76,17 @@ describe('the privacy page', () => {
   });
 
   it('makes the same claims in the page and in PRIVACY.md', () => {
+    const htmlPlain = plain(html);
+    const mdPlain = plain(md);
     for (const claim of CLAIMS) {
-      expect(html, `privacy.html: ${claim}`).toContain(claim);
-      expect(md, `PRIVACY.md: ${claim}`).toContain(claim);
+      expect(html.includes(claim) || htmlPlain.includes(claim), `privacy.html: ${claim}`).toBe(true);
+      expect(md.includes(claim) || mdPlain.includes(claim), `PRIVACY.md: ${claim}`).toBe(true);
     }
+    expect(html).toContain('href="https://www.openstreetmap.org/copyright"');
+    expect(html).toContain('href="https://opengolfapi.org"');
+    expect(html).toContain('href="/courses/opengolfapi-us.json"');
+    expect(html).not.toContain('Contains data from OpenGolfAPI');
+    expect(md).not.toContain('Contains data from OpenGolfAPI');
   });
 
   it('names the one external API the app calls, and nothing else', () => {

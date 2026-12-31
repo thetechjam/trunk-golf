@@ -45,9 +45,9 @@ Nothing leaves your device unless you do one of these things:
   offline course list instead: the list is downloaded from this site (the same
   file for everyone, with nothing you typed in the request), kept by the
   service worker, and searched on your device, so an offline search sends
-  nothing. Contains data from OpenGolfAPI (opengolfapi.org), © OpenStreetMap
-  contributors, ODbL 1.0; the offline list is published under the same licence
-  at https://trunk.golf/courses/opengolfapi-us.json.
+  nothing. Course data © OpenStreetMap contributors (ODbL 1.0) via OpenGolfAPI
+  (opengolfapi.org); the offline list is published under the same licence at
+  https://trunk.golf/courses/opengolfapi-us.json.
 - **Nearby courses (optional GPS).** On New Round, tapping "Use GPS — near
   you" asks your browser for your location once, rounds it to roughly 110 metres
   and sends it to Trunk's server (a Netlify function at

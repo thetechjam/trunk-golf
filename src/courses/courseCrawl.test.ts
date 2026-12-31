@@ -107,6 +107,13 @@ describe('a course as kept', () => {
     ]);
     expect(r.par).toBeNull();
   });
+
+  it('normalizes state codes to trimmed uppercase', () => {
+    expect(slimCourse(9, detail('Pinehurst', { state: ' nc ' }), 'fl').state).toBe('NC');
+    expect(slimCourse(10, detail('TPC Sawgrass', { state: 'fl' }), 'NC').state).toBe('FL');
+    expect(slimCourse(11, detail('Bay Hill', { state: '   ' }), ' fl ').state).toBe('FL');
+    expect(slimCourse(12, { name: 'Streamsong' }, 'fl').state).toBe('FL');
+  });
 });
 
 describe('a crawl from nothing', () => {

@@ -187,6 +187,69 @@ describe('a card that is valid and still not a scorecard', () => {
   });
 });
 
+describe('sorted hole pars', () => {
+  const fromPars = (pars: number[], si?: number[]): Hole[] =>
+    pars.map((par, i) => ({
+      number: i + 1,
+      par,
+      ...(si ? { strokeIndex: si[i] } : {}),
+    }));
+
+  const DESC_18 = [5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3];
+  const ASC_18 = [3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5];
+  const DESC_9 = [5, 5, 5, 4, 4, 3, 3, 3, 3];
+
+  it('warns on an 18-hole card with descending pars while keeping a valid stroke index clean', () => {
+    expect(scorecardIssues(fromPars(DESC_18, SI), 18)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('warns on an 18-hole card with ascending pars', () => {
+    expect(scorecardIssues(fromPars(ASC_18, SI), 18)).toEqual([
+      'The hole pars are listed in order from 3 to 5 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('warns on a 9-hole card with descending pars', () => {
+    expect(scorecardIssues(fromPars(DESC_9), 9)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('warns on a 9-hole slice taken from a sorted 18-hole raw card', () => {
+    const raw = fromPars(DESC_18, SI);
+    // Middle nine (all par 4) or front nine sliced from the sorted 18 still warns via raw.
+    const front9 = fromPars(DESC_18.slice(0, 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(scorecardIssues(front9, 9, raw)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('stays quiet on a 9-hole slice from a normal 18-hole raw card even if the front 9 is monotonic', () => {
+    const normalRawPars = [5, 5, 4, 4, 4, 4, 4, 3, 3, 4, 5, 3, 4, 4, 3, 5, 4, 4];
+    const raw = fromPars(normalRawPars, SI);
+    const front9 = fromPars(normalRawPars.slice(0, 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(scorecardIssues(front9, 9, raw)).toEqual([]);
+  });
+
+  it('leaves real all-par-3 cards (9 and 18 holes) alone', () => {
+    expect(scorecardIssues(fromPars(Array(9).fill(3)), 9)).toEqual([]);
+    expect(scorecardIssues(fromPars(Array(18).fill(3), SI), 18)).toEqual([]);
+  });
+
+  it('keeps only the existing placeholder warning on identical par-4 eighteens', () => {
+    const issues = scorecardIssues(fromPars(Array(18).fill(4), SI), 18);
+    expect(issues).toEqual([
+      'Every hole came back as par 4, which is a placeholder rather than a scorecard.',
+    ]);
+  });
+
+  it('does not warn on a normal realistic 18-hole card', () => {
+    expect(scorecardIssues(good(18), 18)).toEqual([]);
+  });
+});
+
 describe('nextPar', () => {
   it('steps up through the usual pars and round again', () => {
     expect([3, 4, 5, 6].map(nextPar)).toEqual([4, 5, 6, 3]);

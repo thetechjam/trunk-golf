@@ -82,7 +82,7 @@ export function slimCourse(id: number | string, detail: unknown, listedState = '
     id,
     name: text(d.course_name) || text(d.name),
     city: text(d.city),
-    state: text(d.state) || listedState,
+    state: (text(d.state) || text(listedState)).toUpperCase(),
     par: positive(d.par),
     holes: positive(d.holes),
     teePars,

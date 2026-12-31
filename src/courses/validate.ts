@@ -84,6 +84,28 @@ export function scorecardIssues(used: Hole[], expected?: number, raw?: Hole[]): 
     );
   }
 
+  // Sorted pars across a full 9- or 18-hole card (e.g. 555443333 or
+  // 333444444444445555): open course data sometimes lists holes grouped by par
+  // rather than in play order. Judged on the full raw card when one is present
+  // so a normal 18-hole course whose front nine happens to be monotonic stays
+  // quiet while a nine sliced from a sorted 18 still warns. Single-par cards
+  // (all par 3, or the 18-hole placeholder above) are skipped here.
+  const parCard = raw && (raw.length === 9 || raw.length === 18) ? raw : holes;
+  if (parCard.length === 9 || parCard.length === 18) {
+    const cardPars = parCard.map((h) => h.par);
+    if (cardPars.every((p) => p >= MIN_PAR && p <= MAX_PAR) && new Set(cardPars).size > 1) {
+      const nonDecreasing = cardPars.every((p, i) => i === 0 || cardPars[i - 1] <= p);
+      const nonIncreasing = cardPars.every((p, i) => i === 0 || cardPars[i - 1] >= p);
+      if (nonDecreasing || nonIncreasing) {
+        const first = cardPars[0];
+        const last = cardPars[cardPars.length - 1];
+        issues.push(
+          `The hole pars are listed in order from ${first} to ${last} — they may not match the real hole order, so check the card.`
+        );
+      }
+    }
+  }
+
   const si = strokeIndexProblem(holes);
   if (si) {
     issues.push(describeStrokeIndexProblem(si, holes.length));
