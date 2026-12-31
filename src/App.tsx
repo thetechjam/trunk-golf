@@ -48,6 +48,7 @@ import { useAnySheetOpen } from './components/Sheet';
 import { setCovered } from './cover';
 import { ourLinkKind, unreadableLink } from './arrivingLink';
 import { dismissSplash } from './splash';
+import { observePinnedHeaderHeight } from './pinnedHeaderHeight';
 import { createNavigator, fragmentWatch, NavContext, type Navigator } from './navigation';
 import {
   COURSE_KEY,
@@ -426,6 +427,8 @@ export default function App() {
   // It runs from here rather than main.tsx so it cannot outrun React's initial
   // commit — see splash.ts.
   useEffect(dismissSplash, []);
+  const appRef = useRef<HTMLDivElement>(null);
+  useEffect(() => observePinnedHeaderHeight(appRef.current ?? document.body), []);
   useEffect(() => preloadScreens(listRounds().some((r) => r.status === 'in_progress')), []);
 
   /**
@@ -448,6 +451,8 @@ export default function App() {
   const navigated = useRef(false);
   /** The view the effect below last put focus on, so only a real change scrolls. */
   const focusedView = useRef(view);
+  /** Whether app screens were shown on the previous effect run (tracks cold-launch arrival dismissal). */
+  const prevScreensShown = useRef(screensShown);
   /** A shared payload taken out of the URL but not yet opened — see below. */
   const pendingShare = useRef<SharedThing | null>(null);
   const pendingLive = useRef<LiveHashTarget | null>(null);
@@ -502,9 +507,12 @@ export default function App() {
     // taking focus on load only fights whatever the user is already doing.
     if (!navigated.current) {
       navigated.current = true;
+      prevScreensShown.current = screensShown;
       return;
     }
-    if (focusedView.current !== view) {
+    const becameShown = !prevScreensShown.current && screensShown;
+    prevScreensShown.current = screensShown;
+    if (focusedView.current !== view || becameShown) {
       focusedView.current = view;
       window.scrollTo(0, 0);
     }
@@ -534,7 +542,7 @@ export default function App() {
     };
     // startTrip only ever changes alongside a move to New Round or away from
     // Home, so listing it re-runs nothing that [view] alone would not.
-  }, [view, startTrip]);
+  }, [view, startTrip, screensShown]);
 
   // Without this, the Android back gesture exits an installed PWA mid-round.
   useEffect(() => {
@@ -1952,7 +1960,7 @@ export default function App() {
       {/* Under an arriving link the screens stay as they were, out of reach:
           inert takes them out of the tab order and, with aria-hidden, out of
           what a screen reader reads, while ArrivalLayer covers them. */}
-      <div className="app" inert={covered} aria-hidden={covered || undefined}>
+      <div ref={appRef} className="app" inert={covered} aria-hidden={covered || undefined}>
         {/* Mounted on web views so the service worker registers on every load,
             and never mounted in native. */}
         {!isNative() && (

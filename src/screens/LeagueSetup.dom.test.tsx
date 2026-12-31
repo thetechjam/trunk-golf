@@ -559,6 +559,7 @@ describe('league setup polish & presets', () => {
 
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.queryByText(/Discard your changes/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
