@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scorecardIssues, estimatedHoleIssues, cardNoteIssues } from './validate';
+import { scorecardIssues, sortedParIssue, estimatedHoleIssues, cardNoteIssues } from './validate';
 import { nextPar } from './parOptions';
 import type { Hole } from '../types';
 
@@ -184,6 +184,135 @@ describe('a card that is valid and still not a scorecard', () => {
     const used = good(9);
     expect(scorecardIssues(used, 9).join(' ')).not.toContain('front nine have');
     expect(scorecardIssues(used, 9, raw).join(' ')).toContain('front nine have');
+  });
+});
+
+describe('sorted hole pars', () => {
+  const fromPars = (pars: number[], si?: number[]): Hole[] =>
+    pars.map((par, i) => ({
+      number: i + 1,
+      par,
+      ...(si ? { strokeIndex: si[i] } : {}),
+    }));
+
+  const DESC_18 = [5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3];
+  const ASC_18 = [3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5];
+  const DESC_9 = [5, 5, 5, 4, 4, 3, 3, 3, 3];
+
+  it('warns on an 18-hole card with descending pars while keeping a valid stroke index clean', () => {
+    expect(scorecardIssues(fromPars(DESC_18, SI), 18)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('warns on an 18-hole card with ascending pars', () => {
+    expect(scorecardIssues(fromPars(ASC_18, SI), 18)).toEqual([
+      'The hole pars are listed in order from 3 to 5 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('warns on a 9-hole card with descending pars', () => {
+    expect(scorecardIssues(fromPars(DESC_9), 9)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('warns on a 9-hole slice taken from a sorted 18-hole raw card', () => {
+    const raw = fromPars(DESC_18, SI);
+    // Middle nine (all par 4) or front nine sliced from the sorted 18 still warns via raw.
+    const front9 = fromPars(DESC_18.slice(0, 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(scorecardIssues(front9, 9, raw)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('stays quiet on a 9-hole slice from a normal 18-hole raw card even if the front 9 is monotonic', () => {
+    const normalRawPars = [5, 5, 4, 4, 4, 4, 4, 3, 3, 4, 5, 3, 4, 4, 3, 5, 4, 4];
+    const raw = fromPars(normalRawPars, SI);
+    const front9 = fromPars(normalRawPars.slice(0, 9), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(scorecardIssues(front9, 9, raw)).toEqual([]);
+  });
+
+  it('leaves real all-par-3 cards (9 and 18 holes) alone', () => {
+    expect(scorecardIssues(fromPars(Array(9).fill(3)), 9)).toEqual([]);
+    expect(scorecardIssues(fromPars(Array(18).fill(3), SI), 18)).toEqual([]);
+  });
+
+  it('keeps only the existing placeholder warning on identical par-4 eighteens', () => {
+    const issues = scorecardIssues(fromPars(Array(18).fill(4), SI), 18);
+    expect(issues).toEqual([
+      'Every hole came back as par 4, which is a placeholder rather than a scorecard.',
+    ]);
+  });
+
+  it('does not warn on a normal realistic 18-hole card', () => {
+    expect(scorecardIssues(good(18), 18)).toEqual([]);
+  });
+
+  it('suppresses the sorted-par warning when estimated pars are still present on the card', () => {
+    // E.g. The Prairie Club: 9 real par-3s plus holes 10–18 filled as par 4.
+    const prairie = fromPars([...Array(9).fill(3), ...Array(9).fill(4)]);
+    const estimated = [10, 11, 12, 13, 14, 15, 16, 17, 18];
+    expect(sortedParIssue(prairie, estimated)).toBeNull();
+    expect(scorecardIssues(prairie, 18, prairie, { parCard: prairie, estimated })).toEqual([]);
+    // Once all estimated holes have been edited, monotonic pars are checked normally.
+    expect(sortedParIssue(prairie, [])).toBe(
+      'The hole pars are listed in order from 3 to 4 — they may not match the real hole order, so check the card.'
+    );
+  });
+
+  it('suppresses the sorted-par warning on a 9-hole slice from an incomplete raw card', () => {
+    const raw17 = fromPars([...DESC_9, 4, 3, 5, 4, 4, 3, 5, 4]);
+    const front9 = fromPars(DESC_9);
+    expect(scorecardIssues(front9, 9, raw17)).toEqual([]);
+    expect(scorecardIssues(front9, 9, raw17, { parCard: front9 })).toEqual([]);
+  });
+
+  it('suppresses the sorted-par warning when any par is fractional', () => {
+    const fractional = fromPars([3, 3, 3.5, 4, 4, 4, 5, 5, 5]);
+    expect(sortedParIssue(fractional)).toBeNull();
+    expect(scorecardIssues(fractional, 9)).toEqual([]);
+  });
+
+  it('warns on a back-nine slice from a sorted 18-hole card and stays quiet on a normal 18-hole card', () => {
+    const sortedRaw = fromPars(DESC_18, SI);
+    const backFromSorted = DESC_18.slice(9).map((par, i) => ({
+      number: 10 + i,
+      par,
+      strokeIndex: i + 1,
+    }));
+    expect(scorecardIssues(backFromSorted, 9, sortedRaw)).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+
+    const normalRawPars = [4, 5, 3, 4, 4, 3, 5, 4, 4, 5, 5, 4, 4, 4, 4, 3, 3, 3];
+    const normalRaw = fromPars(normalRawPars, SI);
+    const backFromNormal = normalRawPars.slice(9).map((par, i) => ({
+      number: 10 + i,
+      par,
+      strokeIndex: i + 1,
+    }));
+    expect(scorecardIssues(backFromNormal, 9, normalRaw)).toEqual([]);
+  });
+
+  it('uses options.parCard for sorted-par checks while keeping raw stroke-index checks', () => {
+    const rawWithDupes = fromPars(DESC_18, [1, 1, ...SI.slice(2)]);
+    const editedCard = fromPars([5, 3, 5, ...DESC_18.slice(3)], SI);
+    const used = editedCard.map((h) => ({ ...h }));
+    const issues = scorecardIssues(used, 18, rawWithDupes, { parCard: editedCard });
+    expect(issues.join(' ')).not.toContain('listed in order');
+    expect(issues).toEqual([
+      'Stroke index 1 is used more than once — each hole needs its own rank from 1 to 18. They have been re-ranked to fit, so the order shown is a guess.',
+    ]);
+
+    const rawBadSplit = fromPars(
+      DESC_18,
+      Array.from({ length: 18 }, (_, i) => i + 1)
+    );
+    const frontEdited = editedCard.slice(0, 9).map((h, i) => ({ ...h, strokeIndex: i + 1 }));
+    const splitIssues = scorecardIssues(frontEdited, 9, rawBadSplit, { parCard: editedCard });
+    expect(splitIssues.join(' ')).not.toContain('listed in order');
+    expect(splitIssues.join(' ')).toContain('front nine have');
   });
 });
 

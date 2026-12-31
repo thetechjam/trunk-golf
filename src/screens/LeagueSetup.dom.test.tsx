@@ -7,6 +7,7 @@ import type { Round, SavedCourse } from '../types';
 import { refuseStorageKey } from '../testQuota';
 import { resetFindCourses } from '../courses/findCourses';
 import { resetSnapshot, SNAPSHOT_URL } from '../courses/snapshot';
+import { listCourses } from '../storage';
 
 /**
  * League handicaps on the League Setup screen.
@@ -559,6 +560,7 @@ describe('league setup polish & presets', () => {
 
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.queryByText(/Discard your changes/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
@@ -689,5 +691,158 @@ describe('an offline card whose stroke index did not look like a ranking', () =>
     );
     expect(screen.getByText(/left out of the offline course list because it didn’t look like a real ranking/)).toBeTruthy();
     expect((screen.getByLabelText('Stroke index for hole 1') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('a searched card with sorted pars', () => {
+  const desc18 = [5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3]; // par 71
+
+  it('shows the sorted-par warning, opens details, keeps the stroke index intact, and clears once corrected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/search')
+          ? { courses: [{ id: 'sp1', name: 'Sorted Hills GC', city: 'Bend', state: 'OR', par: 71 }] }
+          : {
+              id: 'sp1',
+              name: 'Sorted Hills GC',
+              par: 71,
+              holes: 18,
+              holes_data: holes.map((h, i) => ({
+                number: h.number,
+                par: desc18[i],
+                handicap_index: h.strokeIndex,
+              })),
+            };
+        return { ok: true, json: async () => body } as Response;
+      })
+    );
+
+    const user = userEvent.setup();
+    show([]);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Sorted Hills');
+    await user.click(await screen.findByText('Sorted Hills GC', {}, { timeout: 3000 }));
+
+    await waitFor(() =>
+      expect(screen.getByText('Loaded front 9 of "Sorted Hills GC" — par + stroke index')).toBeTruthy()
+    );
+    const warn = () =>
+      screen.queryByText(
+        'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.'
+      );
+    expect(warn()).toBeTruthy();
+
+    // Course details open automatically so the pars are in view.
+    const head = [...document.querySelectorAll('.setup-row-head')].find((el) =>
+      el.textContent?.includes('Pars & Stroke Index')
+    );
+    expect(head?.getAttribute('aria-expanded')).toBe('true');
+
+    // Valid stroke index is preserved (front nine SIs 7,3,15,1,9,17,5,11,13 re-rank to 4,2,8,1,5,9,3,6,7).
+    expect((screen.getByLabelText('Stroke index for hole 4') as HTMLInputElement).value).toBe('1');
+    expect((screen.getByLabelText('Stroke index for hole 2') as HTMLInputElement).value).toBe('2');
+
+    // Correcting hole 2 breaks monotonicity (5 -> 6 -> 5) and clears the warning across nines.
+    await user.click(screen.getByRole('button', { name: /^Par for hole 2: / }));
+    await waitFor(() => expect(warn()).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Back 9' }));
+    expect(warn()).toBeNull();
+  });
+
+  it('edits only the displayed slice position when a live 18-hole card has duplicate hole numbers', async () => {
+    const rawPars = [4, 4, 3, 4, 5, 4, 3, 4, 4, 4, 5, 3, 4, 4, 4, 3, 5, 4];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/search')
+          ? { courses: [{ id: 'dup1', name: 'Duplicate Nine GC', city: 'Bend', state: 'OR', par: 72 }] }
+          : {
+              id: 'dup1',
+              name: 'Duplicate Nine GC',
+              par: 72,
+              holes: 18,
+              holes_data: rawPars.map((par, i) => ({
+                // Malformed numbering: 1..9, 9, 11..18
+                number: i === 9 ? 9 : i + 1,
+                par,
+              })),
+            };
+        return { ok: true, json: async () => body } as Response;
+      })
+    );
+
+    const user = userEvent.setup();
+    show([]);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Duplicate Nine');
+    await user.click(await screen.findByText('Duplicate Nine GC', {}, { timeout: 3000 }));
+    await waitFor(() =>
+      expect(screen.getByText('Loaded front 9 of "Duplicate Nine GC" — par only')).toBeTruthy()
+    );
+
+    // Open Pars & Stroke Index and bump hole 9 from par 4 to par 5.
+    const head = [...document.querySelectorAll('.setup-row-head')].find((el) =>
+      el.textContent?.includes('Pars & Stroke Index')
+    ) as HTMLButtonElement;
+    await user.click(head);
+    await user.click(screen.getByRole('button', { name: /^Par for hole 9: 4/ }));
+    expect(screen.getByRole('button', { name: /^Par for hole 9: 5/ })).toBeTruthy();
+
+    // Switching to Back 9 must NOT have altered hole 10 (whose raw number was also 9).
+    await user.click(screen.getByRole('button', { name: 'Back 9' }));
+    expect(screen.getByRole('button', { name: /^Par for hole 10: 4/ })).toBeTruthy();
+
+    // Saving preserves the edit on hole 9 and keeps hole 10 unchanged.
+    await user.click(screen.getByRole('button', { name: /Save this course for next time/ }));
+    const saved = listCourses().find((c) => c.name === 'Duplicate Nine GC');
+    expect(saved?.holes).toHaveLength(18);
+    expect(saved?.holes[8].par).toBe(5);
+    expect(saved?.holes[9].par).toBe(4);
+  });
+
+  it('tracks standalone 9-hole estimated pars by position across Front 9 / Back 9 switches', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/courses/opengolfapi-us.json')) {
+          return {
+            ok: true,
+            json: async () => ({
+              format: 1,
+              courses: [['Nine Gap GC', 'Bend', 'OR', 28, '33333333.']],
+            }),
+          } as Response;
+        }
+        return { ok: false, status: 500 } as Response;
+      })
+    );
+
+    const user = userEvent.setup();
+    show([]);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Nine Gap');
+    await user.click(await screen.findByText('Nine Gap GC', {}, { timeout: 3000 }));
+    await waitFor(() =>
+      expect(screen.getByText(/Loaded front 9 of "Nine Gap GC"/)).toBeTruthy()
+    );
+
+    const warn = () => screen.queryByText(/The hole pars are listed in order from/);
+    // Front 9: hole 9 is estimated (par 4), so sorted-par warning stays suppressed.
+    expect(warn()).toBeNull();
+
+    // Switching a standalone 9 to Back 9 renumbers holes to 10–18; warning must stay suppressed.
+    await user.click(screen.getByRole('button', { name: 'Back 9' }));
+    expect(warn()).toBeNull();
+
+    // Editing hole 18 (position 8, the estimated hole) clears the estimate; [3..3, 5] now warns.
+    const head = [...document.querySelectorAll('.setup-row-head')].find((el) =>
+      el.textContent?.includes('Pars & Stroke Index')
+    ) as HTMLButtonElement;
+    await user.click(head);
+    await user.click(screen.getByRole('button', { name: /^Par for hole 18: 4/ }));
+    expect(warn()).toBeTruthy();
+
+    // Switching back to Front 9 keeps the estimate cleared (no stale hole-9 estimate left behind).
+    await user.click(screen.getByRole('button', { name: 'Front 9' }));
+    expect(warn()).toBeTruthy();
   });
 });

@@ -172,6 +172,38 @@ describe('App navigation', () => {
     }
   });
 
+  it('does not call window.scrollTo on a normal first paint', () => {
+    const scrollSpy = vi.spyOn(window, 'scrollTo');
+    try {
+      render(<App />);
+      expect(onHome()).toBe(true);
+      expect(scrollSpy).not.toHaveBeenCalled();
+    } finally {
+      scrollSpy.mockRestore();
+    }
+  });
+
+  it('resets scroll to top when a cold-launch arrival screen is dismissed after scrolling', async () => {
+    window.history.replaceState(null, '', '/#r=bad');
+    const user = userEvent.setup();
+    render(<App />);
+    const goHome = await screen.findByRole('button', { name: 'Go to Trunk' });
+    const scrollSpy = vi.spyOn(window, 'scrollTo');
+    try {
+      window.scrollTo(0, 350);
+      expect(window.scrollY).toBe(350);
+      scrollSpy.mockClear();
+
+      await user.click(goHome);
+      await waitFor(() => expect(onHome()).toBe(true));
+      expect(scrollSpy).toHaveBeenCalledWith(0, 0);
+      expect(window.scrollY).toBe(0);
+    } finally {
+      scrollSpy.mockRestore();
+      window.scrollTo(0, 0);
+    }
+  });
+
   it('takes a saved round straight to Play, and back out again', async () => {
     seed([round()]);
     const user = userEvent.setup();

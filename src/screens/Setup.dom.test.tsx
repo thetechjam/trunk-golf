@@ -1792,6 +1792,12 @@ describe('live game eligibility, Estimate HCP selector, Quick Setup feedback, an
       expect(onCancel).toHaveBeenCalledTimes(1);
       expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
+      // Dismissing the prompt returns focus to Back rather than dropping it to <body>.
+      await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.queryByText(/Discard your changes/)).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
+
+      await user.click(screen.getByRole('button', { name: 'Back' }));
       await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
       expect(onCancel).toHaveBeenCalledTimes(2);
 

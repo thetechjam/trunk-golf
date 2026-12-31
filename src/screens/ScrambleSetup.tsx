@@ -1,4 +1,4 @@
-import { useMemo, useState, Suspense } from 'react';
+import { useMemo, useRef, useState, Suspense } from 'react';
 import { todayIso } from '../roundDate';
 import type { Round, Player, Stakes } from '../types';
 import { DEFAULT_OPTIONS } from '../types';
@@ -101,6 +101,7 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
   // Keyed on the count, so another tap remounts the prompt and brings it back into
   // view (and focus) if it has been scrolled away under the pinned header.
   const [confirmBack, setConfirmBack] = useState(0);
+  const backBtnRef = useRef<HTMLButtonElement>(null);
   const [openRows, setOpenRows] = useState<Record<string, boolean>>(() => ({
     course: Boolean(event && !event.template),
   }));
@@ -273,6 +274,7 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
     <div className="screen setup">
       <header className="bar">
         <button
+          ref={backBtnRef}
           className="btn-ghost icon back"
           onClick={() => (dirty ? setConfirmBack((n) => n + 1) : onCancel())}
           aria-label="Back"
@@ -292,7 +294,14 @@ export function ScrambleSetup({ onCancel, onStart, event = null }: Props) {
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Discard &amp; leave
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(0)}>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setConfirmBack(0);
+                backBtnRef.current?.focus();
+              }}
+            >
               Keep editing
             </button>
           </div>

@@ -184,6 +184,7 @@ export function Setup({
   // Keyed on the count, so another tap remounts the prompt and brings it back into
   // view (and focus) if it has been scrolled away under the pinned header.
   const [confirmBack, setConfirmBack] = useState(0);
+  const backBtnRef = useRef<HTMLButtonElement>(null);
   const [quickCourseNote, setQuickCourseNote] = useState<string | null>(null);
   const quickLookupAbort = useRef<AbortController | null>(null);
   const quickLookupSeq = useRef(0);
@@ -753,6 +754,7 @@ export function Setup({
     <div className="screen setup">
       <header className="bar">
         <button
+          ref={backBtnRef}
           className="btn-ghost icon back"
           onClick={() => (dirty ? setConfirmBack((n) => n + 1) : onCancel())}
           aria-label="Back"
@@ -772,7 +774,14 @@ export function Setup({
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Discard &amp; leave
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(0)}>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setConfirmBack(0);
+                backBtnRef.current?.focus();
+              }}
+            >
               Keep editing
             </button>
           </div>

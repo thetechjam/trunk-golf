@@ -575,7 +575,10 @@ export function deriveCourse(s: CourseState): DerivedCourse {
           // "Holes are ranked in order until you enter the real ones": once
           // they have been entered, it has stopped being true.
           ...(noCustomRanking(s.holes) ? cardNoteIssues(s.imported.notes) : []),
-          ...scorecardIssues(s.holes, s.imported.expected, s.imported.raw),
+          ...scorecardIssues(s.holes, s.imported.expected, s.imported.raw, {
+            parCard: s.source ?? s.holes,
+            estimated: s.imported.estimated,
+          }),
         ]
       : [];
   return { ratedHoles, rated, derivedHandicap, importIssues, siProblem: strokeIndexProblem(s.holes) };

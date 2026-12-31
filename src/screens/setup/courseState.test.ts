@@ -351,6 +351,121 @@ describe('courseStateFromRound', () => {
   });
 });
 
+describe('sorted-par warnings in courseReducer / deriveCourse', () => {
+  const SI = [5, 1, 15, 7, 11, 3, 17, 9, 13, 6, 2, 16, 8, 12, 4, 18, 10, 14];
+  const DESC_18 = [5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3];
+  const DESC_9 = [5, 5, 5, 4, 4, 3, 3, 3, 3];
+
+  it('clears the sorted-par warning immediately when a par is corrected on a sorted 9- or 18-hole card', () => {
+    const nine = courseReducer(
+      { ...initialCourseState, holeCount: 9 },
+      {
+        type: 'loadSearch',
+        course: {
+          id: 's9',
+          name: 'Sorted Nine',
+          holes: DESC_9.map((par, i) => ({ number: i + 1, par })),
+          hasStrokeIndex: false,
+        },
+      }
+    );
+    expect(deriveCourse(nine).importIssues).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+    const nineFixed = courseReducer(nine, { type: 'par', number: 2, par: 3 });
+    expect(deriveCourse(nineFixed).importIssues).toEqual([]);
+
+    const eighteen = courseReducer(initialCourseState, {
+      type: 'loadSearch',
+      course: {
+        id: 's18',
+        name: 'Sorted Eighteen',
+        holes: DESC_18.map((par, i) => ({ number: i + 1, par, strokeIndex: SI[i] })),
+        hasStrokeIndex: true,
+      },
+    });
+    expect(deriveCourse(eighteen).importIssues).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+    const eighteenFixed = courseReducer(eighteen, { type: 'par', number: 2, par: 3 });
+    expect(deriveCourse(eighteenFixed).importIssues).toEqual([]);
+  });
+
+  it('keeps the warning cleared across front, back, and 18-hole views after correcting a par on a sliced nine', () => {
+    const loaded9 = courseReducer(
+      { ...initialCourseState, holeCount: 9 },
+      {
+        type: 'loadSearch',
+        course: {
+          id: 's18',
+          name: 'Sorted Eighteen',
+          holes: DESC_18.map((par, i) => ({ number: i + 1, par, strokeIndex: SI[i] })),
+          hasStrokeIndex: true,
+        },
+      }
+    );
+    expect(deriveCourse(loaded9).importIssues).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+
+    const fixedFront = courseReducer(loaded9, { type: 'par', number: 2, par: 3 });
+    expect(deriveCourse(fixedFront).importIssues).toEqual([]);
+
+    const switchedBack = courseReducer(fixedFront, { type: 'nine', nine: 'back' });
+    expect(deriveCourse(switchedBack).importIssues).toEqual([]);
+
+    const switched18 = courseReducer(switchedBack, { type: 'holeCount', count: 18 });
+    expect(deriveCourse(switched18).importIssues).toEqual([]);
+    expect(switched18.holes[1].par).toBe(3);
+
+    const backToFront = courseReducer(
+      courseReducer(switched18, { type: 'holeCount', count: 9 }),
+      { type: 'nine', nine: 'front' }
+    );
+    expect(deriveCourse(backToFront).importIssues).toEqual([]);
+  });
+
+  it('retains a valid stroke index through loadSearch while emitting the sorted-par warning', () => {
+    const loaded = courseReducer(initialCourseState, {
+      type: 'loadSearch',
+      course: {
+        id: 's18-si',
+        name: 'Sorted With SI',
+        holes: DESC_18.map((par, i) => ({ number: i + 1, par, strokeIndex: SI[i] })),
+        hasStrokeIndex: true,
+      },
+    });
+    expect(loaded.holes.map((h) => h.strokeIndex)).toEqual(SI);
+    expect(loaded.advancedHoles).toBe(true);
+    expect(loaded.savedNote?.text).toBe('Loaded "Sorted With SI" — par + stroke index');
+    expect(deriveCourse(loaded).importIssues).toEqual([
+      'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.',
+    ]);
+  });
+
+  it('does not trigger a sorted-par warning on an offline card whose monotonic order comes from estimated pars', () => {
+    const prairie = courseReducer(initialCourseState, {
+      type: 'loadSearch',
+      course: {
+        id: 'offline:prairie',
+        name: 'The Prairie Club',
+        holes: [...Array(9).fill(3), ...Array(9).fill(4)].map((par, i) => ({
+          number: i + 1,
+          par,
+        })),
+        hasStrokeIndex: false,
+        offline: true,
+        estimated: [10, 11, 12, 13, 14, 15, 16, 17, 18],
+        listedPar: 54,
+      },
+    });
+    const issues = deriveCourse(prairie).importIssues;
+    expect(issues.join(' ')).not.toContain('listed in order');
+    expect(issues[0]).toContain('missing from the offline course list');
+    expect(issues[1]).toBe('The card adds up to par 63; the course is listed as par 54.');
+  });
+});
+
 describe('reset', () => {
   it('goes back to the blank course', () => {
     const loaded = courseStateFromRound({

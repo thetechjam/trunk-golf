@@ -239,20 +239,24 @@ export default defineConfig({
           '**/welcome/**',
           '**/games/**',
           '**/calculator/**',
+          '**/courses/**',
           '**/assets/calculator-*',
           '**/assets/calculator-core-*',
           '**/assets/side-calc-*',
           // Google Search Console's ownership file: for Google, not the app.
           '**/google*.html',
         ],
-        navigateFallbackDenylist: [/^\/(?:welcome|games|calculator)(?:[/?]|$)/],
+        navigateFallbackDenylist: [/^\/(?:welcome|games|calculator|courses)(?:[/?]|$)/],
         // The offline course list (public/courses/, ~1.6 MB raw, ~430 KB
         // gzipped) is deliberately not in the precache above — `json` is not
-        // in globPatterns — so installing or updating the app never downloads
-        // it. It is fetched only when live course search fails or comes back
-        // empty (src/courses/findCourses.ts), and this keeps the copy that
-        // fetch got: the next search with no signal at all still has it, and
-        // a newer list replaces it in the background when there is one.
+        // in globPatterns, and `**/courses/**` is ignored as well so nothing
+        // under public/courses/ is ever precached; `/courses/` is also denied
+        // to navigateFallback so opening the published JSON URL in an
+        // installed PWA serves the file instead of index.html. It is fetched
+        // only when live course search fails or comes back empty
+        // (src/courses/findCourses.ts), and this keeps the copy that fetch got:
+        // the next search with no signal at all still has it, and a newer list
+        // replaces it in the background when there is one.
         runtimeCaching: [
           {
             urlPattern: ({ url, sameOrigin }) =>

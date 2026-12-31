@@ -256,6 +256,46 @@ describe('after the independent review', () => {
     expect(totals.nineStraight).toBe(1);
     expect(totals.nineDoubledPar).toBe(1);
   });
+
+  it('normalizes lowercase and padded state codes across rows, duplicates, and per-state report counts', () => {
+    const built = one(
+      course(1, 'Pinehurst', { city: 'Pinehurst', state: ' nc ', card: card(PARS) }),
+      course(2, 'Pinehurst', { city: 'Pinehurst', state: 'NC', card: card(PARS, SI) }),
+      course(3, 'Bay Hill', { city: 'Orlando', state: 'fl', card: card(DELCASTLE) })
+    );
+    expect(built.rows.map((r) => [r[0], r[2]])).toEqual([
+      ['Bay Hill', 'FL'],
+      ['Pinehurst', 'NC'],
+    ]);
+    expect(built.report.duplicates).toEqual([
+      { name: 'Pinehurst', city: 'Pinehurst', state: 'NC', kept: 2, dropped: [1] },
+    ]);
+    expect(Object.keys(built.report.states)).toEqual(['FL', 'NC']);
+    expect(built.report.states.FL.rows).toBe(1);
+    expect(built.report.states.NC.rows).toBe(1);
+    expect(built.report.states.NC.duplicatesDropped).toBe(1);
+    expect(built.report.flagged).toEqual([
+      { id: 3, name: 'Bay Hill', city: 'Orlando', state: 'FL', why: ['pars add up to 87; listed 72'] },
+    ]);
+  });
+
+  it('normalizes legacy padded and lowercase state codes in report.noLongerListed', () => {
+    const built = buildSnapshot({
+      records: [course(1, 'Bay Hill', { city: 'Orlando', state: 'FL' })],
+      source: SOURCE,
+      sha256: SHA,
+      previous: [
+        ['Old Pines', 'Pinehurst', ' nc ', 72, ''],
+        ['Old Pines', 'Pinehurst', 'NC', 72, ''],
+        ['Bay Hill', 'Orlando', ' fl ', 72, ''],
+        ['Marsh Links', 'Savannah', 'ga', 72, ''],
+      ],
+    });
+    expect(built.report.noLongerListed).toEqual([
+      { name: 'Marsh Links', city: 'Savannah', state: 'GA' },
+      { name: 'Old Pines', city: 'Pinehurst', state: 'NC' },
+    ]);
+  });
 });
 
 describe('the crawl file the source line names', () => {

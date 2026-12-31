@@ -243,21 +243,38 @@ describe('the service worker leaves /welcome alone (vite.config.ts)', () => {
   // A source check: the generated worker is only built by `npm run build`.
   const config = readFileSync(resolve(root, 'vite.config.ts'), 'utf8');
 
-  it('does not precache the page or its images', () => {
+  it('does not precache the page, its images, or /courses/', () => {
     const ignores = /globIgnores:\s*\[([^\]]*)\]/.exec(config)?.[1] ?? '';
     expect(ignores).toContain("'**/welcome/**'");
+    expect(ignores).toContain("'**/courses/**'");
   });
 
-  it('does not answer /welcome navigations with the app shell', () => {
+  it('does not answer /welcome or /courses navigations with the app shell', () => {
     const src = /navigateFallbackDenylist:\s*\[\s*\/(.+?)\/\s*\]/.exec(config)?.[1];
     expect(src).toBeTruthy();
     const deny = new RegExp(src!);
     // Workbox matches the denylist against pathname + search.
-    for (const p of ['/welcome', '/welcome/', '/welcome/?utm_source=x', '/welcome?utm_source=x']) {
+    for (const p of [
+      '/welcome',
+      '/welcome/',
+      '/welcome/?utm_source=x',
+      '/welcome?utm_source=x',
+      '/courses',
+      '/courses/',
+      '/courses/opengolfapi-us.json',
+      '/courses/opengolfapi-us.json?v=1',
+    ]) {
       expect(deny.test(p), p).toBe(true);
     }
-    for (const p of ['/', '/welcomes', '/privacy.html', '/?r=abc']) {
+    for (const p of ['/', '/welcomes', '/coursess', '/privacy.html', '/?r=abc']) {
       expect(deny.test(p), p).toBe(false);
     }
+  });
+
+  it('keeps the runtimeCaching rule for /courses/ alongside globIgnores and navigateFallbackDenylist', () => {
+    const runtimeCaching = /runtimeCaching:\s*\[([\s\S]*?)\n\s*\],/.exec(config)?.[1] ?? '';
+    expect(runtimeCaching).toContain("url.pathname.startsWith('/courses/')");
+    expect(runtimeCaching).toContain("handler: 'StaleWhileRevalidate'");
+    expect(runtimeCaching).toContain("cacheName: 'trunk-course-list'");
   });
 });
