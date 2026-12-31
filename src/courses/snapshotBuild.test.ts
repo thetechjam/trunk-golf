@@ -278,6 +278,24 @@ describe('after the independent review', () => {
       { id: 3, name: 'Bay Hill', city: 'Orlando', state: 'FL', why: ['pars add up to 87; listed 72'] },
     ]);
   });
+
+  it('normalizes legacy padded and lowercase state codes in report.noLongerListed', () => {
+    const built = buildSnapshot({
+      records: [course(1, 'Bay Hill', { city: 'Orlando', state: 'FL' })],
+      source: SOURCE,
+      sha256: SHA,
+      previous: [
+        ['Old Pines', 'Pinehurst', ' nc ', 72, ''],
+        ['Old Pines', 'Pinehurst', 'NC', 72, ''],
+        ['Bay Hill', 'Orlando', ' fl ', 72, ''],
+        ['Marsh Links', 'Savannah', 'ga', 72, ''],
+      ],
+    });
+    expect(built.report.noLongerListed).toEqual([
+      { name: 'Marsh Links', city: 'Savannah', state: 'GA' },
+      { name: 'Old Pines', city: 'Pinehurst', state: 'NC' },
+    ]);
+  });
 });
 
 describe('the crawl file the source line names', () => {

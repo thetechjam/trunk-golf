@@ -270,4 +270,11 @@ describe('the service worker leaves /welcome alone (vite.config.ts)', () => {
       expect(deny.test(p), p).toBe(false);
     }
   });
+
+  it('keeps the runtimeCaching rule for /courses/ alongside globIgnores and navigateFallbackDenylist', () => {
+    const runtimeCaching = /runtimeCaching:\s*\[([\s\S]*?)\n\s*\],/.exec(config)?.[1] ?? '';
+    expect(runtimeCaching).toContain("url.pathname.startsWith('/courses/')");
+    expect(runtimeCaching).toContain("handler: 'StaleWhileRevalidate'");
+    expect(runtimeCaching).toContain("cacheName: 'trunk-course-list'");
+  });
 });

@@ -691,3 +691,60 @@ describe('an offline card whose stroke index did not look like a ranking', () =>
     expect((screen.getByLabelText('Stroke index for hole 1') as HTMLInputElement).value).toBe('');
   });
 });
+
+describe('a searched card with sorted pars', () => {
+  const desc18 = [5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3]; // par 71
+
+  it('shows the sorted-par warning, opens details, keeps the stroke index intact, and clears once corrected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/search')
+          ? { courses: [{ id: 'sp1', name: 'Sorted Hills GC', city: 'Bend', state: 'OR', par: 71 }] }
+          : {
+              id: 'sp1',
+              name: 'Sorted Hills GC',
+              par: 71,
+              holes: 18,
+              holes_data: holes.map((h, i) => ({
+                number: h.number,
+                par: desc18[i],
+                handicap_index: h.strokeIndex,
+              })),
+            };
+        return { ok: true, json: async () => body } as Response;
+      })
+    );
+
+    const user = userEvent.setup();
+    show([]);
+    await user.type(document.querySelector<HTMLInputElement>('.course-search input')!, 'Sorted Hills');
+    await user.click(await screen.findByText('Sorted Hills GC', {}, { timeout: 3000 }));
+
+    await waitFor(() =>
+      expect(screen.getByText('Loaded front 9 of "Sorted Hills GC" — par + stroke index')).toBeTruthy()
+    );
+    const warn = () =>
+      screen.queryByText(
+        'The hole pars are listed in order from 5 to 3 — they may not match the real hole order, so check the card.'
+      );
+    expect(warn()).toBeTruthy();
+
+    // Course details open automatically so the pars are in view.
+    const head = [...document.querySelectorAll('.setup-row-head')].find((el) =>
+      el.textContent?.includes('Pars & Stroke Index')
+    );
+    expect(head?.getAttribute('aria-expanded')).toBe('true');
+
+    // Valid stroke index is preserved (front nine SIs 7,3,15,1,9,17,5,11,13 re-rank to 4,2,8,1,5,9,3,6,7).
+    expect((screen.getByLabelText('Stroke index for hole 4') as HTMLInputElement).value).toBe('1');
+    expect((screen.getByLabelText('Stroke index for hole 2') as HTMLInputElement).value).toBe('2');
+
+    // Correcting hole 2 breaks monotonicity (5 -> 6 -> 5) and clears the warning across nines.
+    await user.click(screen.getByRole('button', { name: /^Par for hole 2: / }));
+    await waitFor(() => expect(warn()).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Back 9' }));
+    expect(warn()).toBeNull();
+  });
+});

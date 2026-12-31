@@ -33,6 +33,56 @@ const list = (ns: number[]): string => {
   return `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`;
 };
 
+export interface ScorecardIssueOptions {
+  /**
+   * Current editable full card to evaluate for monotonic sorted pars (e.g.
+   * `source ?? holes` in setup state), so fixing a par by hand clears the
+   * warning immediately without losing `raw` for stroke-index checks.
+   */
+  parCard?: readonly Hole[];
+  /**
+   * Hole numbers whose pars were filled in as estimates (offline course list).
+   * While any hole on the card is still an estimate, the sorted-par heuristic
+   * is suppressed so filled par-4s do not manufacture a false sorted-card warning.
+   */
+  estimated?: readonly number[];
+}
+
+/**
+ * Advisory warning when a complete 9- or 18-hole card's pars are sorted in
+ * monotonic ascending or descending order (e.g. 555443333 or
+ * 333444444444445555). Open course data sometimes lists holes grouped by par
+ * rather than in play order.
+ *
+ * Returns `null` for cards that are not 9 or 18 holes, cards with any
+ * estimated hole still unedited, cards with non-integer or out-of-range pars,
+ * single-par cards (all par 3, or the 18-hole placeholder checked separately),
+ * and cards whose pars are not monotonic.
+ */
+export function sortedParIssue(
+  card: readonly Hole[],
+  estimated?: readonly number[]
+): string | null {
+  if (card.length !== 9 && card.length !== 18) return null;
+  if (estimated?.length && card.some((h) => estimated.includes(h.number))) return null;
+
+  const cardPars = card.map((h) => h.par);
+  if (
+    !cardPars.every((p) => Number.isInteger(p) && p >= MIN_PAR && p <= MAX_PAR) ||
+    new Set(cardPars).size <= 1
+  ) {
+    return null;
+  }
+
+  const nonDecreasing = cardPars.every((p, i) => i === 0 || cardPars[i - 1] <= p);
+  const nonIncreasing = cardPars.every((p, i) => i === 0 || cardPars[i - 1] >= p);
+  if (!nonDecreasing && !nonIncreasing) return null;
+
+  const first = cardPars[0];
+  const last = cardPars[cardPars.length - 1];
+  return `The hole pars are listed in order from ${first} to ${last} — they may not match the real hole order, so check the card.`;
+}
+
 /**
  * Human-readable problems with a scorecard, most load-bearing first. Empty
  * when nothing stands out.
@@ -41,17 +91,24 @@ const list = (ns: number[]): string => {
  * right number of holes — so a par is only ever flagged on a hole somebody is
  * going to stand on.
  *
- * `raw` is what the database returned, before slicing, and it is checked for
- * one thing only: a rank used twice. Slicing re-ranks a complete set of
- * indexes into 1..N, which is right and necessary when a front nine is pulled
- * out of an eighteen-hole card — but it also turns a genuinely broken set into
- * a tidy ranking that looks authoritative and is invented, and `used` can no
- * longer show that. Only duplicates are judged on `raw`, because the rest of
- * the check cannot survive being shown a subset: a front nine legitimately
- * carries 1, 3, 5 … 17, out of range for nine holes and exactly correct for
- * the card it came from.
+ * `raw` is the original unsliced card the source returned. Slicing re-ranks a
+ * complete set of stroke indexes into 1..N, which is right and necessary when
+ * a nine is pulled out of an eighteen-hole card — but it also erases evidence
+ * of a broken or generated ranking. `raw` is therefore checked for duplicate
+ * stroke indexes and for the 9/9 odd/even split across an eighteen, and is
+ * used to guard against treating a nine sliced out of an incomplete larger
+ * card as a complete standalone nine.
+ *
+ * `options` lets interactive editors pass `parCard` (the current editable full
+ * card so hand-corrected pars clear the sorted-par warning) and `estimated`
+ * (estimated hole numbers that suppress the sorted-par heuristic until edited).
  */
-export function scorecardIssues(used: Hole[], expected?: number, raw?: Hole[]): string[] {
+export function scorecardIssues(
+  used: Hole[],
+  expected?: number,
+  raw?: Hole[],
+  options?: ScorecardIssueOptions
+): string[] {
   const issues: string[] = [];
   const holes = used;
 
@@ -84,26 +141,16 @@ export function scorecardIssues(used: Hole[], expected?: number, raw?: Hole[]): 
     );
   }
 
-  // Sorted pars across a full 9- or 18-hole card (e.g. 555443333 or
-  // 333444444444445555): open course data sometimes lists holes grouped by par
-  // rather than in play order. Judged on the full raw card when one is present
-  // so a normal 18-hole course whose front nine happens to be monotonic stays
-  // quiet while a nine sliced from a sorted 18 still warns. Single-par cards
-  // (all par 3, or the 18-hole placeholder above) are skipped here.
-  const parCard = raw && (raw.length === 9 || raw.length === 18) ? raw : holes;
-  if (parCard.length === 9 || parCard.length === 18) {
-    const cardPars = parCard.map((h) => h.par);
-    if (cardPars.every((p) => p >= MIN_PAR && p <= MAX_PAR) && new Set(cardPars).size > 1) {
-      const nonDecreasing = cardPars.every((p, i) => i === 0 || cardPars[i - 1] <= p);
-      const nonIncreasing = cardPars.every((p, i) => i === 0 || cardPars[i - 1] >= p);
-      if (nonDecreasing || nonIncreasing) {
-        const first = cardPars[0];
-        const last = cardPars[cardPars.length - 1];
-        issues.push(
-          `The hole pars are listed in order from ${first} to ${last} — they may not match the real hole order, so check the card.`
-        );
-      }
-    }
+  // Sorted pars across a full 9- or 18-hole card: skipped when `raw` is an
+  // incomplete larger card (e.g. 17 holes sliced to 9) so a slice is not judged
+  // as a standalone 9-hole card.
+  const incompleteLargerRaw =
+    raw != null && raw.length !== 9 && raw.length !== 18 && raw.length > holes.length;
+  if (!incompleteLargerRaw) {
+    const parCard =
+      options?.parCard ?? (raw && (raw.length === 9 || raw.length === 18) ? raw : holes);
+    const sortedWarn = sortedParIssue(parCard, options?.estimated);
+    if (sortedWarn) issues.push(sortedWarn);
   }
 
   const si = strokeIndexProblem(holes);

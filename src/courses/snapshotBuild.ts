@@ -319,7 +319,11 @@ export function buildSnapshot(input: {
   const gone = new Map<string, SnapshotReport['noLongerListed'][number]>();
   for (const old of input.previous ?? []) {
     if (!Array.isArray(old) || typeof old[0] !== 'string') continue;
-    const [name, city, state] = [String(old[0]), String(old[1] ?? ''), String(old[2] ?? '')];
+    const [name, city, state] = [
+      String(old[0]),
+      String(old[1] ?? ''),
+      String(old[2] ?? '').trim().toUpperCase(),
+    ];
     const key = `${normalize(name)}|${normalize(state)}`;
     if (!listedNow.has(key) && !gone.has(key)) gone.set(key, { name, city, state });
   }

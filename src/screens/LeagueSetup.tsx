@@ -39,7 +39,7 @@ import {
   type NearbyCourseHit,
 } from '../courses/nearbyCourses';
 import { strokeIndexProblem } from '../games/strokeIndex';
-import { cardNoteIssues } from '../courses/validate';
+import { cardNoteIssues, sortedParIssue } from '../courses/validate';
 import type { CardNote } from '../courses/cardCheck';
 import { courseToSave, mergeNineIntoCard, noCustomRanking } from './setup/courseState';
 import { StarIcon, GearIcon, TrophyIcon, ShareIcon } from '../icons';
@@ -282,6 +282,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   // A league match is scored net, so "par only" needs its reason on screen.
   // Belongs to that card: cleared when another course loads or it is saved.
   const [cardNotes, setCardNotes] = useState<CardNote[]>([]);
+  const [importedEstimated, setImportedEstimated] = useState<number[]>([]);
+  const [importedParCardLen, setImportedParCardLen] = useState<number | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
   // How many times Back has asked to leave with unsaved edits; 0 = the prompt is shut.
@@ -387,6 +389,15 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   const setPar = (n: number, par: number) => {
     setDirty(true);
     setHoles((hs) => hs.map((h) => (h.number === n ? { ...h, par } : h)));
+    setSource((src) => {
+      if (!src) return src;
+      if (src.length > 18 && nine === 'back') {
+        const idx = src.length - 9 + (n - 10);
+        return src.map((h, i) => (i === idx ? { ...h, par } : h));
+      }
+      return src.map((h) => (h.number === n ? { ...h, par } : h));
+    });
+    setImportedEstimated((est) => (est.includes(n) ? est.filter((x) => x !== n) : est));
   };
   const setSI = (n: number, si: number | undefined) => {
     setDirty(true);
@@ -400,6 +411,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setCourse('');
     setSource(null);
     setCardNotes([]);
+    setImportedEstimated([]);
+    setImportedParCardLen(null);
     setSlope(undefined);
     setRating(undefined);
     setRatingHoles(undefined);
@@ -418,6 +431,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setCourse(c.name);
     setSource(c.holes);
     setCardNotes([]);
+    setImportedEstimated([]);
+    setImportedParCardLen(null);
     setHoles(sliceCourseHoles(c.holes, 9, { nine }));
     setSlope(c.slope);
     setRating(c.rating);
@@ -448,6 +463,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setError('');
     // Kept as the golfer's own now; the caveat was about the search's copy.
     setCardNotes([]);
+    setImportedEstimated([]);
+    setImportedParCardLen(null);
     setSavedNote(
       out.holes.length > holes.length ? `Saved "${name}" — all ${out.holes.length} holes` : `Saved "${name}"`
     );
@@ -495,6 +512,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       const nextSource = p.course.holes.length >= 18 ? sliceCourseHoles(p.course.holes, 18) : null;
       setSource(nextSource);
       setCardNotes([]);
+      setImportedEstimated([]);
+      setImportedParCardLen(null);
       const nextNine: Nine = nextSource ? nine : 'front';
       setNine(nextNine);
       setHoles(sliceCourseHoles(p.course.holes, 9, { nine: nextNine }));
@@ -548,8 +567,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     setCourse(c.name);
     setSource(c.holes.length >= 18 ? c.holes : null);
     setCardNotes(c.notes ?? []);
+    setImportedEstimated(c.estimated ?? []);
+    setImportedParCardLen(c.holes.length);
     // Opened so the holes the note is about are in view.
-    if (c.notes?.length) setCourseDetailOpen(true);
+    if (c.notes?.length || sortedParIssue(c.holes, c.estimated)) setCourseDetailOpen(true);
     if (switchedToFront) {
       setNine('front');
       setStartHole((s) => (s > 9 ? s - 9 : s));
@@ -596,6 +617,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     const applied = sliceCourseHoles(c.holes, 9, { nine: nextNine });
     if (c.name) setCourse(c.name);
     setCardNotes([]);
+    setImportedEstimated(c.estimated ?? []);
+    setImportedParCardLen(c.holes.length);
     setNine(nextNine);
     setStartHole(applied[0]?.number ?? (nextNine === 'back' ? 10 : 1));
     setSource(c.holes.length >= 18 ? sliceCourseHoles(c.holes, 18) : null);
@@ -647,6 +670,8 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
       setCardFromLast(false);
       setCourse(hit.name);
       setCardNotes([]);
+      setImportedEstimated([]);
+      setImportedParCardLen(null);
     }
     setNearby([]);
   };
@@ -751,6 +776,10 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   };
 
   const siProblem = strokeIndexProblem(holes);
+  const sortedParWarn =
+    importedParCardLen === 9 || importedParCardLen === 18
+      ? sortedParIssue(source ?? holes, importedEstimated)
+      : null;
   const cappedAtNine = rules.maxScore !== null || rules.maxStrokes !== null;
 
   return (
@@ -1185,6 +1214,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
           {cardNotes.length > 0 && (noCustomRanking(holes) || siProblem !== null) && (
             <p className="hint-inline">{cardNoteIssues(cardNotes)[0]}</p>
           )}
+          {sortedParWarn && <p className="hint-inline">{sortedParWarn}</p>}
         </div>
       </section>
 
