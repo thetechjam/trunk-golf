@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import { BoardJump } from './BoardJump';
 import { bandMargin } from './boardJumpBand';
+import { PINNED_HEADER_HEIGHT_EVENT } from '../pinnedHeaderHeight';
 
 describe('bandMargin', () => {
   it('starts the band just below the stuck chip row and ends it a third of the way down', () => {
@@ -50,9 +51,29 @@ const setHeight = (h: number) =>
 
 describe('BoardJump', () => {
   const realHeight = window.innerHeight;
+  let rafQueue: FrameRequestCallback[];
+  let nextRafId: number;
+  let canceledIds: number[];
+
+  const flushRaf = () => {
+    const q = rafQueue;
+    rafQueue = [];
+    q.forEach((cb) => cb(16));
+  };
+
   beforeEach(() => {
     FakeObserver.made = [];
+    rafQueue = [];
+    nextRafId = 1;
+    canceledIds = [];
     vi.stubGlobal('IntersectionObserver', FakeObserver);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return nextRafId++;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      canceledIds.push(id);
+    });
   });
   afterEach(() => {
     cleanup();
@@ -87,6 +108,7 @@ describe('BoardJump', () => {
     setHeight(390);
     act(() => {
       window.dispatchEvent(new Event('resize'));
+      flushRaf();
     });
     expect(FakeObserver.made).toHaveLength(2);
     expect(FakeObserver.made[0].disconnected).toBe(true);
@@ -98,9 +120,86 @@ describe('BoardJump', () => {
     setHeight(844);
     act(() => {
       window.dispatchEvent(new Event('orientationchange'));
+      flushRaf();
     });
     expect(FakeObserver.made[1].disconnected).toBe(true);
     expect(FakeObserver.made.at(-1)?.options.rootMargin).toBe(bandMargin(114, 844));
+  });
+
+  it('coalesces rapid resize events into a single rAF measurement', () => {
+    setHeight(844);
+    mount();
+    expect(FakeObserver.made).toHaveLength(1);
+
+    setHeight(700);
+    window.dispatchEvent(new Event('resize'));
+    setHeight(600);
+    window.dispatchEvent(new Event('resize'));
+    setHeight(500);
+    window.dispatchEvent(new Event('resize'));
+
+    expect(rafQueue).toHaveLength(1);
+    expect(FakeObserver.made).toHaveLength(1);
+
+    act(() => flushRaf());
+    expect(FakeObserver.made).toHaveLength(2);
+    expect(FakeObserver.made[0].disconnected).toBe(true);
+    expect(FakeObserver.made[1].options.rootMargin).toBe(bandMargin(0, 500));
+  });
+
+  it('skips recreating the IntersectionObserver when the computed rootMargin is unchanged', () => {
+    setHeight(844);
+    mount();
+    expect(FakeObserver.made).toHaveLength(1);
+
+    // Resize without changing height or nav position/height -> identical rootMargin.
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      flushRaf();
+    });
+    expect(FakeObserver.made).toHaveLength(1);
+    expect(FakeObserver.made[0].disconnected).toBe(false);
+  });
+
+  it('recreates the IntersectionObserver when sticky top, nav height, or header height changes', () => {
+    setHeight(844);
+    const { container } = mount();
+    const nav = container.querySelector<HTMLElement>('.board-jump')!;
+    expect(FakeObserver.made).toHaveLength(1);
+
+    // Header grows at 200% text size and notifies BoardJump.
+    nav.style.top = '88px';
+    act(() => {
+      window.dispatchEvent(new Event(PINNED_HEADER_HEIGHT_EVENT));
+      flushRaf();
+    });
+    expect(FakeObserver.made).toHaveLength(2);
+    expect(FakeObserver.made[0].disconnected).toBe(true);
+    expect(FakeObserver.made[1].options.rootMargin).toBe(bandMargin(88, 844));
+
+    // Nav itself grows taller (e.g. chips wrap).
+    Object.defineProperty(nav, 'offsetHeight', { configurable: true, value: 72 });
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      flushRaf();
+    });
+    expect(FakeObserver.made).toHaveLength(3);
+    expect(FakeObserver.made[1].disconnected).toBe(true);
+    expect(FakeObserver.made[2].options.rootMargin).toBe(bandMargin(160, 844));
+  });
+
+  it('cancels a pending rAF cleanly when unmounted before it fires', () => {
+    setHeight(844);
+    const { unmount } = mount();
+    expect(FakeObserver.made).toHaveLength(1);
+
+    setHeight(600);
+    window.dispatchEvent(new Event('resize'));
+    expect(rafQueue).toHaveLength(1);
+
+    unmount();
+    expect(canceledIds).toEqual([1]);
+    expect(FakeObserver.made[0].disconnected).toBe(true);
   });
 
   it('lights the chip of the first card in the band', () => {
@@ -124,6 +223,7 @@ describe('BoardJump', () => {
     unmount();
     expect(FakeObserver.made[0].disconnected).toBe(true);
     window.dispatchEvent(new Event('resize'));
+    expect(rafQueue).toHaveLength(0);
     expect(FakeObserver.made).toHaveLength(1);
   });
 });

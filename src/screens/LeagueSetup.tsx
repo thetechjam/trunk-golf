@@ -290,6 +290,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
   // Keyed on the count, so another tap remounts the prompt and brings it back into
   // view (and focus) if it has been scrolled away under the pinned header.
   const [confirmBack, setConfirmBack] = useState(0);
+  const backBtnRef = useRef<HTMLButtonElement>(null);
   const [sendingCourse, setSendingCourse] = useState<SavedCourse | null>(null);
   /** Brand-new players whose handicap tonight's score will set (by player id). */
   const [firstNight, setFirstNight] = useState<string[]>([]);
@@ -806,6 +807,7 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
     <div className="screen setup">
       <header className="bar">
         <button
+          ref={backBtnRef}
           className="btn-ghost icon back"
           onClick={() => (dirty ? setConfirmBack((n) => n + 1) : onCancel())}
           aria-label="Back"
@@ -825,7 +827,14 @@ export function LeagueSetup({ onCancel, onStart, onStandings, initialPreset = nu
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Discard &amp; leave
             </button>
-            <button type="button" className="btn-ghost" onClick={() => setConfirmBack(0)}>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setConfirmBack(0);
+                backBtnRef.current?.focus();
+              }}
+            >
               Keep editing
             </button>
           </div>

@@ -364,7 +364,13 @@ describe('Back confirmation', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alert').textContent).toContain('Discard your changes');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
 
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText(/Discard your changes/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Discard & leave' }));
     expect(onCancel).toHaveBeenCalledTimes(2);
   });

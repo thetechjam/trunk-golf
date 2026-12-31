@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { bandMargin } from './boardJumpBand';
+import { PINNED_HEADER_HEIGHT_EVENT } from '../pinnedHeaderHeight';
 
 export interface JumpTarget {
   id: string;
@@ -35,9 +36,14 @@ export function BoardJump({ targets }: { targets: JumpTarget[] }) {
     // the card above a jump's target still "in view" behind the header, and
     // lit its chip instead.
     let io: IntersectionObserver | undefined;
+    let lastMargin: string | undefined;
+    let rafId: number | undefined;
     const build = () => {
-      io?.disconnect();
       const stuckBottom = (parseFloat(getComputedStyle(nav).top) || 0) + nav.offsetHeight;
+      const margin = bandMargin(stuckBottom, window.innerHeight);
+      if (io && margin === lastMargin) return;
+      lastMargin = margin;
+      io?.disconnect();
       const seen = new Map<string, boolean>();
       io = new IntersectionObserver(
         (entries) => {
@@ -45,19 +51,32 @@ export function BoardJump({ targets }: { targets: JumpTarget[] }) {
           const first = order.find((id) => seen.get(id));
           if (first) setCurrent(first);
         },
-        { rootMargin: bandMargin(stuckBottom, window.innerHeight) }
+        { rootMargin: margin }
       );
       order.forEach((id) => {
         const el = document.getElementById(id);
         if (el) io?.observe(el);
       });
     };
+    const schedule = () => {
+      if (rafId !== undefined) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = undefined;
+        build();
+      });
+    };
     build();
-    window.addEventListener('resize', build);
-    window.addEventListener('orientationchange', build);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('orientationchange', schedule);
+    window.addEventListener(PINNED_HEADER_HEIGHT_EVENT, schedule);
     return () => {
-      window.removeEventListener('resize', build);
-      window.removeEventListener('orientationchange', build);
+      if (rafId !== undefined) {
+        cancelAnimationFrame(rafId);
+        rafId = undefined;
+      }
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('orientationchange', schedule);
+      window.removeEventListener(PINNED_HEADER_HEIGHT_EVENT, schedule);
       io?.disconnect();
     };
   }, [ids]);
