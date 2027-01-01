@@ -1,7 +1,7 @@
 import { scoreClocks, sectionClocks } from './validate';
+import type { LiveRoomRecord, ScoreTimestamps, SectionTimestamps } from './types';
 
 export const MAX_FUTURE_SKEW_MS = 60_000;
-import type { LiveRoomRecord, ScoreTimestamps, SectionTimestamps } from './types';
 
 type ScoresMap = Record<number, Record<string, number | null>>;
 type PickupsMap = Record<number, string[]>;

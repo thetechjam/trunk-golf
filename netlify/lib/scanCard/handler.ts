@@ -148,8 +148,9 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
     if (bytes === 'too_large') return refuse('too_large');
     if (!isJpeg(bytes)) return refuse('bad_request');
 
-    if (TIMING.budgetMs - (now() - started) < TIMING.haikuTimeoutMs) return refuse('unavailable');
-    const deadlineMs = Math.min(now() + QUOTA_BUDGET_MS, started + TIMING.budgetMs - TIMING.haikuTimeoutMs);
+    const at = now();
+    if (TIMING.budgetMs - (at - started) < TIMING.haikuTimeoutMs) return refuse('unavailable');
+    const deadlineMs = Math.min(at + QUOTA_BUDGET_MS, started + TIMING.budgetMs - TIMING.haikuTimeoutMs);
     try {
       const quota = await deps.consumeQuota({ limit: deps.dailyLimit ?? DEFAULT_DAILY_SCAN_LIMIT, now, deadlineMs });
       if (quota.status === 'exceeded') {
@@ -157,7 +158,9 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
           'Retry-After': String(quota.retryAfterSec),
         }), 'daily_limit');
       }
-      if (quota.status !== 'allowed' || now() >= deadlineMs) return refuse('unavailable');
+      if (quota.status !== 'allowed' || TIMING.budgetMs - (now() - started) < TIMING.haikuTimeoutMs) {
+        return refuse('unavailable');
+      }
     } catch {
       return refuse('unavailable');
     }
