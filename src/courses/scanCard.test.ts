@@ -143,3 +143,9 @@ describe('withTimeout', () => {
     t.done();
   });
 });
+
+it('distinguishes the global UTC limit from a bare edge 429', async () => {
+  stubFetch(async () => jsonRes(429, { ok: false, error: 'daily_limit' }));
+  expect(await codeOf(scanCard(photo))).toBe('daily_limit');
+  expect(SCAN_MESSAGES.daily_limit).toContain('Try again tomorrow');
+});

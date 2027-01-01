@@ -3,6 +3,7 @@ import { eraseEverything } from './erase';
 import { PERSISTED_KEYS } from './native';
 import {
   saveRound,
+  saveEventAdminToken,
   saveCourse,
   saveCrew,
   saveLeaguePreset,
@@ -44,6 +45,7 @@ vi.stubGlobal('localStorage', {
 
 /** One write of every kind the app makes, through the module that owns it. */
 function fillEverything(): void {
+  saveEventAdminToken('EVENT123', 'a'.repeat(32), Date.now() + 60000);
   saveRound({ ...makeRound(), id: 'r1', course: 'Pebble Beach' });
   saveCourse({ id: 'c1', name: 'Pebble Beach', holes: makeRound().holes });
   saveCrew({

@@ -1,3 +1,5 @@
+import { validateRemoteEvent } from './roundValidate';
+import { deleteEventAdminToken, getEventAdminToken, refreshEventAdminTokenExpiry, saveEventAdminToken } from './storage';
 import type { EventFormat, EventPots, Hole, Round, RoundEvent } from './types';
 import type { EventInfo } from './event';
 import { groupLabel } from './event';
@@ -102,15 +104,45 @@ export async function fetchEvent(
       return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
     }
     if (!res.ok) return { status: 'offline' };
-    const event = (await res.json()) as EventInfo;
-    // The SPA shell answers this path with HTML where the function is not
-    // deployed (plain `npm run dev`); a body that is not an event is not one.
-    if (!event || typeof event.code !== 'string' || !Array.isArray(event.groups)) {
-      return { status: 'offline' };
-    }
+    const event = validateRemoteEvent(await res.json());
+    if (!event || event.code !== code) return { status: 'offline' };
+    if (!signal?.aborted) refreshEventAdminTokenExpiry(code, event.expiresAt);
     return { status: 'ok', event };
   } catch {
     return { status: 'offline' };
+  }
+}
+
+export type EventChange = { locked: boolean } | { remove: string };
+
+export async function changeEvent(code: string, change: EventChange): Promise<
+  { ok: true; event: EventInfo } | { ok: false; error: string }
+> {
+  const token = getEventAdminToken(code);
+  const unauthorized = { ok: false, error: 'Organizer access is no longer available.' } as const;
+  if (!token) return unauthorized;
+  const failed = { ok: false, error: 'Could not update the event. Try again.' } as const;
+  if (isOffline()) return failed;
+  const removing = 'remove' in change;
+  const query = removing ? `?room=${encodeURIComponent(change.remove)}` : '';
+  try {
+    const res = await fetchWithTimeout(apiUrl(`/api/live-event/${encodeURIComponent(code)}${query}`), {
+      method: removing ? 'DELETE' : 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-event-admin-token': token },
+      body: removing ? undefined : JSON.stringify(change),
+    });
+    const body = await res.json();
+    if (res.status === 403 && body?.code === 'unauthorized') {
+      if (getEventAdminToken(code) === token) deleteEventAdminToken(code);
+      return unauthorized;
+    }
+    if (!res.ok) return failed;
+    const event = validateRemoteEvent(body);
+    if (!event || event.code !== code) return failed;
+    refreshEventAdminTokenExpiry(code, event.expiresAt);
+    return { ok: true, event };
+  } catch {
+    return failed;
   }
 }
 
@@ -126,9 +158,9 @@ interface NewEvent {
   pots: EventPots;
 }
 
-async function createEvent(
+export async function createEvent(
   event: NewEvent
-): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; code: string; adminTokenSaved: boolean } | { ok: false; error: string }> {
   if (isOffline()) {
     return { ok: false, error: 'Could not create the event. Check your signal and try again.' };
   }
@@ -145,25 +177,28 @@ async function createEvent(
         error: typeof msg === 'string' ? msg : 'Could not create the event. Check your signal and try again.',
       };
     }
-    const data = (await res.json()) as { code?: unknown };
-    return typeof data.code === 'string'
-      ? { ok: true, code: data.code }
+    const data = await res.json();
+    return typeof data.code === 'string' && EVENT_CODE_RE.test(data.code)
+      ? { ok: true, code: data.code, adminTokenSaved: saveEventAdminToken(data.code, data.adminToken, data.expiresAt) }
       : { ok: false, error: 'Could not create the event. Check your signal and try again.' };
   } catch {
     return { ok: false, error: 'Could not create the event. Check your signal and try again.' };
   }
 }
 
-async function joinEvent(code: string, room: string, label: string): Promise<'ok' | 'expired' | 'offline'> {
+async function joinEvent(code: string, room: string, token: string, label: string): Promise<'ok' | 'expired' | 'offline' | 'locked' | 'unauthorized'> {
   if (isOffline()) return 'offline';
   try {
     const res = await fetchWithTimeout(apiUrl(`/api/live-event/${encodeURIComponent(code)}`), {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-live-token': token },
       body: JSON.stringify({ room, label }),
     });
     if (res.ok) return 'ok';
-    return res.status === 404 || res.status === 409 ? 'expired' : 'offline';
+    const reason = (await res.json().catch(() => null))?.code;
+    if (reason === 'event_locked') return 'locked';
+    if (reason === 'unauthorized') return 'unauthorized';
+    return res.status === 404 || reason === 'event_full' ? 'expired' : 'offline';
   } catch {
     return 'offline';
   }
@@ -173,9 +208,9 @@ async function joinEvent(code: string, room: string, label: string): Promise<'ok
 export type EventLink = Pick<Round, 'live' | 'event'>;
 
 export type LinkResult =
-  | { ok: true; link: EventLink }
+  | { ok: true; link: EventLink; adminTokenSaved?: boolean }
   /** `link` holds whatever was made before it failed, so a retry does not redo it. */
-  | { ok: false; error: string; link: EventLink };
+  | { ok: false; error: string; link: EventLink; adminTokenSaved?: boolean };
 
 /**
  * Puts a round on its event's board.
@@ -198,6 +233,7 @@ export async function linkRoundToEvent(round: Round): Promise<LinkResult> {
     live = { code: made.code, token: made.writeToken, scoreTs: initialScoreTimestamps(round) };
   }
 
+  let adminTokenSaved: boolean | undefined;
   let linked: RoundEvent = event;
   if (!linked.code) {
     // Store holes in canonical hole-number order so a shotgun-rotated starting
@@ -223,21 +259,24 @@ export async function linkRoundToEvent(round: Round): Promise<LinkResult> {
         link: { live, event },
       };
     }
+    adminTokenSaved = created.adminTokenSaved;
     linked = { ...event, ...(minDrives ? { minDrives } : {}), code: created.code };
   }
 
-  const joined = await joinEvent(linked.code as string, live.code, groupLabel(round));
+  const joined = await joinEvent(linked.code as string, live.code, live.token!, groupLabel(round));
   if (joined !== 'ok') {
     return {
       ok: false,
       error:
-        joined === 'expired'
+        joined === 'locked' ? 'This event is locked to new groups.'
+          : joined === 'unauthorized' ? 'This phone cannot add that live room.'
+          : joined === 'expired'
           ? 'This event has ended or is full.'
           : 'Could not reach the event. Check your signal and try again.',
-      link: { live, event: linked },
+      link: { live, event: linked }, adminTokenSaved,
     };
   }
-  return { ok: true, link: { live, event: linked } };
+  return { ok: true, link: { live, event: linked }, adminTokenSaved };
 }
 
 /**

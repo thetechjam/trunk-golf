@@ -16,6 +16,7 @@ function memoryStore(): LiveRoomStore & { bumpEtag: (code: string) => void } {
     },
     async set(code, record, options) {
       const cur = map.get(code);
+      if (options?.onlyIfNew && cur) return { modified: false };
       if (options?.onlyIfMatch && cur?.etag !== options.onlyIfMatch) {
         return { modified: false };
       }
@@ -61,6 +62,7 @@ describe('live-room Netlify function handler', () => {
     const createRes = await handler(
       new Request('https://trunk.golf/api/live-room', {
         method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           round: sampleRound({ live: { code: 'OLD', token: 'SECRET' } }),
           scoreTs: { 1: { p1: 1000, p2: 1000 } },
@@ -93,7 +95,7 @@ describe('live-room Netlify function handler', () => {
     const badPut = await handler(
       new Request(`https://trunk.golf/api/live-room/${created.code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': 'wrong-token' },
+        headers: { 'content-type': 'application/json', 'x-live-token': 'wrong-token' },
         body: JSON.stringify({ round: sampleRound(), scoreTs: {} }),
       }),
       created.code
@@ -117,6 +119,7 @@ describe('live-room Netlify function handler', () => {
     const createRes = await handler(
       new Request('https://trunk.golf/api/live-room', {
         method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4, p2: 5 } } }),
           scoreTs: { 1: { p1: 1000, p2: 1000 } },
@@ -130,7 +133,7 @@ describe('live-room Netlify function handler', () => {
     const cart2Res = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4, p2: 5, p3: 3, p4: 6 } }, updatedAt: 5000 }),
           scoreTs: { 1: { p1: 1000, p2: 1000, p3: 4500, p4: 4600 } },
@@ -145,7 +148,7 @@ describe('live-room Netlify function handler', () => {
     const cart1Res = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 3, p2: 5 } }, updatedAt: 6000 }),
           scoreTs: { 1: { p1: 5500, p2: 1000 } },
@@ -164,7 +167,7 @@ describe('live-room Netlify function handler', () => {
     const delRes = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'DELETE',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
       }),
       code
     );
@@ -191,6 +194,7 @@ describe('live-room Netlify function handler', () => {
     const createRes = await handler(
       new Request('https://trunk.golf/api/live-room', {
         method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4 } } }),
           scoreTs: { 1: { p1: 1000 } },
@@ -205,7 +209,7 @@ describe('live-room Netlify function handler', () => {
     const res = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4, p2: 5 } }, updatedAt: 2000 }),
           scoreTs: { 1: { p2: 2000 } },
@@ -222,7 +226,7 @@ describe('live-room Netlify function handler', () => {
     const conflictRes = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4, p3: 3 } }, updatedAt: 3000 }),
           scoreTs: { 1: { p3: 3000 } },
@@ -241,6 +245,7 @@ describe('live-room Netlify function handler', () => {
     const createRes = await handler(
       new Request('https://trunk.golf/api/live-room', {
         method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4 } }, wolf: {}, presses: [] }),
           scoreTs: { 1: { p1: 1000 } },
@@ -254,7 +259,7 @@ describe('live-room Netlify function handler', () => {
     await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({
             scores: { 1: { p1: 4 } },
@@ -276,7 +281,7 @@ describe('live-room Netlify function handler', () => {
     const res = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({
             scores: { 1: { p1: 4, p2: 5 } },
@@ -324,6 +329,7 @@ describe('live-room Netlify function handler', () => {
     const createRes = await handler(
       new Request('https://trunk.golf/api/live-room', {
         method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4 } }, presses: [3, 6] }),
           scoreTs: { 1: { p1: 1000 } },
@@ -338,7 +344,7 @@ describe('live-room Netlify function handler', () => {
     const removeRes = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4 } }, presses: [6], updatedAt: 2000 }),
           scoreTs: { 1: { p1: 1000 } },
@@ -360,7 +366,7 @@ describe('live-room Netlify function handler', () => {
     const cart2Res = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4, p2: 5 } }, presses: [3, 6], updatedAt: 3000 }),
           scoreTs: { 1: { p1: 1000, p2: 3000 } },
@@ -384,7 +390,7 @@ describe('live-room Netlify function handler', () => {
     const clearRes = await handler(
       new Request(`https://trunk.golf/api/live-room/${code}`, {
         method: 'PUT',
-        headers: { 'x-live-token': writeToken },
+        headers: { 'content-type': 'application/json', 'x-live-token': writeToken },
         body: JSON.stringify({
           round: sampleRound({ scores: { 1: { p1: 4, p2: 5 } }, presses: [], updatedAt: 4000 }),
           scoreTs: { 1: { p1: 1000, p2: 3000 } },
@@ -424,7 +430,7 @@ describe('live-room Netlify function handler', () => {
     const createRes = await handler(
       new Request('https://trunk.golf/api/live-room', {
         method: 'POST',
-        headers: { Origin: 'https://localhost' },
+        headers: { 'content-type': 'application/json', Origin: 'https://localhost' },
         body: JSON.stringify({ round: sampleRound(), scoreTs: {} }),
       })
     );
@@ -443,5 +449,79 @@ describe('live-room Netlify function handler', () => {
     );
     expect(evilGet.status).toBe(200);
     expect(evilGet.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('room payload boundaries', () => {
+  const send = (data: unknown, token?: string) => new Request('https://trunk.golf/api/live-room', {
+    method: token ? 'PUT' : 'POST',
+    headers: { 'content-type': 'application/json', 'x-live-token': token ?? '' },
+    body: JSON.stringify(data),
+  });
+
+  it.each(['__proto__', 'prototype', 'constructor'])('rejects nested %s in every section', async (key) => {
+    const handler = createLiveRoomHandler({ getStore: memoryStore });
+    const bad = { nested: [{ [key]: 5 }] };
+    for (const payload of [{ round: sampleRound(bad) }, { scoreTs: bad }, { metaTs: bad }]) {
+      expect((await handler(send({ round: sampleRound(), ...payload }))).status).toBe(400);
+    }
+  });
+
+  it('rejects oversized trees and malformed rounds before creating a room', async () => {
+    const handler = createLiveRoomHandler({ getStore: memoryStore });
+    const deep = Array.from({ length: 11 }).reduce((v) => ({ v }), {});
+    for (const change of [{ extra: deep }, { extra: Array(5000).fill(1) }, { sample: true },
+      { games: ['!'] }, { options: { stakes: { skins: '2' } } }, { players: [{ id: 'constructor', name: 'X' }] },
+      { holes: [{ number: 1, par: 8 }] }, { scores: { 1: { p1: 51 } } }, { bbb: { 1: { other: 'x' } } }]) {
+      expect((await handler(send({ round: sampleRound(change) }))).status).toBe(400);
+    }
+  });
+
+  it('clamps legacy and incoming clocks, bounds their keys and pins the original id', async () => {
+    const store = memoryStore();
+    const handler = createLiveRoomHandler({ getStore: () => store, now: () => 100 });
+    const future = 9e15;
+    const { code, writeToken } = await (await handler(send({ round: sampleRound({ updatedAt: future }) }))).json();
+    const old = (await store.get(code))!;
+    expect(old.round.updatedAt).toBe(60100);
+    old.round.updatedAt = future;
+    old.scoreTs = { 1: { p1: future }, 37: { p2: future } };
+    old.metaTs = { status: future, wolf: { 1: future } };
+    const response = await handler(send({
+      round: sampleRound({ id: 'another-device', updatedAt: future }),
+      scoreTs: { 1: { p2: future } },
+      metaTs: { meta: future, bbb: { 1: { bogus: 1, bingo: future } }, wolf: { 99: 100 } },
+    }, writeToken), code);
+    expect(await response.json()).toMatchObject({
+      round: { id: 'r-live-1', updatedAt: 60100 }, scoreTs: { 1: { p1: 60100, p2: 60100 } },
+      metaTs: { status: 60100, meta: 60100, wolf: { 1: 60100 }, bbb: { 1: { bingo: 60100 } } },
+    });
+    expect((await store.get(code))?.metaTs?.bbb).toEqual({ 1: { bingo: 60100 } });
+  });
+
+  it('rejects a merged record over the byte limit or a missing ETag without writing', async () => {
+    const store = memoryStore();
+    const handler = createLiveRoomHandler({ getStore: () => store });
+    const text = 'é'.repeat(18000);
+    const { code, writeToken } = await (await handler(send({ round: sampleRound({ first: text }) }))).json();
+    expect((await handler(send({ round: sampleRound({ second: text }) }, writeToken), code)).status).toBe(413);
+    store.getWithMetadata = async () => ({ data: (await store.get(code))! });
+    expect((await handler(send({ round: sampleRound() }, writeToken), code)).status).toBe(409);
+    expect((await store.get(code))?.version).toBe(1);
+  });
+
+  it('refuses expiry during a retry and leaves the record alone during grace', async () => {
+    let clock = 0;
+    const store = memoryStore();
+    const handler = createLiveRoomHandler({ getStore: () => store, now: () => clock });
+    const { code, writeToken } = await (await handler(send({ round: sampleRound() }))).json();
+    store.set = async () => { clock = ROOM_TTL_MS + 1; return { modified: false }; };
+    expect((await handler(send({ round: sampleRound() }, writeToken), code)).status).toBe(404);
+    const del = () => handler(new Request('https://trunk.golf', { method: 'DELETE', headers: { 'x-live-token': writeToken } }), code);
+    expect((await del()).status).toBe(404);
+    expect(await store.get(code)).toBeTruthy();
+    clock += 300_000;
+    expect((await del()).status).toBe(404);
+    expect(await store.get(code)).toBeNull();
   });
 });

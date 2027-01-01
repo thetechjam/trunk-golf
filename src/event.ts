@@ -19,6 +19,7 @@ export interface EventGroup {
 export interface EventInfo {
   code: string;
   version: number;
+  locked?: boolean;
   expiresAt: number;
   syncTag?: string;
   name: string;

@@ -2,7 +2,6 @@ import {
   useState,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useCallback,
   Suspense,
@@ -237,6 +236,7 @@ export default function App() {
   const [eventError, setEventError] = useState<string | null>(null);
   /** Newly created event waiting for the organizer to share its invite link. */
   const [eventReady, setEventReady] = useState<{ code: string; name: string } | null>(null);
+  const [adminWarning, setAdminWarning] = useState<string | null>(null);
   const [eventReadyCopied, setEventReadyCopied] = useState(false);
   /** Round id currently linking to an event, so concurrent taps share one request. */
   const [linkingEventId, setLinkingEventId] = useState<string | null>(null);
@@ -400,14 +400,12 @@ export default function App() {
   // The history/back-gesture logic lives in navigation.ts, where it can be
   // tested against a history double that models asynchronous traversal — a DOM
   // test environment pops synchronously inside go() and so cannot reproduce
-  // the double-tap race the collapse guard exists for. Built once and kept in
-  // a ref: it owns mutable state that must not be rebuilt on a render.
-  const navRef = useRef<ReturnType<typeof createNavigator<View>> | null>(null);
-  if (navRef.current === null) {
+  // the double-tap race the collapse guard exists for. Keep one navigator per mount.
+  const [nav] = useState(() => {
     // The view the navigator last showed. Home calls onView('home') again
     // when a sheet or link card over it closes; that is no way back to Home.
     let lastView: View = 'home';
-    navRef.current = createNavigator<View>({
+    return createNavigator<View>({
       history: window.history,
       home: 'home',
       isView,
@@ -420,8 +418,7 @@ export default function App() {
         lastView = next;
       },
     });
-  }
-  const nav = navRef.current;
+  });
 
   // Fade out index.html's splash now that there is an app painted under it.
   // It runs from here rather than main.tsx so it cannot outrun React's initial
@@ -926,7 +923,9 @@ export default function App() {
               setIncoming({
                 state: 'failed',
                 message:
-                  res.status === 'expired'
+                  res.status === 'invalid'
+                    ? "That live room data couldn't be read."
+                    : res.status === 'expired' || res.status === 'unauthorized'
                     ? 'This live room has ended or expired (live links last 24 hours).'
                     : 'Could not reach the live room. Check your connection and try the link again.',
               });
@@ -936,8 +935,11 @@ export default function App() {
               if (stale()) return;
               pendingLive.current = null;
               strip();
+              const prior = listRounds().find((r) => r.live?.code === code);
+              const remoteId = res.room.round.id;
               const joined: Round = {
                 ...res.room.round,
+                id: prior?.id ?? (getRound(remoteId) ? uid() : remoteId),
                 live: {
                   code,
                   token,
@@ -1109,7 +1111,7 @@ export default function App() {
         }
         const res = await pushLiveRoom(target, { status: target.updatedAt });
         if (!alive) return;
-        if (res.status === 'ok' || res.status === 'expired') {
+        if (res.status !== 'offline') {
           pendingFinishesRef.current.delete(id);
         } else {
           anyOffline = true;
@@ -1233,7 +1235,7 @@ export default function App() {
       pendingFinishesRef.current.add(finished.id);
       writePendingFinishes([...pendingFinishesRef.current]);
       void pushLiveRoom(finished, { status: finished.updatedAt }).then((res) => {
-        if (res.status === 'ok' || res.status === 'expired') {
+        if (res.status !== 'offline') {
           pendingFinishesRef.current.delete(finished.id);
           writePendingFinishes([...pendingFinishesRef.current]);
         }
@@ -1290,6 +1292,7 @@ export default function App() {
         setUnsaved(!saveRound(linked));
         setRound((cur) => (cur && cur.id === linked.id ? { ...cur, ...res.link } : cur));
         setEventError(res.ok ? null : res.error);
+        if (res.adminTokenSaved === false) setAdminWarning(res.link.event?.code ?? null);
         if (creating && res.ok && res.link.event?.code) {
           setEventReady({ code: res.link.event.code, name: res.link.event.name });
           setEventReadyCopied(false);
@@ -1404,13 +1407,9 @@ export default function App() {
 
   // This phone's own round in the event on screen, so the board can offer the
   // way back to it rather than a second "Score my group".
-  const myEventRound = useMemo(
-    () =>
-      view === 'event' && eventCode
-        ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
-        : null,
-    [view, eventCode, round]
-  );
+  const myEventRound = view === 'event' && eventCode
+    ? (listRounds().find((r) => r.event?.code === eventCode) ?? null)
+    : null;
 
   /** Applies what the user chose about a league preset that arrived by link. */
   const resolveLeaguePreset = (preset: SavedLeaguePreset, choice: LeaguePresetChoice) => {
@@ -1578,6 +1577,10 @@ export default function App() {
           <strong>Not on the event board yet.</strong> {eventError} Your scores are safe on this
           phone. Tap Event at the top to try again.
         </div>
+      )}
+
+      {adminWarning && view === 'play' && round?.event?.code === adminWarning && (
+        <div className="unsaved" role="alert">Organizer controls couldn’t be saved on this device. Your event code is {adminWarning}.</div>
       )}
 
       {eventReady && view === 'play' && round?.event?.code === eventReady.code && (

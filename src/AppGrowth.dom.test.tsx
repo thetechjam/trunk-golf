@@ -163,9 +163,10 @@ describe('App — events', () => {
             name: 'Saturday Game',
             pots: { skins: 10 },
           });
-          return json({ code: 'EVENT234', version: 1, expiresAt: 9e15 }, 201);
+          return json({ code: 'EVENT234', adminToken: 'a'.repeat(32), version: 1, expiresAt: 9e15 }, 201);
         }
         if (url === '/api/live-event/EVENT234' && method === 'PUT') {
+          expect(new Headers(init?.headers).get('x-live-token')).toBe('tok');
           expect(JSON.parse(String(init?.body))).toEqual({ room: 'ROOMAAAA', label: 'Al’s group' });
           return json(EVENT);
         }
@@ -248,7 +249,7 @@ describe('App — events', () => {
         }
         if (url === '/api/live-event' && method === 'POST') {
           expect(JSON.parse(String(init?.body)).pots).toEqual({ skins: 1000, net: true });
-          return json({ code: 'EVENT234', version: 1, expiresAt: 9e15 }, 201);
+          return json({ code: 'EVENT234', adminToken: 'a'.repeat(32), version: 1, expiresAt: 9e15 }, 201);
         }
         if (url === '/api/live-event/EVENT234' && method === 'PUT') return json(EVENT);
         return json({ error: 'unexpected' }, 500);
@@ -300,7 +301,7 @@ describe('App — events', () => {
           return json({ code: 'ROOMAAAA', writeToken: 'tok', version: 1, expiresAt: 9e15 }, 201);
         }
         if (url === '/api/live-event' && method === 'POST') {
-          return json({ code: 'EVENT234', version: 1, expiresAt: 9e15 }, 201);
+          return json({ code: 'EVENT234', adminToken: 'a'.repeat(32), version: 1, expiresAt: 9e15 }, 201);
         }
         if (url === '/api/live-event/EVENT234' && method === 'PUT') return json(EVENT);
         if (url === '/api/live-event/EVENT234' && method === 'GET') return json(EVENT);
@@ -396,7 +397,7 @@ describe('App — events', () => {
           return json({ code: 'ROOMAAAA', writeToken: 'tok', version: 1, expiresAt: 9e15 }, 201);
         }
         if (url === '/api/live-event' && method === 'POST') {
-          return json({ code: 'EVENT234', version: 1, expiresAt: 9e15 }, 201);
+          return json({ code: 'EVENT234', adminToken: 'a'.repeat(32), version: 1, expiresAt: 9e15 }, 201);
         }
         if (url === '/api/live-event/EVENT234' && method === 'PUT') return json(EVENT);
         if (url === '/api/live-room/ROOMAAAA' && method === 'DELETE') {

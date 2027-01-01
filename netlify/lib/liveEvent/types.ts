@@ -26,6 +26,8 @@ export interface EventHoleRecord {
  * stay in each group's room, and the board reads them from there.
  */
 export interface LiveEventRecord {
+  adminTokenHash?: string;
+  locked?: boolean;
   code: string;
   version: number;
   createdAt: number;
@@ -46,7 +48,7 @@ export interface LiveEventRecord {
 }
 
 /** What a board is sent: the event, with each group's round read in beside it. */
-export interface PublicLiveEvent extends Omit<LiveEventRecord, 'groups'> {
+export interface PublicLiveEvent extends Omit<LiveEventRecord, 'groups' | 'adminTokenHash'> {
   /** Composite version tag across the event and all active group rooms for `?since=` 204 polling. */
   syncTag?: string;
   groups: (EventGroupRef & {
@@ -73,7 +75,7 @@ export interface LiveEventStore {
   set(
     code: string,
     record: LiveEventRecord,
-    onlyIfMatchOrOptions?: string | { onlyIfMatch?: string }
+    options?: { onlyIfMatch?: string; onlyIfNew?: boolean }
   ): Promise<{ modified: boolean } | boolean | void>;
   delete(code: string): Promise<void>;
 }

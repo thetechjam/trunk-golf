@@ -1,3 +1,6 @@
+import { scoreClocks, sectionClocks } from './validate';
+
+export const MAX_FUTURE_SKEW_MS = 60_000;
 import type { LiveRoomRecord, ScoreTimestamps, SectionTimestamps } from './types';
 
 type ScoresMap = Record<number, Record<string, number | null>>;
@@ -12,7 +15,11 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 
 /** Strips private live-room credentials before storing or serving a round. */
 export function sanitizeRoundForRoom(raw: Record<string, unknown>): Record<string, unknown> {
-  const { live: _strip, ...rest } = raw;
+  const { live: _strip, sample: _sample, adminToken: _token, ...rest } = raw;
+  if (isObj(rest.event)) {
+    const { adminToken: _admin, ...event } = rest.event;
+    rest.event = event;
+  }
   return rest;
 }
 
@@ -162,14 +169,18 @@ function mergePresses(
 export function mergeLiveState(
   current: LiveRoomRecord,
   incomingRaw: Record<string, unknown>,
-  incomingTs: ScoreTimestamps,
+  rawScoreTs: unknown,
   now: number,
   ttlMs: number,
-  incomingMetaTs: SectionTimestamps = {}
+  rawMetaTs: unknown = {}
 ): LiveRoomRecord {
   const incoming = sanitizeRoundForRoom(incomingRaw);
-  const curRound = current.round;
-  const curMetaTs = current.metaTs ?? {};
+  const ceiling = now + MAX_FUTURE_SKEW_MS;
+  const curRound = sanitizeRoundForRoom(current.round);
+  const curMetaTs = sectionClocks(current.metaTs, ceiling);
+  const curTs = scoreClocks(current.scoreTs, ceiling);
+  const incomingTs = scoreClocks(rawScoreTs, ceiling);
+  const incomingMetaTs = sectionClocks(rawMetaTs, ceiling);
 
   const curScores: ScoresMap = isObj(curRound.scores) ? (curRound.scores as ScoresMap) : {};
   const incScores: ScoresMap = isObj(incoming.scores) ? (incoming.scores as ScoresMap) : {};
@@ -183,7 +194,7 @@ export function mergeLiveState(
   const allHoles = new Set<number>([
     ...Object.keys(curScores).map(Number),
     ...Object.keys(incScores).map(Number),
-    ...Object.keys(current.scoreTs).map(Number),
+    ...Object.keys(curTs).map(Number),
     ...Object.keys(incomingTs).map(Number),
   ]);
 
@@ -191,7 +202,7 @@ export function mergeLiveState(
     if (!Number.isInteger(hole)) continue;
     const cHole = isObj(curScores[hole]) ? curScores[hole] : {};
     const iHole = isObj(incScores[hole]) ? incScores[hole] : {};
-    const cTsHole = isObj(current.scoreTs[hole]) ? current.scoreTs[hole] : {};
+    const cTsHole = isObj(curTs[hole]) ? curTs[hole] : {};
     const iTsHole = isObj(incomingTs[hole]) ? incomingTs[hole] : {};
     const cPickSet = new Set(Array.isArray(curPickups[hole]) ? curPickups[hole] : []);
     const iPickSet = new Set(Array.isArray(incPickups[hole]) ? incPickups[hole] : []);
@@ -210,8 +221,8 @@ export function mergeLiveState(
     for (const pid of allPlayers) {
       const ct = typeof cTsHole[pid] === 'number' ? cTsHole[pid] : 0;
       const it = typeof iTsHole[pid] === 'number' ? iTsHole[pid] : 0;
-      const hasCur = pid in cHole;
-      const hasInc = pid in iHole;
+      const hasCur = Object.hasOwn(cHole, pid);
+      const hasInc = Object.hasOwn(iHole, pid);
 
       // Pick whichever side has the newer timestamp; when timestamps tie,
       // prefer a concrete value over null/absent so offline edits aren't lost.
@@ -237,8 +248,8 @@ export function mergeLiveState(
     if (outPickHole.length) mergedPickups[hole] = outPickHole;
   }
 
-  const curUpdated = typeof curRound.updatedAt === 'number' ? curRound.updatedAt : 0;
-  const incUpdated = typeof incoming.updatedAt === 'number' ? incoming.updatedAt : 0;
+  const curUpdated = typeof curRound.updatedAt === 'number' ? Math.min(curRound.updatedAt, ceiling) : 0;
+  const incUpdated = typeof incoming.updatedAt === 'number' ? Math.min(incoming.updatedAt, ceiling) : 0;
   const preferIncoming = incUpdated >= curUpdated;
 
   const curMetaClock = curMetaTs.meta ?? 0;
@@ -299,6 +310,7 @@ export function mergeLiveState(
 
   const mergedRound: Record<string, unknown> = {
     ...baseRound,
+    id: curRound.id,
     scores: mergedScores,
     wolf: wolfMerged.wolf,
     status: mergedStatus,
@@ -334,6 +346,6 @@ export function mergeLiveState(
     expiresAt: now + ttlMs,
     round: mergedRound,
     scoreTs: mergedTs,
-    ...(Object.keys(mergedMetaTs).length ? { metaTs: mergedMetaTs } : {}),
+    metaTs: sectionClocks(mergedMetaTs, ceiling),
   };
 }

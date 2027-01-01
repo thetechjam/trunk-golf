@@ -51,6 +51,24 @@ export interface FeedbackContext {
 /** Posts one entry. Resolves on acceptance, rejects on any failure. */
 export type Poster = (entry: QueuedFeedback) => Promise<void>;
 
+export function stripSensitiveRoundData(raw: unknown): string {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return '';
+  try {
+    return JSON.stringify(raw, (key, value) =>
+      key === 'live' || key === 'adminToken' ? undefined : value);
+  } catch {
+    return '';
+  }
+}
+
+export function sanitizeFeedbackRoundJson(roundJson: string): string {
+  try {
+    return roundJson ? stripSensitiveRoundData(JSON.parse(roundJson)) : '';
+  } catch {
+    return '';
+  }
+}
+
 export function buildFeedback(draft: FeedbackDraft, ctx: FeedbackContext): QueuedFeedback {
   // The round is the only third-party data here — other people's names and
   // scores. It travels only on an explicit opt-in, and never via diagnostics.
@@ -70,7 +88,7 @@ export function buildFeedback(draft: FeedbackDraft, ctx: FeedbackContext): Queue
       // just when Netlify received it (which can be days later on retry).
       queuedAt: new Date(queuedAt).toISOString(),
     }),
-    round: attach ? JSON.stringify(ctx.round) : '',
+    round: attach ? stripSensitiveRoundData(ctx.round) : '',
     queuedAt,
     attempts: 0,
   };
@@ -134,7 +152,9 @@ export async function flushQueue(post: Poster): Promise<{ sent: number; remainin
   }
   flushInFlight = true;
   try {
-    const snapshot = listQueue();
+    const snapshot = listQueue().map((entry) => ({
+      ...entry, round: sanitizeFeedbackRoundJson(entry.round),
+    }));
     const keep: QueuedFeedback[] = [];
     let sent = 0;
     for (const entry of snapshot) {
@@ -188,7 +208,7 @@ export const postFeedback: Poster = async (entry) => {
     reporter: entry.reporter,
     message: entry.message,
     diagnostics,
-    round: entry.round,
+    round: sanitizeFeedbackRoundJson(entry.round),
   });
   const endpoint = isNative() ? `${NEW_ORIGIN}${FORM_ENDPOINT}` : FORM_ENDPOINT;
   const res = await fetch(endpoint, {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
+  EVENT_ADMIN_TOKENS_KEY, getEventAdminToken, saveEventAdminToken, deleteEventAdminToken, refreshEventAdminTokenExpiry,
   getSettings,
   saveSettings,
   DEFAULT_SETTINGS,
@@ -451,6 +452,33 @@ describe('storage raw-string caching and warm updates', () => {
       expect(parseSpy).toHaveBeenCalledTimes(0);
     } finally {
       parseSpy.mockRestore();
+    }
+  });
+});
+
+describe('event organizer storage', () => {
+  const token = 'b'.repeat(32);
+  beforeEach(() => store.clear());
+
+  it('rejects corrupt data, caps saved tokens, refreshes expiry, prunes and deletes', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+    try {
+      for (const raw of ['{', '{}', '[null]', '[{"code":"EVENT123","expiresAt":200,"token":4}]']) {
+        store.set(EVENT_ADMIN_TOKENS_KEY, raw);
+        expect(getEventAdminToken('EVENT123')).toBeNull();
+      }
+      for (let i = 0; i <= 50; i++) expect(saveEventAdminToken('EVENT0' + i, token, 200)).toBe(true);
+      expect(getEventAdminToken('EVENT00')).toBeNull();
+      refreshEventAdminTokenExpiry('EVENT01', 300);
+      now.mockReturnValue(201);
+      expect(getEventAdminToken('EVENT01')).toBe(token);
+      expect(getEventAdminToken('EVENT02')).toBeNull();
+      saveEventAdminToken('EVENT500', token, 400);
+      expect(JSON.parse(store.get(EVENT_ADMIN_TOKENS_KEY)!)).toHaveLength(2);
+      deleteEventAdminToken('EVENT01');
+      expect(getEventAdminToken('EVENT01')).toBeNull();
+    } finally {
+      now.mockRestore();
     }
   });
 });

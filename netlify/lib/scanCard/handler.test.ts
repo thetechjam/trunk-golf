@@ -1,3 +1,4 @@
+import { consumeDailyScanQuota } from './quota';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createScanHandler, MAX_BYTES, TIMING, type ScanDeps } from './handler';
 import type { ModelChoice, ReadResult, ScanFailure } from './readCard';
@@ -46,6 +47,7 @@ function setup(script: Partial<Record<ModelChoice, (ReadResult | FakeError)[]>>,
   const makeRead = vi.fn(() => read);
   const log = vi.fn();
   const handler = createScanHandler({
+    consumeQuota: async () => ({ status: 'allowed' }),
     apiKey: KEY_SENTINEL,
     makeRead,
     classify: (err) => (err instanceof FakeError ? err.kind : 'internal'),
@@ -173,10 +175,7 @@ describe('scan-card handler: the reading', () => {
   });
 
   it('skips the retry when the deadline would not allow it', async () => {
-    // The clock reads 0 at the start and 30 s from then on: a slow Haiku.
-    let first = true;
-    const now = () => (first ? ((first = false), 0) : 30_000);
-    const { handler, calls } = setup({ haiku: [flagged()] }, { now });
+    const { handler, calls } = setup({ haiku: [flagged()] }, { now: () => calls.length ? 30_000 : 0 });
     const res = await handler(post());
     expect(res.status).toBe(200);
     expect(calls).toEqual(['haiku']);
@@ -296,5 +295,79 @@ describe('scan-card handler: logging', () => {
       expect(printed).not.toContain(sentinel);
     }
     expect(spies[0]).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('global daily budget', () => {
+  it('allows exactly one of ten concurrent scans for the last slot', async () => {
+    let count = 49;
+    const now = () => Date.UTC(2026, 11, 31, 23, 59, 55);
+    const { handler, calls } = setup({ haiku: [clean()] }, {
+      now,
+      consumeQuota: (opts) => consumeDailyScanQuota({
+        async getWithMetadata() { return { data: { count }, etag: String(count) }; },
+        async setJSON(_key, data, condition) {
+          if (!('onlyIfMatch' in condition) || condition.onlyIfMatch !== String(count)) return { modified: false };
+          count = data.count;
+          return { modified: true };
+        },
+      }, opts),
+    });
+    const results = await Promise.all(Array.from({ length: 10 }, () => handler(post())));
+    expect(calls).toEqual(['haiku']);
+    expect(count).toBe(50);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    for (const r of results.filter((r) => r.status !== 200)) {
+      expect(r.status).toBe(429);
+      expect(r.headers.get('retry-after')).toBe('5');
+      expect(await body(r)).toEqual({ ok: false, error: 'daily_limit' });
+    }
+  });
+
+  it.each([{ data: { count: 2 } }, { data: null, etag: 'x' }, { data: { count: -1 }, etag: 'x' },
+    { data: { count: 0.5 }, etag: 'x' }, { data: { count: '1' }, etag: 'x' }, null])(
+    'fails closed on corrupt storage or outage %j', async (entry) => {
+      const setJSON = vi.fn();
+      const { handler, makeRead } = setup({}, {
+        consumeQuota: (options) => consumeDailyScanQuota({
+          async getWithMetadata() { if (!entry) throw Error('unavailable'); return entry; }, setJSON,
+        }, options),
+      });
+      const res = await handler(post());
+      expect(res.status).toBe(503);
+      expect(await body(res)).toEqual({ ok: false, error: 'unavailable' });
+      expect(setJSON).not.toHaveBeenCalled();
+      expect(makeRead).not.toHaveBeenCalled();
+    }
+  );
+
+  it('never consumes quota on preflight or pre-model refusals', async () => {
+    const consumeQuota = vi.fn();
+    const { handler } = setup({}, { consumeQuota });
+    const requests = [new Request(URL_), new Request(URL_, { method: 'OPTIONS' }), post(PNG),
+      post(JPEG, { Origin: '' }), post(JPEG, { 'Content-Type': 'text/plain' }),
+      post(JPEG, { 'Content-Length': String(MAX_BYTES + 1) })];
+    expect(await Promise.all(requests.map(async (r) => (await handler(r)).status))).toEqual([405, 204, 400, 403, 415, 413]);
+    expect((await setup({}, { consumeQuota, apiKey: '' }).handler(post())).status).toBe(503);
+    expect(consumeQuota).not.toHaveBeenCalled();
+  });
+
+  it('passes an injected limit and a bounded deadline, failing closed after CAS exhaustion', async () => {
+    const consumeQuota = vi.fn(async (options) => consumeDailyScanQuota({
+      getWithMetadata: async () => null, setJSON: async () => ({ modified: false }),
+    }, { ...options, maxAttempts: 2 }));
+    const { handler, calls } = setup({}, { dailyLimit: 3, now: () => 12, consumeQuota });
+    const res = await handler(post());
+    expect(res.status).toBe(503);
+    expect(await body(res)).toEqual({ ok: false, error: 'unavailable' });
+    expect(consumeQuota).toHaveBeenCalledWith(expect.objectContaining({ limit: 3, deadlineMs: 3012 }));
+    expect(calls).toEqual([]);
+  });
+
+  it('does not launch Haiku without enough remaining time', async () => {
+    const now = vi.fn().mockReturnValueOnce(0).mockReturnValue(17_000);
+    const { handler, calls } = setup({}, { now });
+    expect((await handler(post())).status).toBe(503);
+    expect(calls).toEqual([]);
   });
 });

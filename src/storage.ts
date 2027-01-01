@@ -738,3 +738,59 @@ export function writeAll(
   }
 }
 
+
+export const EVENT_ADMIN_TOKENS_KEY = 'press.event.admin.v1';
+interface AdminEntry { code: string; token: string; expiresAt: number }
+
+function validAdminEntry(entry: AdminEntry): boolean {
+  return !!entry && typeof entry.code === 'string' && /^[A-Z0-9]{6,12}$/.test(entry.code)
+    && typeof entry.token === 'string' && /^[a-f0-9]{32}$/.test(entry.token)
+    && Number.isFinite(entry.expiresAt) && entry.expiresAt >= 0;
+}
+
+function readAdmins(): AdminEntry[] {
+  const data = JSON.parse(kv.getItem(EVENT_ADMIN_TOKENS_KEY) ?? '[]');
+  if (!Array.isArray(data) || data.length > 50 || !data.every(validAdminEntry)
+    || new Set(data.map((e) => e.code)).size !== data.length) return [];
+  return data;
+}
+
+export function getEventAdminToken(code: string): string | null {
+  try {
+    return readAdmins().find((e) => e.code === code && e.expiresAt >= Date.now())?.token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAdmin(code: string, entry?: AdminEntry): boolean {
+  try {
+    const now = Date.now();
+    const entries = readAdmins().filter((e) => e.code !== code && e.expiresAt >= now);
+    if (entry) {
+      if (!validAdminEntry(entry) || entry.expiresAt < now) return false;
+      entries.push(entry);
+    }
+    kv.setItem(EVENT_ADMIN_TOKENS_KEY, JSON.stringify(entries.slice(-50)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveEventAdminToken(code: string, token: string, expiresAt: number): boolean {
+  return writeAdmin(code, { code, token, expiresAt });
+}
+
+export function refreshEventAdminTokenExpiry(code: string, expiresAt: number): void {
+  try {
+    const entry = readAdmins().find((e) => e.code === code);
+    if (entry && expiresAt > entry.expiresAt) saveEventAdminToken(code, entry.token, expiresAt);
+  } catch {
+    // A failed storage read must not break the board.
+  }
+}
+
+export function deleteEventAdminToken(code: string): void {
+  writeAdmin(code);
+}

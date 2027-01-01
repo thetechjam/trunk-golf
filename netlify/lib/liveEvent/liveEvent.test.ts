@@ -22,6 +22,7 @@ function setup() {
     },
     async set(code, record, options) {
       const cur = events.get(code);
+      if (cur && options?.onlyIfNew) return { modified: false };
       if (injectConflicts > 0 && options?.onlyIfMatch) {
         injectConflicts -= 1;
         if (cur) events.set(code, { record: cur.record, etag: nextEtag() });
@@ -64,6 +65,7 @@ function setup() {
     });
   return {
     handler,
+    store,
     events,
     rooms,
     addRoom,
@@ -83,14 +85,14 @@ function setup() {
 const holes = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, par: 4, strokeIndex: i + 1 }));
 
 const post = (body: unknown) =>
-  new Request('https://trunk.golf/api/live-event', { method: 'POST', body: JSON.stringify(body) });
+  new Request('https://trunk.golf/api/live-event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const put = (code: string, body: unknown) =>
-  new Request(`https://trunk.golf/api/live-event/${code}`, { method: 'PUT', body: JSON.stringify(body) });
+  new Request(`https://trunk.golf/api/live-event/${code}`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-live-token': 'secret' }, body: JSON.stringify(body) });
 const get = (code: string) => new Request(`https://trunk.golf/api/live-event/${code}`);
 
 async function create(t: ReturnType<typeof setup>, over: Record<string, unknown> = {}) {
   const res = await t.handler(post({ name: 'Saturday Game', course: 'Pine Hollow', holes, ...over }));
-  return { res, body: (await res.json()) as { code: string } };
+  return { res, body: (await res.json()) as { code: string; adminToken: string; expiresAt: number } };
 }
 
 describe('live-event Netlify function handler', () => {
@@ -214,7 +216,7 @@ describe('live-event Netlify function handler', () => {
     expect(event.groups[0].round).toBeNull();
   });
 
-  it('expires 24 hours after its last change, and a join renews it', async () => {
+  it('expires 24 hours after the last new group, and a join renews it', async () => {
     const t = setup();
     const { body } = await create(t);
     t.addRoom('ROOMAAAA');
@@ -223,6 +225,12 @@ describe('live-event Netlify function handler', () => {
     t.tick(EVENT_TTL_MS - 1000);
     expect((await t.handler(get(body.code), body.code)).status).toBe(200);
     t.tick(2000);
+    expect((await t.handler(get(body.code), body.code)).status).toBe(404);
+    expect(t.events.size).toBe(1);
+    t.tick(299_000);
+    expect((await t.handler(get(body.code), body.code)).status).toBe(404);
+    expect(t.events.size).toBe(1);
+    t.tick(1);
     expect((await t.handler(get(body.code), body.code)).status).toBe(404);
     expect(t.events.size).toBe(0);
   });
@@ -242,7 +250,8 @@ describe('live-event Netlify function handler', () => {
         const hit = events.get(code);
         return hit ? { record: structuredClone(hit.record), etag: hit.etag } : null;
       },
-      async set(code, record, onlyIfMatch) {
+      async set(code, record, options) {
+        const onlyIfMatch = options?.onlyIfMatch;
         const cur = events.get(code);
         // Simulate another group joining between our read and our write on the first attempt.
         if (onlyIfMatch && !injectedRace && cur) {
@@ -268,7 +277,7 @@ describe('live-event Netlify function handler', () => {
 
     rooms.set('ROOMAAAA', {
       code: 'ROOMAAAA',
-      writeToken: 's1',
+      writeToken: 'secret',
       version: 1,
       createdAt: clock,
       updatedAt: clock,
@@ -307,7 +316,7 @@ describe('live-event Netlify function handler', () => {
     expect(
       (
         await t.handler(
-          new Request(`https://trunk.golf/api/live-event/${body.code}`, { method: 'DELETE' }),
+          new Request(`https://trunk.golf/api/live-event/${body.code}`, { method: 'POST' }),
           body.code
         )
       ).status
@@ -403,13 +412,13 @@ describe('live-event Netlify function handler', () => {
     expect(preflight.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
     expect(preflight.headers.get('vary')).toBe('Origin');
     expect(preflight.headers.get('access-control-allow-methods')).toContain('POST');
-    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type, x-live-token');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type, x-live-token, x-event-admin-token');
     expect(preflight.headers.get('access-control-max-age')).toBe('86400');
 
     const createRes = await t.handler(
       new Request('https://trunk.golf/api/live-event', {
         method: 'POST',
-        headers: { Origin: 'https://localhost' },
+        headers: { 'content-type': 'application/json', Origin: 'https://localhost' },
         body: JSON.stringify({ name: 'Native Event', holes }),
       })
     );
@@ -428,5 +437,134 @@ describe('live-event Netlify function handler', () => {
     );
     expect(evilRes.status).toBe(200);
     expect(evilRes.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('event permissions', () => {
+  function admin(code: string, token: string, change: string | boolean) {
+    const remove = typeof change === 'string';
+    return new Request(`https://trunk.golf/api/live-event/${code}${remove ? '?room=' + change : ''}`, {
+      method: remove ? 'DELETE' : 'PATCH',
+      headers: { 'x-event-admin-token': token, 'content-type': 'application/json' },
+      body: remove ? undefined : JSON.stringify({ locked: change }),
+    });
+  }
+
+  it('stores only the hash, never serves credentials, and refuses stranger joins, renames and moderation', async () => {
+    const t = setup();
+    const { body: { code, adminToken } } = await create(t);
+    const stored = t.events.get(code)!.record;
+    expect(adminToken).toMatch(/^[a-f0-9]{32}$/);
+    expect(stored.adminTokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(stored)).not.toContain(adminToken);
+    t.addRoom('ROOMAAAA');
+    for (const label of ['Join', 'Rename']) {
+      for (const token of ['', 'incorrect', adminToken]) {
+        const req = put(code, { room: 'ROOMAAAA', label });
+        if (token) req.headers.set('x-live-token', token);
+        else req.headers.delete('x-live-token');
+        const res = await t.handler(req, code);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'unauthorized' });
+      }
+      if (label === 'Join') expect((await t.handler(put(code, { room: 'ROOMAAAA', label }), code)).status).toBe(200);
+    }
+    for (const change of ['ROOMAAAA', true, false]) {
+      for (const token of ['', 'secret', 'a'.repeat(32)]) {
+        expect((await t.handler(admin(code, token, change), code)).status).toBe(403);
+      }
+    }
+    const event = await (await t.handler(get(code), code)).json();
+    expect(event.groups[0].label).toBe('Join');
+    expect(JSON.stringify(event)).not.toMatch(/adminToken|secret/);
+    expect(event.version).toBe(2);
+  });
+
+  it('locks, relabels and removes a fake group without extending TTL or deleting its room', async () => {
+    const t = setup();
+    const { body: { code, adminToken, expiresAt } } = await create(t);
+    const change = (value: string | boolean) => t.handler(admin(code, adminToken, value), code);
+    const join = () => t.handler(put(code, { room: 'FAKE1234', label: 'Impostor' }), code);
+    t.addRoom('FAKE1234');
+    t.tick(20);
+    expect((await join()).status).toBe(200);
+    t.tick(100);
+    for (const request of [() => change(true), () => change(true), join, () => change('FAKE1234')]) {
+      const res = await request();
+      expect(res.status).toBe(200);
+      const event = await res.json();
+      expect(event.locked).toBe(true);
+      expect(event.expiresAt).toBe(expiresAt + 20);
+      expect(JSON.stringify(event)).not.toContain('adminToken');
+    }
+    expect(t.events.get(code)?.record).toMatchObject({ version: 5, groups: [] });
+    expect(t.rooms.has('FAKE1234')).toBe(true);
+    expect((await change('FAKE1234')).status).toBe(404);
+    expect((await change('bad')).status).toBe(400);
+    expect((await join()).status).toBe(403);
+    expect(await (await join()).json()).toMatchObject({ code: 'event_locked' });
+    expect((await change(false)).status).toBe(200);
+    expect((await join()).status).toBe(200);
+  });
+
+  it('fails closed with a missing ETag or legacy event without an organizer hash', async () => {
+    const t = setup();
+    const { body: { code, adminToken } } = await create(t);
+    t.addRoom('ROOMAAAA');
+    const entry = t.events.get(code)!;
+    entry.etag = '';
+    for (const req of [put(code, { room: 'ROOMAAAA' }), admin(code, adminToken, true), admin(code, adminToken, 'ROOMAAAA')]) {
+      expect((await t.handler(req, code)).status).toBe(409);
+    }
+    entry.etag = 'v';
+    delete entry.record.adminTokenHash;
+    expect((await t.handler(admin(code, adminToken, true), code)).status).toBe(403);
+  });
+
+  it.each(['PUT', 'PATCH', 'DELETE'])('will not renew an event that expires during a %s conflict', async (method) => {
+    const t = setup();
+    const { body: { code, adminToken } } = await create(t);
+    t.addRoom('ROOMAAAA');
+    await t.handler(put(code, { room: 'ROOMAAAA' }), code);
+    t.tick(1000);
+    t.addRoom('ROOMBBBB');
+    const req = method === 'PUT' ? put(code, { room: 'ROOMBBBB' })
+      : admin(code, adminToken, method === 'PATCH' ? true : 'ROOMAAAA');
+    let writes = 0;
+    t.store.set = async (_key, _record, options) => {
+      expect(options?.onlyIfMatch).toBe(t.events.get(code)?.etag);
+      writes++;
+      t.tick(EVENT_TTL_MS - 999);
+      throw { status: method === 'PUT' ? 409 : 412 };
+    };
+    const res = await t.handler(req, code);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'event_not_found' });
+    expect(writes).toBe(1);
+    expect(t.events.get(code)?.record.version).toBe(2);
+  });
+
+  it('rejects non-boolean lock states and exhausted organizer retries', async () => {
+    const t = setup();
+    const { body: { code, adminToken } } = await create(t);
+    const req = admin(code, adminToken, true);
+    const invalid = new Request(req.url, { method: 'PATCH', headers: req.headers, body: '{"locked":"true"}' });
+    expect((await t.handler(invalid, code)).status).toBe(400);
+    t.setInjectConflicts(10);
+    const result = await t.handler(req, code);
+    expect(result.status).toBe(409);
+    expect(await result.json()).toMatchObject({ code: 'conflict' });
+    expect(t.events.get(code)?.record.locked).toBeUndefined();
+  });
+
+  it('rechecks room credentials on every CAS retry', async () => {
+    const t = setup();
+    const { body: { code } } = await create(t);
+    t.addRoom('ROOMAAAA');
+    let reads = 0;
+    Object.defineProperty(t.rooms.get('ROOMAAAA')!, 'writeToken', { get: () => ++reads === 1 ? 'secret' : 'rotated' });
+    t.setInjectConflicts(1);
+    expect((await t.handler(put(code, { room: 'ROOMAAAA' }), code)).status).toBe(403);
+    expect(t.events.get(code)?.record.groups).toEqual([]);
   });
 });

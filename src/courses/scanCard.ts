@@ -23,6 +23,7 @@ export type ScanErrorCode =
   | 'unsupported_type'
   | 'no_card'
   | 'unreadable'
+  | 'daily_limit'
   | 'rate_limited'
   | 'upstream'
   | 'not_configured'
@@ -45,6 +46,7 @@ export const SCAN_MESSAGES: Record<ScanErrorCode, string> = {
     "That doesn't look like a scorecard. Get the whole hole-by-hole table in the frame and try again.",
   unreadable:
     "Couldn't read that card clearly. Try flatter, closer and without glare — or enter the pars below.",
+  daily_limit: "Trunk's daily card-scan limit has been reached. Try again tomorrow, or enter the pars below.",
   rate_limited: "That's a lot of scans in a few minutes. Give it a few minutes and try again.",
   upstream: "The card reader didn't answer. Try again in a moment.",
   not_configured: "Card scanning isn't switched on yet. Enter the pars below, or search for the course.",
@@ -125,16 +127,16 @@ export async function scanCard(photo: Blob, signal?: AbortSignal): Promise<ScanR
   }
 
   try {
-    // Netlify's rate limiter answers 429 with an empty body, before the
-    // function runs. The status is the whole message.
-    if (res.status === 429) throw new ScanError('rate_limited');
-
     let body: unknown;
-    const type = res.headers.get('content-type') ?? '';
+    const type = res.headers.get('content-type')?.toLowerCase() ?? '';
     try {
       body = type.includes('application/json') ? await res.json() : undefined;
     } catch {
       body = undefined;
+    }
+    if (res.status === 429) {
+      const daily = typeof body === 'object' && body && 'error' in body && body.error === 'daily_limit';
+      throw new ScanError(daily ? 'daily_limit' : 'rate_limited');
     }
     if (typeof body !== 'object' || body === null) {
       if (res.status === 504 || res.status === 408) throw new ScanError('timeout');

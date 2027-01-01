@@ -23,11 +23,11 @@ function makeBlobStore(context: Context): LiveRoomStore {
     async set(
       code: string,
       record: LiveRoomRecord,
-      options?: { onlyIfMatch?: string }
+      options?: { onlyIfMatch?: string; onlyIfNew?: boolean }
     ): Promise<{ modified: boolean }> {
       const res = await store.setJSON(code, record, {
         metadata: { expiresAt: record.expiresAt, version: record.version },
-        ...(options?.onlyIfMatch ? { onlyIfMatch: options.onlyIfMatch } : {}),
+        ...(options?.onlyIfNew ? { onlyIfNew: true } : options?.onlyIfMatch ? { onlyIfMatch: options.onlyIfMatch } : {}),
       });
       return { modified: res.modified };
     },

@@ -1175,3 +1175,72 @@ describe('App backTo tracking, Sheet Back dismissal, hash reliability, and platf
     }
   });
 });
+
+describe('incoming live identity', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.removeItem('trunk.livePendingFinish');
+  });
+  const read = () => JSON.parse(localStorage.getItem('press.rounds.v1')!) as Round[];
+  const local = round({ course: 'Local', status: 'finished' });
+  const response = (over: Partial<Round> = {}) => Response.json({
+    code: 'ROOM1234', version: 3, updatedAt: 10, expiresAt: 9e15,
+    round: round({ course: 'Remote', ...over }), scoreTs: {},
+  });
+
+  it('reuses the Cart 2 identity on reload and preserves the unrelated round through GET and PUT', async () => {
+    const { applyRemoteRoom, fetchLiveRoom, pushLiveRoom } = await import('./liveSync');
+    const { saveRound } = await import('./storage');
+    seed([local]);
+    vi.stubGlobal('fetch', async () => response({ updatedAt: 99 }));
+    let joinedId: string | undefined;
+    for (let i = 0; i < 2; i++) {
+      history.replaceState(null, '', '/#live=ROOM1234&edit=token');
+      const app = render(<App />);
+      await screen.findByRole('button', { name: 'Finish' });
+      app.unmount();
+      const joined = read().find((r) => r.live?.code === 'ROOM1234')!;
+      expect(joined.id).not.toBe(local.id);
+      joinedId ??= joined.id;
+      expect(joined.id).toBe(joinedId);
+      for (const res of [await fetchLiveRoom('ROOM1234'), await pushLiveRoom(joined)]) {
+        if (res.status !== 'ok') throw Error('Unexpected sync failure');
+        const merged = applyRemoteRoom({ ...joined, updatedAt: 0 }, res.room, false);
+        expect(merged.id).toBe(joinedId);
+        saveRound(merged);
+      }
+      expect(read()).toHaveLength(2);
+      expect(read().find((r) => r.id === local.id)).toEqual(local);
+    }
+  });
+
+  it('never saves an invalid Cart 2 response', async () => {
+    seed([local]);
+    vi.stubGlobal('fetch', async () => response({ players: [] }));
+    history.replaceState(null, '', '/#live=ROOM1234&edit=token');
+    render(<App />);
+    await screen.findByText("That live room data couldn't be read.");
+    expect(read()).toEqual([local]);
+  });
+
+  it('saves spectator snapshots under a fresh id without credentials', async () => {
+    seed([local]);
+    vi.stubGlobal('fetch', async () => response({ live: { code: 'ROOM1234', token: 'secret' } }));
+    history.replaceState(null, '', '/#live=ROOM1234');
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Save copy' }));
+    expect(read()).toHaveLength(2);
+    expect(read().find((r) => r.id === local.id)).toEqual(local);
+    expect(read().find((r) => r.course === 'Remote')?.live).toBeUndefined();
+  });
+
+  it.each([403, 413])('drops pending finishes after %i', async (status) => {
+    seed([{ ...local, live: { code: 'ROOM1234', token: 't' } }]);
+    sessionStorage.setItem('trunk.livePendingFinish', JSON.stringify([local.id]));
+    const send = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal('fetch', send);
+    render(<App />);
+    await waitFor(() => expect(sessionStorage.getItem('trunk.livePendingFinish')).toBeNull());
+    expect(send).toHaveBeenCalledOnce();
+  });
+});

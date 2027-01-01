@@ -1,3 +1,4 @@
+import { isObj, scoreClocks, sectionClocks, validateRemoteRound } from './roundValidate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   BbbClaims,
@@ -403,8 +404,8 @@ export function applyRemoteRoom(
     for (const pid of pids) {
       const lt = lTsHole[pid] ?? 0;
       const rt = rTsHole[pid] ?? 0;
-      const hasLocal = pid in lHole;
-      const hasRemote = pid in rHole;
+      const hasLocal = Object.hasOwn(lHole, pid);
+      const hasRemote = Object.hasOwn(rHole, pid);
 
       // Remote wins only when strictly newer, or when local has no value yet.
       const takeRemote =
@@ -612,6 +613,7 @@ export function applyRemoteRoom(
 
   const out: Round = {
     ...base,
+    id: local.id,
     scores: mergedScores,
     wolf: mergedWolf,
     status: mergedStatus,
@@ -671,6 +673,8 @@ export type FetchRoomResult =
   | { status: 'ok'; room: PublicLiveRoom }
   | { status: 'unchanged' }
   | { status: 'expired' }
+  | { status: 'invalid' }
+  | { status: 'unauthorized' }
   | { status: 'offline'; rateLimited?: boolean; retryAfterMs?: number };
 
 export async function fetchLiveRoom(
@@ -690,23 +694,34 @@ export async function fetchLiveRoom(
       LIVE_TIMEOUT_MS,
       signal
     );
-    if (res.status === 204) return { status: 'unchanged' };
-    if (res.status === 404 || res.status === 400) return { status: 'expired' };
-    if (res.status === 429) {
-      return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
-    }
-    if (!res.ok) return { status: 'offline' };
-    const room = (await res.json()) as PublicLiveRoom;
-    return { status: 'ok', room };
+    return await roomResponse(res, code);
   } catch {
     return { status: 'offline' };
   }
 }
 
-export type PushRoomResult =
-  | { status: 'ok'; room: PublicLiveRoom }
-  | { status: 'expired' }
-  | { status: 'offline'; rateLimited?: boolean; retryAfterMs?: number };
+export type PushRoomResult = FetchRoomResult;
+
+async function roomResponse(res: Response, code: string): Promise<FetchRoomResult> {
+  if (res.status === 204) return { status: 'unchanged' };
+  if (res.status === 404) return { status: 'expired' };
+  if (res.status === 403) return { status: 'unauthorized' };
+  if ([400, 413, 415].includes(res.status)) return { status: 'invalid' };
+  if (res.status === 429) return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
+  if (!res.ok) return { status: 'offline' };
+  const raw: unknown = await res.json().catch(() => null);
+  if (!isObj(raw) || raw.code !== code || typeof raw.version !== 'number' || !Number.isSafeInteger(raw.version)
+    || raw.version < 1 || typeof raw.updatedAt !== 'number' || !Number.isFinite(raw.updatedAt) || raw.updatedAt < 0
+    || typeof raw.expiresAt !== 'number' || !Number.isFinite(raw.expiresAt) || raw.expiresAt < 0
+    || !isObj(raw.scoreTs) || (raw.metaTs !== undefined && !isObj(raw.metaTs))) return { status: 'invalid' };
+  const round = validateRemoteRound(raw.round);
+  if (!round) return { status: 'invalid' };
+  return { status: 'ok', room: {
+    code, version: raw.version, updatedAt: raw.updatedAt, expiresAt: raw.expiresAt, round,
+    scoreTs: scoreClocks(raw.scoreTs),
+    ...(raw.metaTs ? { metaTs: sectionClocks(raw.metaTs) } : {}),
+  } };
+}
 
 export async function pushLiveRoom(
   round: Round,
@@ -729,13 +744,7 @@ export async function pushLiveRoom(
         ...(metaTs && Object.keys(metaTs).length ? { metaTs } : {}),
       }),
     });
-    if (res.status === 404 || res.status === 403) return { status: 'expired' };
-    if (res.status === 429) {
-      return { status: 'offline', rateLimited: true, retryAfterMs: parseRetryAfterMs(res) };
-    }
-    if (!res.ok) return { status: 'offline' };
-    const room = (await res.json()) as PublicLiveRoom;
-    return { status: 'ok', room };
+    return await roomResponse(res, code);
   } catch {
     return { status: 'offline' };
   }
@@ -836,6 +845,7 @@ export function useLiveSync(
   const schedulePollRef = useRef<(delayMs: number) => void>(() => {});
 
   const push = useCallback(async () => {
+    if (stoppedRef.current) return;
     if (pushingRef.current) {
       queuedPushRef.current = true;
       return;
@@ -851,6 +861,14 @@ export function useLiveSync(
         setStatus('syncing');
 
         const res = await pushLiveRoom(cur, metaTsRef.current);
+        if (roundRef.current.live?.code !== cur.live.code) return;
+        if (res.status === 'unchanged') {
+          dirtyRef.current = editSeqRef.current !== pushedSeq;
+          if (dirtyRef.current) continue;
+          setStatus('synced');
+          schedulePollRef.current(POLL_INTERVAL_MS);
+          return;
+        }
 
         if (res.status === 'ok') {
           failCountRef.current = 0;
@@ -889,7 +907,7 @@ export function useLiveSync(
           return;
         }
 
-        if (res.status === 'expired') {
+        if (res.status !== 'offline') {
           dirtyRef.current = false;
           queuedPushRef.current = false;
           stoppedRef.current = true;
@@ -925,6 +943,7 @@ export function useLiveSync(
 
     const pollSeq = editSeqRef.current;
     const res = await fetchLiveRoom(cur.live.code, versionRef.current);
+    if (stoppedRef.current || roundRef.current.live?.code !== cur.live.code) return;
     if (res.status === 'ok') {
       failCountRef.current = 0;
       versionRef.current = res.room.version;
@@ -954,7 +973,7 @@ export function useLiveSync(
       setStatus('synced');
       setLastSyncedAt(Date.now());
       schedulePollRef.current(POLL_INTERVAL_MS);
-    } else if (res.status === 'expired') {
+    } else if (res.status !== 'offline') {
       stoppedRef.current = true;
       clearPollTimer();
       setStatus('expired');
