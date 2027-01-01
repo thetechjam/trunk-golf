@@ -749,7 +749,15 @@ function validAdminEntry(entry: AdminEntry): boolean {
 }
 
 function readAdmins(): AdminEntry[] {
-  const data = JSON.parse(kv.getItem(EVENT_ADMIN_TOKENS_KEY) ?? '[]');
+  // A failed read must stop a write. Malformed JSON can be replaced safely.
+  const raw = kv.getItem(EVENT_ADMIN_TOKENS_KEY);
+  if (raw === null) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return [];
+  }
   if (!Array.isArray(data) || data.length > 50 || !data.every(validAdminEntry)
     || new Set(data.map((e) => e.code)).size !== data.length) return [];
   return data;

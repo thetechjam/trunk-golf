@@ -27,6 +27,16 @@ it('cancels at the raw byte boundary despite a false content length', async () =
   expect(cancel).toHaveBeenCalledOnce();
 });
 
+it.each(['__proto__', 'constructor', 'prototype'])('rejects the own key %s on a JSON envelope', async (key) => {
+  const req = new Request(url, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [key]: null }),
+  });
+  const result = await readCappedJsonBody(req, 1024);
+  if (result.ok) throw Error('Accepted unsafe JSON envelope');
+  expect(result.res.status).toBe(400);
+  expect(await result.res.json()).toEqual({ error: 'Invalid JSON body.' });
+});
+
 it('reports reader failures and accepts JSON media type parameters', async () => {
   const req = new Request(url, { method: 'POST', body: '{}', headers: { 'content-type': 'Application/JSON ; charset=UTF-8' } });
   expect(await readCappedJsonBody(req, 2)).toEqual({ ok: true, data: {} });

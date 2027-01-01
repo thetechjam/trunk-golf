@@ -364,10 +364,28 @@ describe('global daily budget', () => {
     expect(calls).toEqual([]);
   });
 
-  it('does not launch Haiku without enough remaining time', async () => {
-    const now = vi.fn().mockReturnValueOnce(0).mockReturnValue(17_000);
-    const { handler, calls } = setup({}, { now });
+  it('refuses a slow upload before consuming quota when Haiku cannot finish', async () => {
+    const now = vi.fn().mockReturnValueOnce(0).mockReturnValue(TIMING.budgetMs - TIMING.haikuTimeoutMs + 1);
+    const consumeQuota = vi.fn();
+    const { handler, calls } = setup({}, { now, consumeQuota });
+    const res = await handler(post());
+    expect(res.status).toBe(503);
+    expect(await body(res)).toEqual({ ok: false, error: 'unavailable' });
+    expect(consumeQuota).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it('reserves the full Haiku timeout and refuses a late quota response', async () => {
+    const latestStart = TIMING.budgetMs - TIMING.haikuTimeoutMs;
+    let clock = latestStart - 100;
+    const now = vi.fn().mockReturnValueOnce(0).mockImplementation(() => clock);
+    const consumeQuota = vi.fn(async () => {
+      clock = latestStart + 1;
+      return { status: 'allowed' as const };
+    });
+    const { handler, calls } = setup({}, { now, consumeQuota });
     expect((await handler(post())).status).toBe(503);
+    expect(consumeQuota).toHaveBeenCalledWith(expect.objectContaining({ deadlineMs: latestStart }));
     expect(calls).toEqual([]);
   });
 });

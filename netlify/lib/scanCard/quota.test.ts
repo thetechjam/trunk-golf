@@ -3,6 +3,29 @@ import { consumeDailyScanQuota, type QuotaStore } from './quota';
 
 const start = Date.UTC(2026, 11, 31, 23, 59, 59);
 const options = { limit: 50, now: () => start, deadlineMs: start + 3000 };
+
+it.each([409, 412])('rereads the counter and ETag after setJSON throws %i', async (status) => {
+  const store = {
+    getWithMetadata: vi.fn()
+      .mockResolvedValueOnce({ data: { count: 4 }, etag: 'v1' })
+      .mockResolvedValueOnce({ data: { count: 5 }, etag: 'v2' }),
+    setJSON: vi.fn().mockRejectedValueOnce({ status }).mockResolvedValueOnce({ modified: true }),
+  };
+  expect(await consumeDailyScanQuota(store, options)).toEqual({ status: 'allowed' });
+  expect(store.setJSON).toHaveBeenCalledTimes(2);
+  expect(store.setJSON).toHaveBeenLastCalledWith('2026-12-31', { count: 6, updatedAt: start }, { onlyIfMatch: 'v2' });
+});
+
+it('fails closed immediately on a non-conflict write error', async () => {
+  const store = {
+    getWithMetadata: vi.fn(async () => null),
+    setJSON: vi.fn().mockRejectedValue({ status: 503 }),
+  };
+  expect(await consumeDailyScanQuota(store, options)).toEqual({ status: 'error' });
+  expect(store.getWithMetadata).toHaveBeenCalledOnce();
+  expect(store.setJSON).toHaveBeenCalledOnce();
+});
+
 it('recomputes the UTC key and retry window after a lost create race', async () => {
   let time = start;
   const store = {

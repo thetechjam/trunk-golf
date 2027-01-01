@@ -30,7 +30,8 @@ export async function sweepStore(open: () => SweepStore, now = Date.now, budgetM
             if (outOfTime()) { counts.incomplete = true; return; }
             const record = await store.get(key, { type: 'json', consistency: 'strong' }) as { expiresAt?: unknown } | null;
             if (outOfTime()) { counts.incomplete = true; return; }
-            const expiresAt = record?.expiresAt;
+            if (record === null) continue;
+            const expiresAt = record.expiresAt;
             if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) counts.errors++;
             else if (expiresAt < now() - SWEEP_GRACE_MS) {
               await store.delete(key);

@@ -26,6 +26,18 @@ it('skips metadata inside grace and strongly rechecks even expired metadata befo
   expect(stats).toEqual({ checked: 6, deleted: 1, skippedActive: 4, errors: 1, incomplete: false });
 });
 
+it('skips a blob that vanished between the metadata check and final read', async () => {
+  const del = vi.fn();
+  const stats = await sweepStore(() => ({
+    async *list() { yield { blobs: [{ key: 'gone' }] }; },
+    getMetadata: async () => ({ metadata: { expiresAt: 0 } }),
+    get: async () => null,
+    delete: del,
+  }));
+  expect(stats).toEqual({ checked: 1, deleted: 0, skippedActive: 0, errors: 0, incomplete: false });
+  expect(del).not.toHaveBeenCalled();
+});
+
 it('isolates listing failures and abandons slow stores without a late delete', async () => {
   const del = vi.fn();
   let finish!: (v: unknown) => void;

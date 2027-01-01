@@ -205,12 +205,15 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
     return buildSyncTag(record.version, versions) === since;
   };
 
+  const publicResponse = (pub: PublicLiveEvent) =>
+    json(pub, 200, pub.syncTag ? { etag: pub.syncTag } : undefined);
+
   const handle = async (req: Request, rawCode?: string): Promise<Response> => {
-    if (req.method !== 'GET' && !isAllowedWriteOrigin(req)) {
+    const method = req.method.toUpperCase();
+    if (method !== 'GET' && !isAllowedWriteOrigin(req)) {
       return json({ error: 'Forbidden origin.', code: 'forbidden_origin' }, 403);
     }
     const store = getStore();
-    const method = req.method.toUpperCase();
     const code = rawCode?.trim().toUpperCase();
     const missing = () => json({ error: 'Event not found or expired.', code: 'event_not_found' }, 404);
     const conflict = () => json({ error: 'Concurrent update conflict — please retry.', code: 'conflict' }, 409);
@@ -299,7 +302,7 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
           headers: { 'cache-control': 'no-store', etag: pub.syncTag },
         });
       }
-      return json(pub, 200, pub.syncTag ? { etag: pub.syncTag } : undefined);
+      return publicResponse(pub);
     }
 
     if (!['PUT', 'PATCH', 'DELETE'].includes(method)) return json({ error: 'Method not allowed.' }, 405);
@@ -307,7 +310,7 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
     let label = '';
     let locked = false;
     if (method === 'DELETE') {
-      room = new URL(req.url).searchParams.get('room')?.toUpperCase() ?? '';
+      room = new URL(req.url).searchParams.get('room')?.trim().toUpperCase() ?? '';
     } else {
       const body = await readCappedJsonBody(req, MAX_BODY_BYTES);
       if (!body.ok) return body.res;
@@ -362,7 +365,7 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
         next.groups[index] = { room, label: label || `Group ${index + 1}` };
         if (at < 0) next.expiresAt = attemptNow + EVENT_TTL_MS;
       } else if (method === 'PATCH') {
-        if (Boolean(existing.locked) === locked) return json(await toPublic(existing, attemptNow));
+        if (Boolean(existing.locked) === locked) return publicResponse(await toPublic(existing, attemptNow));
         next.locked = locked;
       } else {
         if (at < 0) return json({ error: 'Group not found in this event.', code: 'group_not_found' }, 404);
@@ -375,8 +378,7 @@ export function createLiveEventHandler({ getStore, getRooms, now = () => Date.no
         if (isCasConflictError(err)) continue;
         throw err;
       }
-      const pub = await toPublic(next, attemptNow);
-      return json(pub, 200, pub.syncTag ? { etag: pub.syncTag } : undefined);
+      return publicResponse(await toPublic(next, attemptNow));
     }
     return conflict();
   };

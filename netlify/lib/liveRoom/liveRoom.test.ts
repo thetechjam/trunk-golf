@@ -459,6 +459,25 @@ describe('room payload boundaries', () => {
     body: JSON.stringify(data),
   });
 
+  it.each(['__proto__', 'prototype', 'constructor'])('rejects %s on create and update envelopes', async (key) => {
+    const handler = createLiveRoomHandler({ getStore: memoryStore });
+    const payload = { round: sampleRound(), [key]: {} };
+    expect((await handler(send(payload))).status).toBe(400);
+    expect((await handler(send(payload, 'token'), 'ROOM1234')).status).toBe(400);
+  });
+
+  it.each(['PUT', 'DELETE'])('refuses %s without a token before opening the store', async (method) => {
+    const handler = createLiveRoomHandler({ getStore: () => { throw Error('Unexpected store access'); } });
+    for (const token of [null, '   ']) {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      if (token !== null) headers.set('x-live-token', token);
+      const req = new Request('https://trunk.golf/api/live-room/ROOM1234', {
+        method, headers, body: method === 'PUT' ? JSON.stringify({ round: sampleRound() }) : undefined,
+      });
+      expect((await handler(req, 'ROOM1234')).status).toBe(403);
+    }
+  });
+
   it.each(['__proto__', 'prototype', 'constructor'])('rejects nested %s in every section', async (key) => {
     const handler = createLiveRoomHandler({ getStore: memoryStore });
     const bad = { nested: [{ [key]: 5 }] };

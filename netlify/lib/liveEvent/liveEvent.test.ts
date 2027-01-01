@@ -489,10 +489,11 @@ describe('event permissions', () => {
     t.tick(20);
     expect((await join()).status).toBe(200);
     t.tick(100);
-    for (const request of [() => change(true), () => change(true), join, () => change('FAKE1234')]) {
+    for (const request of [() => change(true), () => change(true), join, () => change('%20fake1234%20')]) {
       const res = await request();
       expect(res.status).toBe(200);
       const event = await res.json();
+      expect(res.headers.get('etag')).toBe(event.syncTag);
       expect(event.locked).toBe(true);
       expect(event.expiresAt).toBe(expiresAt + 20);
       expect(JSON.stringify(event)).not.toContain('adminToken');

@@ -78,7 +78,7 @@ const cells = (row: unknown, check: (value: unknown, key: string) => boolean) =>
   isObj(row) && Object.keys(row).length <= 16 && Object.entries(row).every(([k, v]) => id(k) && check(v, k));
 
 export function validRoundShape(v: unknown): v is Obj {
-  if (!isObj(v) || !safeTree(v) || !text(v.id, 128, 1) || v.sample === true ||
+  if (!isObj(v) || !safeTree(v) || !text(v.id, 128, 1) || !safeKey(v.id) || v.sample === true ||
     (v.status !== 'in_progress' && v.status !== 'finished') ||
     (v.date !== undefined && !text(v.date, 32)) || (v.course !== undefined && !text(v.course, 200))) return false;
   if (![v.createdAt, v.updatedAt].every((n) => n === undefined || (finite(n) && n >= 0)) ||
@@ -96,7 +96,8 @@ export function validRoundShape(v: unknown): v is Obj {
     && (v.wolf === undefined || byHole(v.wolf, isObj))
     && (v.junk === undefined || byHole(v.junk, (r) => cells(r, (a) => strings(a))))
     && (v.bbb === undefined || byHole(v.bbb, (r) => cells(r, (s, k) => awards.includes(k) && text(s))))
-    && (v.shots === undefined || byHole(v.shots, (r) => cells(r, (a) => Array.isArray(a) && a.every(Number.isInteger))))
+    && (v.shots === undefined || byHole(v.shots, (r) =>
+      cells(r, (a) => Array.isArray(a) && a.length <= 50 && a.every(Number.isInteger))))
     && (v.presses === undefined || (Array.isArray(v.presses) && v.presses.length <= 36 && v.presses.every((n) => int(n))))
     && (v.paid === undefined || strings(v.paid, 128));
 }

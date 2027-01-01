@@ -39,6 +39,7 @@ export type ScanCode =
   | 'method_not_allowed'
   | 'too_large'
   | 'unsupported_type'
+  | 'daily_limit'
   | 'no_card'
   | 'unreadable'
   | 'upstream'
@@ -75,6 +76,7 @@ const STATUS: Record<ScanCode, number> = {
   method_not_allowed: 405,
   too_large: 413,
   unsupported_type: 415,
+  daily_limit: 429,
   no_card: 422,
   unreadable: 422,
   upstream: 502,
@@ -146,11 +148,12 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
     if (bytes === 'too_large') return refuse('too_large');
     if (!isJpeg(bytes)) return refuse('bad_request');
 
-    const deadlineMs = Math.min(now() + QUOTA_BUDGET_MS, started + TIMING.budgetMs);
+    if (TIMING.budgetMs - (now() - started) < TIMING.haikuTimeoutMs) return refuse('unavailable');
+    const deadlineMs = Math.min(now() + QUOTA_BUDGET_MS, started + TIMING.budgetMs - TIMING.haikuTimeoutMs);
     try {
       const quota = await deps.consumeQuota({ limit: deps.dailyLimit ?? DEFAULT_DAILY_SCAN_LIMIT, now, deadlineMs });
       if (quota.status === 'exceeded') {
-        return finish(json(429, { ok: false, error: 'daily_limit' }, {
+        return finish(json(STATUS.daily_limit, { ok: false, error: 'daily_limit' }, {
           'Retry-After': String(quota.retryAfterSec),
         }), 'daily_limit');
       }

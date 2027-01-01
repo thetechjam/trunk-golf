@@ -12,7 +12,15 @@ it('accepts valid sparse rounds with defaults and strips credentials and sample 
   expect(JSON.stringify(result)).not.toMatch(/SECRET|sample|live/);
 });
 
+it('caps shots independently for each team on a hole', () => {
+  const shots = { 1: { a: Array(50).fill(0), b: Array(50).fill(1) } };
+  expect(validateRemoteRound({ ...round, shots })?.shots).toEqual(shots);
+  shots[1].a.push(1);
+  expect(validateRemoteRound({ ...round, shots })).toBeNull();
+});
+
 it.each([
+  { id: '__proto__' }, { id: 'prototype' }, { id: 'constructor' },
   { id: '' }, { id: 'x'.repeat(129) }, { sample: true }, { status: 'scoring' }, { updatedAt: -1 },
   { course: 'a'.repeat(201) }, { players: [null] }, { players: [round.players[0], round.players[0]] },
   { players: [{ id: 'p', name: 'P', handicap: 73 }] }, { holes: [round.holes[0], round.holes[0]] },

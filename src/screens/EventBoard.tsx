@@ -272,7 +272,13 @@ function Board({
         </span>
       </div>
 
-      {event.locked && <p className="unkept" role="status">This event is locked to new {unit}s.</p>}
+      {event.locked && (
+        <div className="unkept" role="status">
+          {mineMissing
+            ? `Your ${unit} isn’t on the board yet because this event is locked. Ask the organizer to unlock it.`
+            : `This event is locked to new ${unit}s.`}
+        </div>
+      )}
       {admin && (
         <label className="set-row">
           <span>
@@ -440,12 +446,17 @@ function Board({
                 </span>
                 <span className="event-thru">{groupProgress(g.round, event.holes)}</span>
                 {admin && (
-                  <button type="button" className="btn-ghost event-remove" disabled={busy}
+                  <button
+                    type="button"
+                    className={confirm === g.room ? 'btn-ghost event-remove armed' : 'btn-ghost event-remove'}
+                    aria-label={confirm === g.room ? `Tap again to remove ${g.label}` : `Remove ${g.label}`}
+                    disabled={busy}
                     onBlur={() => setConfirm(null)}
                     onClick={() => {
                       if (confirm === g.room) void controller.current?.({ remove: g.room });
                       else setConfirm(g.room);
-                    }}>
+                    }}
+                  >
                     {confirm === g.room ? 'Tap again to remove' : 'Remove'}
                   </button>
                 )}

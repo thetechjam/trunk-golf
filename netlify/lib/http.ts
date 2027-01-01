@@ -49,7 +49,10 @@ export async function readCappedJsonBody(
   if (bytes === 'read_error') return fail(400, 'Could not read body.');
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    if (data && typeof data === 'object' && !Array.isArray(data)) return { ok: true, data };
+    if (data && typeof data === 'object' && !Array.isArray(data)
+      && !['__proto__', 'constructor', 'prototype'].some((key) => Object.hasOwn(data, key))) {
+      return { ok: true, data };
+    }
   } catch {
     // Invalid JSON and invalid UTF-8 share the same response.
   }

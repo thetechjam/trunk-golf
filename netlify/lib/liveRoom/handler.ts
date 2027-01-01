@@ -82,11 +82,10 @@ export interface LiveRoomHandlerDeps {
  */
 export function createLiveRoomHandler({ getStore, now = () => Date.now() }: LiveRoomHandlerDeps) {
   const handle = async (req: Request, rawCode?: string): Promise<Response> => {
-    if (req.method !== 'GET' && !isAllowedWriteOrigin(req)) {
+    const method = req.method.toUpperCase();
+    if (method !== 'GET' && !isAllowedWriteOrigin(req)) {
       return json({ error: 'Forbidden origin.', code: 'forbidden_origin' }, 403);
     }
-    const store = getStore();
-    const method = req.method.toUpperCase();
     const code = rawCode?.trim().toUpperCase();
 
     // POST /api/live-room -> create a new 24h ephemeral room
@@ -116,6 +115,7 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
         ...(Object.keys(metaTs).length ? { metaTs } : {}),
       };
       if (Buffer.byteLength(JSON.stringify(record)) > MAX_BODY_BYTES) return json({ error: 'Payload too large.' }, 413);
+      const store = getStore();
       for (let i = 0; i <= 3; i++) {
         if (i) record.code = generateCode();
         try {
@@ -134,6 +134,7 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
     }
 
     if (method === 'GET') {
+      const store = getStore();
       const existing = await store.get(code);
       const attemptNow = now();
       if (!existing) {
@@ -152,6 +153,7 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
     }
 
     const token = req.headers.get('x-live-token')?.trim() ?? '';
+    const unauthorized = () => json({ error: 'Unauthorized write token.' }, 403);
 
     if (method === 'PUT') {
       const body = await readCappedJsonBody(req, MAX_BODY_BYTES);
@@ -160,6 +162,8 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
         return json({ error: 'Invalid round payload.' }, 400);
       }
 
+      if (!token) return unauthorized();
+      const store = getStore();
       for (let attempt = 0; attempt <= MAX_CAS_RETRIES; attempt += 1) {
         const entry = await readEntry(store, code);
         const attemptNow = now();
@@ -171,9 +175,7 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
           if (existing.expiresAt < attemptNow - SWEEP_GRACE_MS) await store.delete(code).catch(() => {});
           return json({ error: 'Live room has expired.' }, 404);
         }
-        if (!token || !safeEqual(token, existing.writeToken)) {
-          return json({ error: 'Unauthorized write token.' }, 403);
-        }
+        if (!safeEqual(token, existing.writeToken)) return unauthorized();
 
         if (store.getWithMetadata && (typeof entry.etag !== 'string' || !entry.etag.trim())) return json({ error: 'Missing room version.' }, 409);
         if (!validRoundShape(existing.round)) return json({ error: 'Invalid stored round.' }, 400);
@@ -208,6 +210,8 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
     }
 
     if (method === 'DELETE') {
+      if (!token) return unauthorized();
+      const store = getStore();
       const existing = await store.get(code);
       const attemptNow = now();
       if (!existing) {
@@ -217,9 +221,7 @@ export function createLiveRoomHandler({ getStore, now = () => Date.now() }: Live
         if (existing.expiresAt < attemptNow - SWEEP_GRACE_MS) await store.delete(code).catch(() => {});
         return json({ error: 'Live room has expired.' }, 404);
       }
-      if (!token || !safeEqual(token, existing.writeToken)) {
-        return json({ error: 'Unauthorized write token.' }, 403);
-      }
+      if (!safeEqual(token, existing.writeToken)) return unauthorized();
       await store.delete(code);
       return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
     }

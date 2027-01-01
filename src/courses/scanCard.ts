@@ -131,7 +131,8 @@ export async function scanCard(photo: Blob, signal?: AbortSignal): Promise<ScanR
     const type = res.headers.get('content-type')?.toLowerCase() ?? '';
     try {
       body = type.includes('application/json') ? await res.json() : undefined;
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || t.timedOut()) throw err;
       body = undefined;
     }
     if (res.status === 429) {

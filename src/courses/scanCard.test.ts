@@ -63,6 +63,32 @@ describe('scanCard', () => {
     expect(await codeOf(scanCard(photo))).toBe('rate_limited');
     stubFetch(async () => new Response('<html>', { status: 429, headers: { 'Content-Type': 'text/html' } }));
     expect(await codeOf(scanCard(photo))).toBe('rate_limited');
+    stubFetch(async () => new Response('{', { status: 429, headers: { 'Content-Type': 'application/json' } }));
+    expect(await codeOf(scanCard(photo))).toBe('rate_limited');
+  });
+
+  it.each(['abort', 'timeout'])('preserves %s while reading the JSON response', async (reason) => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const aborted = new DOMException('aborted', 'AbortError');
+    const res = jsonRes(429, {});
+    stubFetch(async (_url, init) => {
+      vi.spyOn(res, 'json').mockImplementation(() => new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(aborted));
+      }));
+      return res;
+    });
+    const pending = scanCard(photo, caller.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(res.json).toHaveBeenCalledOnce();
+    if (reason === 'abort') {
+      caller.abort();
+      await expect(pending).rejects.toBe(aborted);
+    } else {
+      const result = codeOf(pending);
+      await vi.advanceTimersByTimeAsync(SCAN_TIMEOUT_MS);
+      expect(await result).toBe('timeout');
+    }
   });
 
   it('reads a network failure as offline', async () => {

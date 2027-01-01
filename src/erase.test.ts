@@ -4,6 +4,7 @@ import { PERSISTED_KEYS } from './native';
 import {
   saveRound,
   saveEventAdminToken,
+  getEventAdminToken,
   saveCourse,
   saveCrew,
   saveLeaguePreset,
@@ -92,6 +93,7 @@ describe('eraseEverything', () => {
   it('reads back as a first launch', async () => {
     fillEverything();
     await eraseEverything();
+    expect(getEventAdminToken('EVENT123')).toBeNull();
     expect(listRounds()).toEqual([]);
     expect(listCourses()).toEqual([]);
     expect(listCrews()).toEqual([]);
