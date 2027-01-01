@@ -202,6 +202,30 @@ describe('flushQueue', () => {
   });
 });
 
+it('strips credentials at construction, retry persistence and the HTTP boundary', async () => {
+  store.clear();
+  const privateRound = { ...round, live: { code: 'ROOM1234', token: 'SECRET' },
+    event: { name: 'Cup', pots: {}, adminToken: 'ADMIN' } };
+  const built = buildFeedback(draft({ includeRound: true }), ctx({ round: privateRound }));
+  expect(built.round).not.toMatch(/live|SECRET|ADMIN|adminToken/);
+  expect(built.round).toContain('Zebediah');
+  const legacy = { ...built, round: JSON.stringify(privateRound) };
+  enqueue(legacy);
+  enqueue({ ...legacy, id: 'broken', round: '{"live":"SECRET"' });
+  const fetch = vi.fn(async (_url: string, _init: { body: string }) => new Response(null, { status: 503 }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(postFeedback(legacy)).rejects.toThrow();
+  expect(await flushQueue(postFeedback)).toEqual({ sent: 0, remaining: 2 });
+  expect(listQueue().map((e) => e.round)).toEqual([built.round, '']);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  for (const [, init] of fetch.mock.calls) {
+    const payload = new URLSearchParams(init.body);
+    expect(payload.get('message')).toBe(built.message);
+    expect(payload.get('round')).not.toMatch(/live|SECRET|ADMIN|adminToken/);
+  }
+  store.clear();
+});
+
 describe('clearQueue', () => {
   beforeEach(() => store.clear());
 

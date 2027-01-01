@@ -1,4 +1,6 @@
-import type { Config } from '@netlify/functions';
+import { getDeployStore, getStore } from '@netlify/blobs';
+import { consumeDailyScanQuota } from '../lib/scanCard/quota';
+import type { Config, Context } from '@netlify/functions';
 import { createScanHandler } from '../lib/scanCard/handler';
 import { classifyAnthropicError, makeClient, readCard } from '../lib/scanCard/readCard';
 
@@ -6,8 +8,16 @@ import { classifyAnthropicError, makeClient, readCard } from '../lib/scanCard/re
 // Netlify's AI Gateway injects that one on some plans, which would switch the
 // feature on with a key outside the capped workspace. Netlify hands functions
 // their environment at deploy time, so adding the key means a redeploy.
-export default (req: Request) =>
+export default (req: Request, context: Context) =>
   createScanHandler({
+    consumeQuota: (options) => {
+      const open = context.deploy?.context === 'production' ? getStore : getDeployStore;
+      const store = open({ name: 'trunk-scan-quota', consistency: 'strong' });
+      return consumeDailyScanQuota({
+        getWithMetadata: (key, opts) => store.getWithMetadata(key, { ...opts, type: 'json' }),
+        setJSON: (key, data, opts) => store.setJSON(key, data, opts),
+      }, options);
+    },
     apiKey: process.env.TRUNK_SCAN_ANTHROPIC_KEY,
     makeRead: (key) => {
       const client = makeClient(key);

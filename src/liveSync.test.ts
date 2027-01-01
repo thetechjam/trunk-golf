@@ -5,6 +5,7 @@ import {
   applyRemoteRoom,
   contentSignature,
   fetchLiveRoom,
+  pushLiveRoom,
   initialScoreTimestamps,
   liveFromHash,
   liveShareUrl,
@@ -467,4 +468,28 @@ describe('liveSync URL and LWW timestamp helpers', () => {
     expect(afterPollMerge.wolf[1]).toEqual({ wolfPlayerId: 'a', choice: { type: 'blind' } });
     expect(afterPollMerge.junk?.[1]?.a).toEqual(['barkie']);
   });
+});
+
+it.each([[400, 'invalid'], [413, 'invalid'], [415, 'invalid'], [403, 'unauthorized'], [404, 'expired'],
+  [200, 'invalid'], [503, 'offline']] as const)('classifies GET and PUT %s', async (status, outcome) => {
+  vi.stubGlobal('fetch', async () => new Response('html', { status }));
+  expect((await fetchLiveRoom('ROOM1234')).status).toBe(outcome);
+  expect((await pushLiveRoom({ ...makeRound(), live: { code: 'ROOM1234', token: 't' } })).status).toBe(outcome);
+});
+
+it.each([403, 413])('stops retrying a permanent %i and ignores visibility changes', async (status) => {
+  vi.useFakeTimers();
+  const fetch = vi.fn(async () => new Response(null, { status }));
+  vi.stubGlobal('fetch', fetch);
+  const merge = vi.fn();
+  const round = { ...makeRound(), live: { code: 'ROOM1234', token: 'token' } };
+  const { result } = renderHook(() => useLiveSync(round, merge));
+  await act(async () => result.current.syncNow());
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(merge).not.toHaveBeenCalled();
 });

@@ -47,7 +47,7 @@ export interface LiveRoomStore {
   set(
     code: string,
     record: LiveRoomRecord,
-    options?: { onlyIfMatch?: string }
+    options?: { onlyIfMatch?: string; onlyIfNew?: boolean }
   ): Promise<{ modified: boolean } | void>;
   delete(code: string): Promise<void>;
 }

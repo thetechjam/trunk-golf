@@ -63,6 +63,32 @@ describe('scanCard', () => {
     expect(await codeOf(scanCard(photo))).toBe('rate_limited');
     stubFetch(async () => new Response('<html>', { status: 429, headers: { 'Content-Type': 'text/html' } }));
     expect(await codeOf(scanCard(photo))).toBe('rate_limited');
+    stubFetch(async () => new Response('{', { status: 429, headers: { 'Content-Type': 'application/json' } }));
+    expect(await codeOf(scanCard(photo))).toBe('rate_limited');
+  });
+
+  it.each(['abort', 'timeout'])('preserves %s while reading the JSON response', async (reason) => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const aborted = new DOMException('aborted', 'AbortError');
+    const res = jsonRes(429, {});
+    stubFetch(async (_url, init) => {
+      vi.spyOn(res, 'json').mockImplementation(() => new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(aborted));
+      }));
+      return res;
+    });
+    const pending = scanCard(photo, caller.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(res.json).toHaveBeenCalledOnce();
+    if (reason === 'abort') {
+      caller.abort();
+      await expect(pending).rejects.toBe(aborted);
+    } else {
+      const result = codeOf(pending);
+      await vi.advanceTimersByTimeAsync(SCAN_TIMEOUT_MS);
+      expect(await result).toBe('timeout');
+    }
   });
 
   it('reads a network failure as offline', async () => {
@@ -142,4 +168,10 @@ describe('withTimeout', () => {
     expect(t.timedOut()).toBe(false);
     t.done();
   });
+});
+
+it('distinguishes the global UTC limit from a bare edge 429', async () => {
+  stubFetch(async () => jsonRes(429, { ok: false, error: 'daily_limit' }));
+  expect(await codeOf(scanCard(photo))).toBe('daily_limit');
+  expect(SCAN_MESSAGES.daily_limit).toContain('Try again tomorrow');
 });

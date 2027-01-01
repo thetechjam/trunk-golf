@@ -1,6 +1,8 @@
+import { readCappedBytes } from '../http';
+import { DEFAULT_DAILY_SCAN_LIMIT, QUOTA_BUDGET_MS, type QuotaOptions, type QuotaResult } from './quota';
 import { checkScan, type GateResult, type ScannedRowSet } from '../../../src/courses/scanGate';
 import type { ModelChoice, ReadResult, ScanFailure } from './readCard';
-import { corsPreflightResponse, isAllowedCorsOrigin, withCorsHeaders } from '../cors';
+import { corsPreflightResponse, isAllowedWriteOrigin, withCorsHeaders } from '../cors';
 
 /**
  * POST /api/scan-card — a photo of a printed scorecard in, the pars and
@@ -37,6 +39,7 @@ export type ScanCode =
   | 'method_not_allowed'
   | 'too_large'
   | 'unsupported_type'
+  | 'daily_limit'
   | 'no_card'
   | 'unreadable'
   | 'upstream'
@@ -60,6 +63,8 @@ export interface ScanDeps {
   /** Builds the model reader for a key. Only called once the request has passed every check. */
   makeRead: (apiKey: string) => ReadFn;
   classify: (err: unknown) => ScanFailure;
+  consumeQuota: (options: QuotaOptions) => Promise<QuotaResult>;
+  dailyLimit?: number;
   now?: () => number;
   /** One line per request. Never handed the key, the photo, the reply or an error message. */
   log?: (line: string) => void;
@@ -71,6 +76,7 @@ const STATUS: Record<ScanCode, number> = {
   method_not_allowed: 405,
   too_large: 413,
   unsupported_type: 415,
+  daily_limit: 429,
   no_card: 422,
   unreadable: 422,
   upstream: 502,
@@ -91,34 +97,6 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
 
 const fail = (code: ScanCode) =>
   json(STATUS[code], { ok: false, error: code }, code === 'method_not_allowed' ? { Allow: 'POST, OPTIONS' } : {});
-
-/**
- * The request body, read no further than the cap. Content-Length is checked
- * first, but it is the client's claim; this is the measurement.
- */
-async function readCapped(req: Request): Promise<Uint8Array | 'too_large'> {
-  if (!req.body) return new Uint8Array(0);
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel().catch(() => {});
-      return 'too_large';
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.byteLength;
-  }
-  return out;
-}
 
 const isJpeg = (b: Uint8Array) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 
@@ -157,21 +135,7 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
 
     if (req.method !== 'POST') return refuse('method_not_allowed');
 
-    // Same-origin or allowed native Capacitor origins only. A browser always
-    // sends Origin on a cross-site POST; curl and the app's own fetch from the
-    // same host either omit it or match.
-    const origin = req.headers.get('origin');
-    if (origin) {
-      let ok = isAllowedCorsOrigin(origin);
-      if (!ok) {
-        try {
-          ok = new URL(origin).host === new URL(req.url).host;
-        } catch {
-          ok = false;
-        }
-      }
-      if (!ok) return refuse('forbidden');
-    }
+    if (!isAllowedWriteOrigin(req)) return refuse('forbidden');
 
     const apiKey = deps.apiKey?.trim();
     if (!apiKey) return refuse('not_configured');
@@ -179,18 +143,27 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
     const type = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
     if (type !== 'image/jpeg') return refuse('unsupported_type');
 
-    const declared = Number(req.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_BYTES) return refuse('too_large');
-
-    let bytes: Uint8Array | 'too_large';
-    try {
-      bytes = await readCapped(req);
-    } catch {
-      return refuse('bad_request');
-    }
+    const bytes = await readCappedBytes(req, MAX_BYTES);
+    if (bytes === 'read_error') return refuse('bad_request');
     if (bytes === 'too_large') return refuse('too_large');
     if (!isJpeg(bytes)) return refuse('bad_request');
 
+    const at = now();
+    if (TIMING.budgetMs - (at - started) < TIMING.haikuTimeoutMs) return refuse('unavailable');
+    const deadlineMs = Math.min(at + QUOTA_BUDGET_MS, started + TIMING.budgetMs - TIMING.haikuTimeoutMs);
+    try {
+      const quota = await deps.consumeQuota({ limit: deps.dailyLimit ?? DEFAULT_DAILY_SCAN_LIMIT, now, deadlineMs });
+      if (quota.status === 'exceeded') {
+        return finish(json(STATUS.daily_limit, { ok: false, error: 'daily_limit' }, {
+          'Retry-After': String(quota.retryAfterSec),
+        }), 'daily_limit');
+      }
+      if (quota.status !== 'allowed' || TIMING.budgetMs - (now() - started) < TIMING.haikuTimeoutMs) {
+        return refuse('unavailable');
+      }
+    } catch {
+      return refuse('unavailable');
+    }
     const b64 = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
     let read: ReadFn;
     try {
@@ -220,6 +193,8 @@ export function createScanHandler(deps: ScanDeps): (req: Request) => Promise<Res
       return finish(json(200, body), outcome);
     };
 
+    const remainingMs = TIMING.budgetMs - (now() - started);
+    if (remainingMs < TIMING.haikuTimeoutMs) return refuse('unavailable');
     const first = await attempt('haiku', TIMING.haikuTimeoutMs);
     if (first.gate && !first.gate.found) return refuse('no_card');
     if (first.gate?.clean) return ok(first.gate, 'haiku', 'ok');

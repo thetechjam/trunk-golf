@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCovered } from '../cover';
 import type { Round } from '../types';
-import { fetchEvent, eventShareUrl } from '../eventSync';
+import { getEventAdminToken } from '../storage';
+import { changeEvent, fetchEvent, eventShareUrl, type EventChange } from '../eventSync';
 import { computeEventBoard, eventSummary, groupProgress, type EventInfo } from '../event';
 import { formatMoney, formatSignedMoney } from '../games/settlement';
 import { formatToPar } from '../stats';
@@ -40,7 +41,11 @@ const MAX_BACKOFF_MS = 60_000;
  * somebody at home, who wants the leaderboard. So the board leads, and what
  * each of them might press sits under it.
  */
-export function EventBoard({
+export function EventBoard(props: Props) {
+  return <Board key={props.code} {...props} />;
+}
+
+function Board({
   code,
   onExit,
   mine,
@@ -54,49 +59,61 @@ export function EventBoard({
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState<'link' | 'text' | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const admin = !!getEventAdminToken(code);
+  const controller = useRef<((change: EventChange) => Promise<void>) | null>(null);
+  const busyRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+  const sinceRef = useRef<string | undefined>(undefined);
+  const stoppedRef = useRef(false);
+  const inFlightCtrlRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!confirm) return;
+    const timer = setTimeout(() => setConfirm(null), 3000);
+    return () => clearTimeout(timer);
+  }, [confirm]);
+
   // Under an arriving link nobody sees the board: no polling until it goes.
   const covered = useCovered();
 
   useEffect(() => {
     if (covered) return;
     let alive = true;
-    let stopped = false;
-    let since: string | undefined;
     let failCount = 0;
-    let seq = 0;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let activeCtrl: AbortController | null = null;
 
     const clearTimer = () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
 
     const schedule = (delayMs: number) => {
-      if (!alive || stopped) return;
+      if (!alive || stoppedRef.current) return;
       clearTimer();
-      timer = setTimeout(() => {
-        if (!alive || stopped) return;
+      timerRef.current = setTimeout(() => {
+        if (!alive || stoppedRef.current) return;
         if (document.visibilityState === 'visible') void load();
         else schedule(POLL_MS);
       }, delayMs);
     };
 
     const load = async () => {
-      if (!alive || stopped) return;
-      const mySeq = ++seq;
-      activeCtrl?.abort();
+      if (!alive || stoppedRef.current) return;
+      const mySeq = ++seqRef.current;
+      inFlightCtrlRef.current?.abort();
       const ctrl = new AbortController();
-      activeCtrl = ctrl;
+      inFlightCtrlRef.current = ctrl;
 
-      const res = await fetchEvent(code, since, ctrl.signal);
-      if (!alive || mySeq !== seq) return;
+      const res = await fetchEvent(code, sinceRef.current, ctrl.signal);
+      if (!alive || mySeq !== seqRef.current) return;
 
       if (res.status === 'ok') {
         failCount = 0;
-        since = res.event.syncTag;
+        sinceRef.current = res.event.syncTag;
         setEvent(res.event);
         setState('live');
         schedule(POLL_MS);
@@ -105,7 +122,7 @@ export function EventBoard({
         setState('live');
         schedule(POLL_MS);
       } else if (res.status === 'expired') {
-        stopped = true;
+        stoppedRef.current = true;
         clearTimer();
         setState('expired');
       } else {
@@ -118,14 +135,39 @@ export function EventBoard({
       }
     };
 
+    // Polls and organizer writes share a sequence and a single timer. A
+    // completed mutation supersedes every GET started before its response.
+    controller.current = async (change) => {
+      if (busyRef.current || !alive || stoppedRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      setAdminError(null);
+      setConfirm(null);
+      const result = await changeEvent(code, change);
+      busyRef.current = false;
+      setBusy(false);
+      if (!alive) return;
+      seqRef.current++;
+      inFlightCtrlRef.current?.abort();
+      if (result.ok) {
+        stoppedRef.current = false;
+        failCount = 0;
+        sinceRef.current = result.event.syncTag;
+        setEvent(result.event);
+        setState('live');
+      } else {
+        setAdminError(result.error);
+      }
+      schedule(POLL_MS);
+    };
     void load();
     const onOnline = () => {
-      if (stopped) return;
+      if (stoppedRef.current) return;
       failCount = 0;
       void load();
     };
     const onVis = () => {
-      if (stopped) return;
+      if (stoppedRef.current) return;
       if (document.visibilityState === 'visible') {
         failCount = 0;
         void load();
@@ -135,7 +177,8 @@ export function EventBoard({
     document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
-      activeCtrl?.abort();
+      controller.current = null;
+      inFlightCtrlRef.current?.abort();
       clearTimer();
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVis);
@@ -229,17 +272,36 @@ export function EventBoard({
         </span>
       </div>
 
+      {event.locked && (
+        <div className="unkept" role="status">
+          {mineMissing
+            ? `Your ${unit} isn’t on the board yet because this event is locked. Ask the organizer to unlock it.`
+            : `This event is locked to new ${unit}s.`}
+        </div>
+      )}
+      {admin && (
+        <label className="set-row">
+          <span>
+            <span className="set-label">Lock event</span>
+            <span className="set-hint">Keep new {unit}s from joining. Current {unit}s can still score.</span>
+          </span>
+          <input className="switch" type="checkbox" disabled={busy} checked={!!event.locked}
+            onChange={(e) => void controller.current?.({ locked: e.target.checked })} />
+        </label>
+      )}
+      {adminError && <p role="alert" className="error">{adminError}</p>}
+
       {mine && onOpenMine ? (
         <button type="button" className="btn-primary big" onClick={onOpenMine}>
           Back to my card
         </button>
-      ) : (
+      ) : !event.locked && (
         <button type="button" className="btn-primary big" onClick={() => onJoin(event)}>
           Score my {unit}
         </button>
       )}
 
-      {mineMissing && onLinkMine && (
+      {!event.locked && mineMissing && onLinkMine && (
         <div className="unkept" role="status">
           <div className="unkept-text">
             <strong>Your {unit} isn’t on the board yet</strong>
@@ -383,14 +445,29 @@ export function EventBoard({
                     : ''}
                 </span>
                 <span className="event-thru">{groupProgress(g.round, event.holes)}</span>
+                {admin && (
+                  <button
+                    type="button"
+                    className={confirm === g.room ? 'btn-ghost event-remove armed' : 'btn-ghost event-remove'}
+                    aria-label={confirm === g.room ? `Tap again to remove ${g.label}` : `Remove ${g.label}`}
+                    disabled={busy}
+                    onBlur={() => setConfirm(null)}
+                    onClick={() => {
+                      if (confirm === g.room) void controller.current?.({ remove: g.room });
+                      else setConfirm(g.room);
+                    }}
+                  >
+                    {confirm === g.room ? 'Tap again to remove' : 'Remove'}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         )}
 
-        <h3>Invite a {unit}</h3>
+        <h3>{event.locked ? 'Share the board' : `Invite a ${unit}`}</h3>
         <p className="hint">
-          {scramble
+          {event.locked ? `Anyone with this link can watch. Code ${code}.` : scramble
             ? `Send this link to one person on each team. They tap “Score my team” and their card joins this board. Anyone else with it can watch. Code ${code}.`
             : `Send this link to one person in each group. They tap “Score my group” and their card joins this board. Anyone else with it can watch. Code ${code}.`}
         </p>

@@ -27,11 +27,10 @@ function makeEventStore(context: Context): LiveEventStore {
       if (!entry?.data) return null;
       return { record: entry.data as LiveEventRecord, etag: entry.etag };
     },
-    async set(code, record, optionsOrEtag) {
-      const onlyIfMatch = typeof optionsOrEtag === 'string' ? optionsOrEtag : optionsOrEtag?.onlyIfMatch;
+    async set(code, record, options) {
       const res = await store.setJSON(code, record, {
         metadata: { expiresAt: record.expiresAt, version: record.version },
-        ...(onlyIfMatch ? { onlyIfMatch } : {}),
+        ...(options?.onlyIfNew ? { onlyIfNew: true } : options?.onlyIfMatch ? { onlyIfMatch: options.onlyIfMatch } : {}),
       });
       return { modified: res.modified };
     },

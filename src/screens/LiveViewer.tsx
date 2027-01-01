@@ -1,3 +1,4 @@
+import { uid } from '../storage';
 import { useEffect, useState } from 'react';
 import { useCovered } from '../cover';
 import type { Round } from '../types';
@@ -37,7 +38,7 @@ const MAX_BACKOFF_MS = 60_000;
  */
 export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
   const [room, setRoom] = useState<PublicLiveRoom | null>(null);
-  const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired'>('loading');
+  const [state, setState] = useState<'loading' | 'live' | 'offline' | 'expired' | 'invalid'>('loading');
   const [tab, setTab] = useState<'board' | 'card'>('board');
   // Under an arriving link nobody sees the board: no polling until it goes.
   const covered = useCovered();
@@ -94,10 +95,10 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
         failCount = 0;
         setState('live');
         schedule(POLL_MS);
-      } else if (res.status === 'expired') {
+      } else if (res.status !== 'offline') {
         stopped = true;
         clearTimer();
-        setState('expired');
+        setState(res.status === 'invalid' ? 'invalid' : 'expired');
       } else {
         failCount += 1;
         setState('offline');
@@ -147,7 +148,7 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
     );
   }
 
-  if (state === 'expired' || !room) {
+  if (state === 'expired' || state === 'invalid' || !room) {
     return (
       <div className="screen live-viewer">
         <header className="bar">
@@ -158,9 +159,9 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
           <span className="bar-spacer" aria-hidden="true" />
         </header>
         <div className="card live-ended-card">
-          <h2>{state === 'expired' ? 'Live room ended' : 'Can’t reach live room'}</h2>
+          <h2>{state === 'invalid' ? "That live room data couldn't be read." : state === 'expired' ? 'Live room ended' : 'Can’t reach live room'}</h2>
           <p className="hint">
-            {state === 'expired'
+            {state === 'invalid' ? 'Ask the host for a new link.' : state === 'expired'
               ? `Room ${code} has ended or expired (live links last 24 hours).`
               : 'Check your connection — Trunk will keep trying when signal returns.'}
           </p>
@@ -197,7 +198,10 @@ export function LiveViewer({ code, onExit, onKeepCopy, onStartOwn }: Props) {
           ‹
         </button>
         <h1 tabIndex={-1}>{round.course || 'Live Round'}</h1>
-        <button type="button" className="btn-ghost" onClick={() => onKeepCopy(round)}>
+        <button type="button" className="btn-ghost" onClick={() => {
+          const { live: _live, ...snapshot } = round;
+          onKeepCopy({ ...snapshot, id: uid() });
+        }}>
           Save copy
         </button>
       </header>

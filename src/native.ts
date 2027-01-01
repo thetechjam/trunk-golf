@@ -7,6 +7,7 @@ import {
   DISTINCT_KEY,
   CREWS_KEY,
   LEAGUE_PRESETS_KEY,
+  EVENT_ADMIN_TOKENS_KEY,
 } from './storage';
 import { QUEUE_KEY } from './feedback';
 
@@ -65,6 +66,7 @@ export const PERSISTED_KEYS = [
   DISTINCT_KEY,
   CREWS_KEY,
   LEAGUE_PRESETS_KEY,
+  EVENT_ADMIN_TOKENS_KEY,
   QUEUE_KEY,
 ] as const;
 

@@ -330,7 +330,7 @@
   margin: 16px 0 6px;
   font-size: var(--fs-md);
 }
-.event-groups .btn-ghost {
+.event-groups > .btn-ghost {
   width: 100%;
   margin-top: 8px;
 }
@@ -345,4 +345,22 @@
   .wrapped-open:active {
     transform: none;
   }
+}
+
+.event-board .event-remove {
+  width: auto;
+  margin-top: 0;
+  flex: none;
+  min-height: var(--tap);
+  padding: 6px 10px;
+  font-size: var(--fs-sm);
+}
+.event-board .event-remove.armed {
+  color: var(--over-strong);
+  border: 1px solid color-mix(in srgb, var(--over-strong) 40%, var(--line));
+  background: color-mix(in srgb, var(--over-strong) 6%, var(--card));
+}
+.event-board .event-remove:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

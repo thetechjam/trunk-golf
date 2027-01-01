@@ -15,10 +15,12 @@ import { refuseStorageKey } from '../testQuota';
  * both arm at once, and that an empty list says which filter emptied it.
  */
 
+const YEAR = new Date().getFullYear();
+
 const round = (over: Partial<Round>): Round => ({
   id: 'r',
   course: 'Torrey Pines South',
-  date: '2026-09-11',
+  date: `${YEAR}-09-11`,
   createdAt: 1,
   updatedAt: 1,
   players: [{ id: 'p1', name: 'Alex' }],
@@ -38,16 +40,16 @@ const round = (over: Partial<Round>): Round => ({
 });
 
 const ROUNDS: Round[] = [
-  round({ id: 'a', course: 'Torrey Pines South', date: '2026-09-11', updatedAt: 5 }),
+  round({ id: 'a', course: 'Torrey Pines South', date: `${YEAR}-09-11`, updatedAt: 5 }),
   round({
     id: 'b',
     course: 'Pebble Beach',
-    date: '2026-09-02',
+    date: `${YEAR}-09-02`,
     updatedAt: 4,
     status: 'in_progress',
     players: [{ id: 'p1', name: 'Casey' }],
   }),
-  round({ id: 'c', course: 'Muirfield', date: '2026-08-20', updatedAt: 3 }),
+  round({ id: 'c', course: 'Muirfield', date: `${YEAR}-08-20`, updatedAt: 3 }),
 ];
 
 const stored = (): Round[] => JSON.parse(localStorage.getItem('press.rounds.v1') ?? '[]');
@@ -261,7 +263,7 @@ describe('league nights', () => {
   const night = round({
     id: 'L',
     course: 'Thursday Night League',
-    date: '2026-09-10',
+    date: `${YEAR}-09-10`,
     updatedAt: 6,
     games: [],
     players: [
@@ -373,7 +375,7 @@ describe('paid badges and past trips in History', () => {
     const moneyRound = round({
       id: 'm1',
       course: 'Cypress Point',
-      date: '2026-09-10',
+      date: `${YEAR}-09-10`,
       players: [
         { id: 'p1', name: 'Al' },
         { id: 'p2', name: 'Bo' },
@@ -395,7 +397,7 @@ describe('paid badges and past trips in History', () => {
       ...moneyRound,
       id: 't-old',
       course: 'Caledonia',
-      date: '2026-02-01',
+      date: `${YEAR}-02-01`,
       trip: { id: 'trip-old', name: "Winter '26" },
     };
 
@@ -423,7 +425,7 @@ describe('paid badges and past trips in History', () => {
     const pointsRound = round({
       id: 'pt1',
       course: 'Cypress Point',
-      date: '2026-09-10',
+      date: `${YEAR}-09-10`,
       players: [
         { id: 'p1', name: 'Al' },
         { id: 'p2', name: 'Bo' },
@@ -445,7 +447,7 @@ describe('paid badges and past trips in History', () => {
       ...pointsRound,
       id: 'pt2',
       course: 'Caledonia',
-      date: '2026-02-01',
+      date: `${YEAR}-02-01`,
       trip: { id: 'trip-pts', name: 'Points weekend' },
     };
 
@@ -469,7 +471,7 @@ describe('paid badges and past trips in History', () => {
       round({
         id,
         course: `Course ${id}`,
-        date: '2026-09-10',
+        date: `${YEAR}-09-10`,
         players: [
           { id: 'p1', name: 'Al' },
           { id: 'p2', name: 'Bo' },
@@ -518,7 +520,7 @@ describe('paid badges and past trips in History', () => {
       round({
         id,
         course: `Course ${id}`,
-        date: '2026-09-10',
+        date: `${YEAR}-09-10`,
         players: [
           { id: 'p1', name: 'Al' },
           { id: 'p2', name: 'Bo' },

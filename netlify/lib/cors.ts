@@ -27,11 +27,11 @@ export function allowedCorsOrigin(req: Request): string | null {
 }
 
 /** Builds a 204 preflight response for `OPTIONS` requests. */
-export function corsPreflightResponse(req: Request, allowMethods: string): Response {
+export function corsPreflightResponse(req: Request, allowMethods: string, allowHeaders = ALLOW_HEADERS): Response {
   const headers = new Headers({
     vary: 'Origin',
     'access-control-allow-methods': allowMethods,
-    'access-control-allow-headers': ALLOW_HEADERS,
+    'access-control-allow-headers': allowHeaders,
     'access-control-max-age': PREFLIGHT_MAX_AGE,
   });
   const origin = allowedCorsOrigin(req);
@@ -58,4 +58,22 @@ export function withCorsHeaders(req: Request, res: Response): Response {
     statusText: res.statusText,
     headers,
   });
+}
+
+export const EVENT_ALLOW_HEADERS = 'content-type, x-live-token, x-event-admin-token';
+
+export function isAllowedWriteOrigin(req: Request): boolean {
+  const raw = req.headers.get('origin');
+  if (raw === null) return true;
+  const origin = raw.trim();
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    const target = new URL(req.url);
+    return (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && target.protocol === 'http:'))
+      && !parsed.username && !parsed.password && !parsed.search && !parsed.hash
+      && parsed.pathname === '/' && parsed.origin === origin && parsed.host === target.host;
+  } catch {
+    return false;
+  }
 }
